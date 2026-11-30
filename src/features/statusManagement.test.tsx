@@ -38,6 +38,7 @@ vi.mock('@ionic/react', () => {
         'IonCardTitle',
         'IonCardContent',
         'IonHeader',
+        'IonFooter',
         'IonToolbar',
         'IonTitle',
         'IonButtons',
