@@ -17,6 +17,7 @@ import {
   useGetTenantSettingsQuery,
   useUpdateTenantSettingsMutation,
 } from '@core/api/tenantSettingsApi';
+import { apiFieldErrors } from '@core/services/fieldErrors';
 import { apiErrorMessage } from '@core/services/notificationService';
 import { ReceiptSettingsPreview } from './ReceiptSettingsPreview';
 import { getGstActivationBlockers } from './documentSettingsValidation';
@@ -67,6 +68,8 @@ export const DocumentSettingsCard: React.FC = () => {
   const [form, setForm] = useState<UpdateTenantDocumentSettings | null>(null);
   const [notice, setNotice] = useState<{ kind: 'error' | 'success'; message: string } | null>(null);
 
+  const [serverErrors, setServerErrors] = useState<Record<string, string[]>>({});
+
   useEffect(() => {
     if (data?.data) setForm(toForm(data.data));
   }, [data]);
@@ -77,21 +80,33 @@ export const DocumentSettingsCard: React.FC = () => {
   );
   const capabilityBlocked =
     form?.document_mode === 'GST_TAX_INVOICE' && !data?.data.capabilities.receipt_documents_enabled;
-  const fieldError = (field: (typeof blockers)[number]) =>
-    blockers.includes(field) ? t(`documentSettings.blockers.${field}`) : undefined;
+  const fieldError = (field: string) =>
+    serverErrors[field]?.join('\n') ||
+    (blockers.some((blocker) => blocker === field)
+      ? t(`documentSettings.blockers.${field}`)
+      : undefined);
 
   const setField = <K extends keyof UpdateTenantDocumentSettings>(
     field: K,
     value: UpdateTenantDocumentSettings[K]
-  ) => setForm((current) => (current ? { ...current, [field]: value } : current));
+  ) => {
+    setServerErrors((errors) => {
+      const next = { ...errors };
+      delete next[field];
+      return next;
+    });
+    setForm((current) => (current ? { ...current, [field]: value } : current));
+  };
 
   const handleSave = async () => {
     if (!form || blockers.length > 0 || capabilityBlocked) return;
     setNotice(null);
+    setServerErrors({});
     try {
       await updateSettings(toPayload(form)).unwrap();
       setNotice({ kind: 'success', message: t('documentSettings.saved') });
     } catch (error: unknown) {
+      setServerErrors(apiFieldErrors(error));
       setNotice({
         kind: 'error',
         message: apiErrorMessage(error, t('documentSettings.saveFailed')),
@@ -127,6 +142,7 @@ export const DocumentSettingsCard: React.FC = () => {
           >
             <Select
               label={t('documentSettings.documentMode')}
+              error={fieldError('document_mode')}
               value={form.document_mode || 'SIMPLE_RECEIPT'}
               onChange={(value) =>
                 setField('document_mode', value as TenantDocumentSettings['document_mode'])
@@ -163,12 +179,14 @@ export const DocumentSettingsCard: React.FC = () => {
               <div className="document-settings-grid">
                 <Input
                   label={t('documentSettings.brandColor')}
+                  error={fieldError('brand_color')}
                   value={form.brand_color || '#087F5B'}
                   onChange={(value) => setField('brand_color', value.toUpperCase())}
                   maxLength={7}
                 />
                 <Input
                   label={t('documentSettings.logoUrl')}
+                  error={fieldError('logo_url')}
                   value={form.logo_url || ''}
                   onChange={(value) => setField('logo_url', value)}
                   type="text"
@@ -177,6 +195,7 @@ export const DocumentSettingsCard: React.FC = () => {
             </fieldset>
             <Select
               label={t('documentSettings.paperWidth')}
+              error={fieldError('default_paper_width')}
               value={form.default_paper_width || 'MM80'}
               onChange={(value) =>
                 setField(
@@ -191,6 +210,7 @@ export const DocumentSettingsCard: React.FC = () => {
             />
             <Input
               label={t('documentSettings.footer')}
+              error={fieldError('footer')}
               value={form.footer || ''}
               onChange={(value) => setField('footer', value)}
               maxLength={500}
@@ -212,9 +232,11 @@ export const DocumentSettingsCard: React.FC = () => {
                     label={t('documentSettings.gstin')}
                     value={form.gstin || ''}
                     onChange={(value) => setField('gstin', value.toUpperCase())}
-                    error={fieldError(
-                      blockers.includes('gstin_state_mismatch') ? 'gstin_state_mismatch' : 'gstin'
-                    )}
+                    error={
+                      [fieldError('gstin'), fieldError('gstin_state_mismatch')]
+                        .filter(Boolean)
+                        .join('\n') || undefined
+                    }
                     maxLength={15}
                     required
                   />
@@ -227,6 +249,7 @@ export const DocumentSettingsCard: React.FC = () => {
                   />
                   <Input
                     label={t('documentSettings.addressLine2')}
+                    error={fieldError('address_line2')}
                     value={form.address_line2 || ''}
                     onChange={(value) => setField('address_line2', value)}
                   />
@@ -264,6 +287,7 @@ export const DocumentSettingsCard: React.FC = () => {
                   />
                   <Input
                     label={t('documentSettings.phone')}
+                    error={fieldError('phone')}
                     value={form.phone || ''}
                     onChange={(value) => setField('phone', value)}
                     type="tel"

@@ -1,3 +1,5 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl } from '@components/SelectionControl';
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -46,6 +48,24 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
   const [query, setQuery] = useState('');
   const [incomplete, setIncomplete] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, TaxDraft>>({});
+  const [invalidFields, setInvalidFields] = useState<
+    Record<string, Partial<Record<keyof TaxValues, string>>>
+  >({});
+  const captureErrors = (cause: unknown, ids: string[]) => {
+    setInvalidFields(
+      Object.fromEntries(
+        ids.map((id, index) => [
+          id,
+          Object.fromEntries(
+            keys.flatMap((key) => {
+              const message = fieldError(cause, `rows.${index}.values.${key}`);
+              return message ? [[key, message]] : [];
+            })
+          ),
+        ])
+      )
+    );
+  };
   const [expected, setExpected] = useState<Record<string, TaxValues>>({});
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkHsn, setBulkHsn] = useState('');
@@ -108,7 +128,22 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
     setError('');
     const changed = rows.filter((row) => drafts[row.variantId]);
     const values = changed.map((row) => parseTaxDraft(drafts[row.variantId]));
+    setInvalidFields({});
     if (values.some((value) => !value)) {
+      setInvalidFields(
+        Object.fromEntries(
+          changed.map((row) => [
+            row.variantId,
+            Object.fromEntries(
+              keys.flatMap((key) =>
+                !parseTaxDraft({ ...taxDraft(row.values), [key]: drafts[row.variantId][key] })
+                  ? [[key, t('taxWorkspace.invalid')]]
+                  : []
+              )
+            ),
+          ])
+        )
+      );
       setError(t('taxWorkspace.invalid'));
       return;
     }
@@ -123,6 +158,10 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
       const response = await preview(input).unwrap();
       setReview({ input, result: response.data });
     } catch (failure) {
+      captureErrors(
+        failure,
+        input.rows.map((row) => row.variantId)
+      );
       setError(apiErrorMessage(failure, t('taxWorkspace.failed')));
     }
   };
@@ -136,6 +175,10 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
       setSaved(true);
       setSelected([]);
     } catch (failure) {
+      captureErrors(
+        failure,
+        review.input.rows.map((row) => row.variantId)
+      );
       setError(apiErrorMessage(failure, t('taxWorkspace.failed')));
       setReview(null);
     }
@@ -280,6 +323,7 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
                   <td key={key}>
                     {key === 'uqcCode' ? (
                       <SelectionControl
+                        error={invalidFields[row.variantId]?.[key]}
                         aria-label={`${t(`taxWorkspace.${key}`)} ${row.sku ?? row.variantId}`}
                         disabled={busy || !!review || isFetching}
                         value={(drafts[row.variantId] ?? taxDraft(row.values))[key]}
@@ -291,16 +335,18 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
                         ))}
                       </SelectionControl>
                     ) : (
-                      <input
-                        aria-label={`${t(`taxWorkspace.${key}`)} ${row.sku ?? row.variantId}`}
-                        inputMode={
-                          key === 'hsnCode' ? 'numeric' : key === 'unitLabel' ? 'text' : 'decimal'
-                        }
-                        disabled={busy || !!review || isFetching}
-                        value={(drafts[row.variantId] ?? taxDraft(row.values))[key]}
-                        placeholder={t('taxWorkspace.notSet')}
-                        onChange={(event) => edit(row.variantId, key, event.target.value)}
-                      />
+                      <FieldFeedback error={invalidFields[row.variantId]?.[key]}>
+                        <input
+                          aria-label={`${t(`taxWorkspace.${key}`)} ${row.sku ?? row.variantId}`}
+                          inputMode={
+                            key === 'hsnCode' ? 'numeric' : key === 'unitLabel' ? 'text' : 'decimal'
+                          }
+                          disabled={busy || !!review || isFetching}
+                          value={(drafts[row.variantId] ?? taxDraft(row.values))[key]}
+                          placeholder={t('taxWorkspace.notSet')}
+                          onChange={(event) => edit(row.variantId, key, event.target.value)}
+                        />
+                      </FieldFeedback>
                     )}
                   </td>
                 ))}

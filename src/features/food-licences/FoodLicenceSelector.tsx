@@ -18,8 +18,9 @@ export const FoodLicenceSelector: React.FC<{
   firmId: string;
   invoiceDate: string;
   value: string;
+  error?: string;
   onChange: (id: string) => void;
-}> = ({ firmId, invoiceDate, value, onChange }) => {
+}> = ({ firmId, invoiceDate, value, onChange, error }) => {
   const { t } = useTranslation();
   const user = useAppSelector(selectCurrentUser);
   const access = useAppSelector(selectCommercialAccess);
@@ -53,6 +54,7 @@ export const FoodLicenceSelector: React.FC<{
         <SelectionControl
           aria-label={t('foodLicences.purchaseLabel')}
           value={value}
+          error={error}
           disabled={!firmId || isFetching}
           onChange={(event) => onChange(event.target.value)}
         >

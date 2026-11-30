@@ -1,0 +1,28 @@
+.selection-input {
+  width: min(100%, 24rem);
+  min-width: 0;
+  min-height: 42px;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--ion-color-medium);
+  border-radius: 8px;
+}
+.selection-popup {
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--ion-border-color, #d6e4dd);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px #0002;
+}
+.selection-option {
+  width: 100%;
+  min-height: 38px;
+  padding: 0.4rem 0.75rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .selection-input,
+  .selection-option {
+    min-height: 44px;
+  }
+}

@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
 import React, { useEffect, useMemo, useState } from 'react';
 import { apiErrorMessage } from '@core/services/notificationService';
@@ -20,7 +21,11 @@ import {
 import { create, close, warningOutline } from 'ionicons/icons';
 import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router-dom';
-import { useGetInventoryQuery, useUpdateInventoryMutation } from '@core/api/inventoryApi';
+import {
+  useGetInventoryQuery,
+  useReconcileStockCountMutation,
+  useUpdateInventoryMutation,
+} from '@core/api/inventoryApi';
 import { SearchBar, Loading, EmptyState, Input, Button } from '@components';
 import { formatNumber } from '@utils/helpers';
 import type { Inventory } from '@core/types';
@@ -32,8 +37,15 @@ import { useAppSelector } from '@core/hooks';
 import { canUseCommercialFeature } from '@core/commercial/commercialAccess';
 import { ROUTES } from '@core/constants';
 import '../products/stock-workspace.css';
+import { ReplenishmentPanel } from './ReplenishmentPanel';
 
 const PAGE_SIZE = 50;
+const STOCK_COUNT_LIMIT = 25;
+const validCount = (quantity: string) =>
+  quantity.trim() !== '' &&
+  Number.isInteger(Number(quantity)) &&
+  Number(quantity) >= 0 &&
+  Number(quantity) <= 2147483647;
 
 const physicalQuantity = (item: Inventory) => item.physical_quantity ?? item.quantity;
 const saleableQuantity = (item: Inventory) => item.saleable_quantity ?? item.quantity;
@@ -66,7 +78,8 @@ export const InventoryPage: React.FC = () => {
     take: PAGE_SIZE,
     ...(querySearch ? { search: querySearch } : {}),
   });
-  const [updateInventory, { isLoading: updating }] = useUpdateInventoryMutation();
+  const [updateInventory, { isLoading: updating, error: updateInventoryError }] =
+    useUpdateInventoryMutation();
   const beginLoadMore = useRequestSettledInfiniteScroll({
     currentData: pageData,
     isError,
@@ -99,8 +112,17 @@ export const InventoryPage: React.FC = () => {
     });
   }, [pageData, skip]);
 
+  const [counting, setCounting] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const [stockCount, setStockCount] = useState<Array<{ item: Inventory; quantity: string }>>([]);
+  const [stockCountReason, setStockCountReason] = useState('');
+  const [reconcile, { isLoading: reconciling, error: reconcileError, reset: resetReconcileError }] =
+    useReconcileStockCountMutation();
+  const canCount =
+    deviceWrite && (user?.roles ?? []).some((role) => role === 'OWNER' || role === 'MANAGER');
   const [showModal, setShowModal] = useState(false);
   const [selectedItem, setSelectedItem] = useState<Inventory | null>(null);
+  const [countReason, setCountReason] = useState('');
   const [quantity, setQuantity] = useState('');
   const [lowStockThreshold, setLowStockThreshold] = useState('');
   const [showSuccess, setShowSuccess] = useState(false);
@@ -139,6 +161,7 @@ export const InventoryPage: React.FC = () => {
 
   const handleEditClick = (item: Inventory) => {
     setSelectedItem(item);
+    setCountReason('');
     setQuantity(physicalQuantity(item).toString());
     setLowStockThreshold(item.low_stock_threshold.toString());
     setShowModal(true);
@@ -148,21 +171,29 @@ export const InventoryPage: React.FC = () => {
     try {
       if (!selectedItem) return;
 
-      if (!quantity || parseFloat(quantity) < 0) {
+      if (!quantity.trim() || !Number.isSafeInteger(Number(quantity)) || Number(quantity) < 0) {
         setErrorMessage(t('inventory.validQuantityRequired'));
         setShowError(true);
         return;
       }
 
-      if (lowStockThreshold && parseFloat(lowStockThreshold) < 0) {
+      if (
+        lowStockThreshold &&
+        (!Number.isSafeInteger(Number(lowStockThreshold)) || Number(lowStockThreshold) < 0)
+      ) {
         setErrorMessage(t('inventory.validThresholdRequired'));
         setShowError(true);
         return;
       }
 
+      const needsCount = selectedItem.version !== undefined;
+      if (needsCount && countReason.trim().length < 4) return;
       await updateInventory({
         variant_id: selectedItem.variant_id,
-        quantity: parseFloat(quantity),
+        quantity: Number(quantity),
+        ...(needsCount
+          ? { expected_version: selectedItem.version, count_reason: countReason.trim() }
+          : {}),
         low_stock_threshold: lowStockThreshold ? parseInt(lowStockThreshold) : undefined,
       }).unwrap();
 
@@ -176,7 +207,65 @@ export const InventoryPage: React.FC = () => {
       setShowModal(false);
     } catch (error: unknown) {
       console.error('❌ Error updating inventory:', error);
-      setErrorMessage(apiErrorMessage(error, t('inventory.failedToUpdate')));
+      const conflict =
+        typeof error === 'object' && error !== null && 'status' in error && error.status === 409;
+      if (conflict) {
+        setShowModal(false);
+        if (skip === 0) void refetch();
+        else setSkip(0);
+      }
+      setErrorMessage(
+        conflict
+          ? t('inventory.countConflict')
+          : apiErrorMessage(error, t('inventory.failedToUpdate'))
+      );
+      setShowError(true);
+    }
+  };
+
+  const clearStockCount = () => {
+    resetReconcileError?.();
+    setCounting(false);
+    setStockCount([]);
+    setStockCountReason('');
+  };
+
+  const submitStockCount = async () => {
+    if (
+      !canCount ||
+      reconciling ||
+      !stockCount.length ||
+      stockCountReason.trim().length < 4 ||
+      stockCount.some(({ quantity }) => !validCount(quantity))
+    )
+      return;
+    try {
+      await reconcile({
+        reason: stockCountReason.trim(),
+        lines: stockCount.map(({ item, quantity }) => ({
+          variant_id: item.variant_id,
+          quantity: Number(quantity),
+          expected_version: item.version!,
+        })),
+      }).unwrap();
+      clearStockCount();
+      setShowSuccess(true);
+      if (skip === 0) void refetch();
+      else setSkip(0);
+    } catch (error: unknown) {
+      if (
+        typeof error === 'object' &&
+        error !== null &&
+        'status' in error &&
+        error.status === 409
+      ) {
+        // Preserve entered quantities for reference. Remove and re-add stale rows to recount.
+        if (skip === 0) void refetch();
+        else setSkip(0);
+        setErrorMessage(t('inventory.stocktakeConflict'));
+      } else {
+        setErrorMessage(apiErrorMessage(error, t('inventory.failedToUpdate')));
+      }
       setShowError(true);
     }
   };
@@ -188,6 +277,16 @@ export const InventoryPage: React.FC = () => {
         <div className="workspace-page stock-page">
           <div className="workspace-header">
             <h1>{t('inventory.title')}</h1>
+            {user?.roles.includes('OWNER') && !counting && !planning && (
+              <Button variant="outline" onClick={() => setPlanning(true)}>
+                {t('inventory.replenishment.title')}
+              </Button>
+            )}
+            {canCount && !counting && !planning && (
+              <Button variant="outline" onClick={() => setCounting(true)}>
+                {t('inventory.stocktake')}
+              </Button>
+            )}
             {canTrackExpiry && (
               <div className="workspace-actions">
                 <IonButton fill="outline" onClick={() => history.push(ROUTES.EXPIRY_ALERTS)}>
@@ -205,6 +304,81 @@ export const InventoryPage: React.FC = () => {
               debounce={0}
             />
           </div>
+
+          {planning && user?.roles.includes('OWNER') && (
+            <ReplenishmentPanel onClose={() => setPlanning(false)} />
+          )}
+          {counting && canCount && (
+            <section className="workspace-record stock-card" aria-label={t('inventory.stocktake')}>
+              <h2>{t('inventory.stocktake')}</h2>
+              <p>{t('inventory.stocktakeHint', { limit: STOCK_COUNT_LIMIT })}</p>
+              {stockCount.map(({ item, quantity }, index) => {
+                const name = item.variant?.product?.name || item.variant_id;
+                return (
+                  <div className="stock-card-bottom" key={item.variant_id}>
+                    <div>
+                      <Input
+                        error={fieldError(reconcileError, `lines.${index}.quantity`)}
+                        label={`${name} · ${item.variant?.sku || item.variant_id}`}
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={2147483647}
+                        value={quantity}
+                        onChange={(value) =>
+                          setStockCount((rows) =>
+                            rows.map((row) =>
+                              row.item.variant_id === item.variant_id
+                                ? { ...row, quantity: value }
+                                : row
+                            )
+                          )
+                        }
+                        disabled={reconciling}
+                      />
+                    </div>
+                    <Button
+                      variant="outline"
+                      disabled={reconciling}
+                      onClick={() => {
+                        resetReconcileError?.();
+                        setStockCount((rows) =>
+                          rows.filter((row) => row.item.variant_id !== item.variant_id)
+                        );
+                      }}
+                    >
+                      {t('inventory.removeFromStocktake')}
+                    </Button>
+                  </div>
+                );
+              })}
+              <Input
+                error={fieldError(reconcileError, 'reason')}
+                label={t('inventory.countReason')}
+                value={stockCountReason}
+                onChange={setStockCountReason}
+                maxLength={255}
+                disabled={reconciling}
+              />
+              <div className="workspace-actions">
+                <Button variant="outline" disabled={reconciling} onClick={clearStockCount}>
+                  {t('common.cancel')}
+                </Button>
+                <Button
+                  disabled={
+                    reconciling ||
+                    stockCount.length === 0 ||
+                    stockCountReason.trim().length < 4 ||
+                    stockCount.some(({ quantity }) => !validCount(quantity))
+                  }
+                  loading={reconciling}
+                  onClick={submitStockCount}
+                >
+                  {t('inventory.confirmStocktake')}
+                </Button>
+              </div>
+            </section>
+          )}
 
           {(isLoading || isFetching) && allInventory.length === 0 ? (
             <Loading isOpen={true} />
@@ -263,15 +437,32 @@ export const InventoryPage: React.FC = () => {
                                 <p className="stock-warning">{t('inventory.lowStockWarning')}</p>
                               )}
                             </div>
-                            <IonButton
-                              disabled={!deviceWrite}
-                              onClick={() => handleEditClick(item)}
-                              fill="outline"
-                              aria-label={t('common.edit')}
-                            >
-                              <IonIcon slot="start" icon={create} />
-                              {t('common.edit')}
-                            </IonButton>
+                            {counting && canCount ? (
+                              <IonButton
+                                fill="outline"
+                                disabled={
+                                  item.version === undefined ||
+                                  reconciling ||
+                                  stockCount.length >= STOCK_COUNT_LIMIT ||
+                                  stockCount.some((row) => row.item.variant_id === item.variant_id)
+                                }
+                                onClick={() =>
+                                  setStockCount((rows) => [...rows, { item, quantity: '' }])
+                                }
+                              >
+                                {t('inventory.addToStocktake')}
+                              </IonButton>
+                            ) : (
+                              <IonButton
+                                disabled={!deviceWrite}
+                                onClick={() => handleEditClick(item)}
+                                fill="outline"
+                                aria-label={t('common.edit')}
+                              >
+                                <IonIcon slot="start" icon={create} />
+                                {t('common.edit')}
+                              </IonButton>
+                            )}
                           </div>
                         </article>
                       ))}
@@ -327,6 +518,7 @@ export const InventoryPage: React.FC = () => {
                   </div>
 
                   <Input
+                    error={fieldError(updateInventoryError, 'quantity')}
                     label={t('inventory.physicalQuantityRequired')}
                     type="number"
                     value={quantity}
@@ -345,6 +537,7 @@ export const InventoryPage: React.FC = () => {
                   )}
 
                   <Input
+                    error={fieldError(updateInventoryError, 'low_stock_threshold')}
                     label={t('inventory.lowStockThresholdLabel')}
                     type="number"
                     value={lowStockThreshold}
@@ -354,10 +547,24 @@ export const InventoryPage: React.FC = () => {
                     placeholder={t('inventory.enterLowStockPlaceholder')}
                   />
 
+                  {selectedItem.version !== undefined && (
+                    <Input
+                      error={fieldError(updateInventoryError, 'count_reason')}
+                      label={t('inventory.countReason')}
+                      value={countReason}
+                      onChange={setCountReason}
+                      maxLength={255}
+                      required
+                    />
+                  )}
                   <div className="mt-6">
                     <Button
                       onClick={handleUpdateInventory}
-                      disabled={updating || !quantity}
+                      disabled={
+                        updating ||
+                        !quantity ||
+                        (selectedItem.version !== undefined && countReason.trim().length < 4)
+                      }
                       loading={updating}
                     >
                       {t('inventory.updateInventoryButton')}

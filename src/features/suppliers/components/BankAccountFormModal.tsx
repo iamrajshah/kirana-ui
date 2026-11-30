@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   IonModal,
@@ -22,6 +23,7 @@ interface BankAccountFormModalProps {
   onClose: () => void;
   onSubmit: (data: BankAccountFormData) => void;
   isLoading: boolean;
+  validationError?: unknown;
   editingAccount?: BankAccount | null;
 }
 
@@ -41,6 +43,7 @@ export const BankAccountFormModal: React.FC<BankAccountFormModalProps> = ({
   onSubmit,
   isLoading,
   editingAccount,
+  validationError,
 }) => {
   const { t } = useTranslation();
   const modal = useRef<HTMLIonModalElement>(null);
@@ -143,7 +146,7 @@ export const BankAccountFormModal: React.FC<BankAccountFormModalProps> = ({
           value={formData.account_holder_name}
           onChange={(value) => setFormData({ ...formData, account_holder_name: value })}
           required
-          error={errors.account_holder_name}
+          error={errors.account_holder_name ?? fieldError(validationError, 'account_holder_name')}
           maxLength={150}
         />
 
@@ -152,7 +155,7 @@ export const BankAccountFormModal: React.FC<BankAccountFormModalProps> = ({
           value={formData.bank_name}
           onChange={(value) => setFormData({ ...formData, bank_name: value })}
           required
-          error={errors.bank_name}
+          error={errors.bank_name ?? fieldError(validationError, 'bank_name')}
           maxLength={150}
         />
 
@@ -165,7 +168,7 @@ export const BankAccountFormModal: React.FC<BankAccountFormModalProps> = ({
           value={formData.account_number}
           onChange={(value) => setFormData({ ...formData, account_number: value })}
           required={!editingAccount}
-          error={errors.account_number}
+          error={errors.account_number ?? fieldError(validationError, 'account_number')}
           maxLength={50}
           placeholder={editingAccount ? t('foundation.bank.accountNumberPlaceholder') : ''}
         />
@@ -175,7 +178,7 @@ export const BankAccountFormModal: React.FC<BankAccountFormModalProps> = ({
           value={formData.ifsc_code}
           onChange={(value) => setFormData({ ...formData, ifsc_code: value.toUpperCase() })}
           required
-          error={errors.ifsc_code}
+          error={errors.ifsc_code ?? fieldError(validationError, 'ifsc_code')}
           maxLength={11}
           placeholder={t('foundation.bank.ifscExample')}
         />

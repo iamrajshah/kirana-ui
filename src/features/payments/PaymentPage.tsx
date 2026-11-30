@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import { createIdempotentAttempt } from '@utils/idempotentAttempt';
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -39,11 +40,15 @@ export const PaymentPage: React.FC = () => {
   const { data: customersData } = useGetCustomersQuery({ skip: 0, take: 1000 });
   const [getPendingInvoices, { data: pendingInvoicesData, isLoading: loadingInvoices }] =
     useLazyGetPendingInvoicesByCustomerQuery();
-  const [createPayment, { isLoading: creating }] = useCreatePaymentMutation();
+  const [
+    createPayment,
+    { isLoading: creating, error: createPaymentError, reset: resetPaymentError },
+  ] = useCreatePaymentMutation();
 
   const paymentAttempt = useRef(createIdempotentAttempt());
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('CASH');
+  const [attempted, setAttempted] = useState(false);
   const [totalPaymentAmount, setTotalPaymentAmount] = useState('');
   const [reference, setReference] = useState('');
   const [allocations, setAllocations] = useState<InvoiceAllocation[]>([]);
@@ -74,6 +79,7 @@ export const PaymentPage: React.FC = () => {
   }, [selectedCustomerId, getPendingInvoices]);
 
   const handleSelectInvoice = (invoice: Invoice, selected: boolean) => {
+    resetPaymentError?.();
     if (selected) {
       // Add invoice to allocations
       setAllocations((prev) => [
@@ -121,27 +127,19 @@ export const PaymentPage: React.FC = () => {
     setAllocations(updatedAllocations);
   };
 
+  const customerError = !selectedCustomerId ? t('payments.selectCustomerError') : undefined;
+  const amountError =
+    !(Number(totalPaymentAmount) > 0) || !Number.isFinite(Number(totalPaymentAmount))
+      ? t('payments.invalidAmount')
+      : getTotalAllocated() > Number(totalPaymentAmount)
+        ? t('foundation.payments.allocationExceedsPayment')
+        : undefined;
+
   const handleSubmitPayment = async () => {
     const paymentAmount = parseFloat(totalPaymentAmount) || 0;
 
-    if (!selectedCustomerId) {
-      setToastMessage(t('payments.selectCustomerError'));
-      setShowErrorToast(true);
-      return;
-    }
-
-    if (paymentAmount <= 0) {
-      setToastMessage(t('payments.invalidAmount'));
-      setShowErrorToast(true);
-      return;
-    }
-
-    const totalAllocated = getTotalAllocated();
-    if (totalAllocated > paymentAmount) {
-      setToastMessage(t('foundation.payments.allocationExceedsPayment'));
-      setShowErrorToast(true);
-      return;
-    }
+    setAttempted(true);
+    if (customerError || amountError) return;
 
     const payload: {
       customer_id: string;
@@ -204,6 +202,10 @@ export const PaymentPage: React.FC = () => {
             </IonCardHeader>
             <IonCardContent>
               <Select
+                error={
+                  (attempted ? customerError : undefined) ??
+                  fieldError(createPaymentError, 'customer_id')
+                }
                 label={`${t('payments.selectCustomerLabel')} *`}
                 value={selectedCustomerId}
                 onChange={setSelectedCustomerId}
@@ -270,6 +272,10 @@ export const PaymentPage: React.FC = () => {
             <IonCardContent>
               <div className="space-y-3">
                 <Input
+                  error={
+                    (attempted ? amountError : undefined) ??
+                    fieldError(createPaymentError, 'amount')
+                  }
                   label={`${t('payments.totalPaymentAmountLabel')} *`}
                   type="number"
                   value={totalPaymentAmount}
@@ -279,6 +285,7 @@ export const PaymentPage: React.FC = () => {
                 />
 
                 <Select
+                  error={fieldError(createPaymentError, 'payment_mode')}
                   label={`${t('payments.paymentModeLabel')} *`}
                   value={paymentMode}
                   onChange={(val) => setPaymentMode(val as PaymentMode)}
@@ -287,6 +294,7 @@ export const PaymentPage: React.FC = () => {
 
                 {(paymentMode === 'UPI' || paymentMode === 'CARD' || paymentMode === 'BANK') && (
                   <Input
+                    error={fieldError(createPaymentError, 'reference_note')}
                     label={t('payments.referenceNumberLabel')}
                     value={reference}
                     onChange={setReference}
@@ -316,7 +324,7 @@ export const PaymentPage: React.FC = () => {
               </IonCardHeader>
               <IonCardContent>
                 <div className="space-y-3">
-                  {allocations.map((allocation) => (
+                  {allocations.map((allocation, index) => (
                     <div
                       key={allocation.invoice_id}
                       className="p-3 border rounded"
@@ -331,6 +339,10 @@ export const PaymentPage: React.FC = () => {
                       </div>
                       <Input
                         label={t('payments.allocatedAmountLabel')}
+                        error={fieldError(
+                          createPaymentError,
+                          `invoice_allocations.${index}.amount`
+                        )}
                         type="number"
                         value={allocation.allocated_amount.toString()}
                         onChange={(val) => handleAllocationChange(allocation.invoice_id, val)}
@@ -375,7 +387,7 @@ export const PaymentPage: React.FC = () => {
             <IonButton
               expand="block"
               onClick={handleSubmitPayment}
-              disabled={creating || !selectedCustomerId || !totalPaymentAmount}
+              disabled={creating}
               color="success"
             >
               <IonIcon icon={cash} slot="start" />

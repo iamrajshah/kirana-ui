@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import { focusFirstEditable } from '@components/keyboardNavigation';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
@@ -94,9 +95,12 @@ const SuppliersPage: React.FC = () => {
   const [paymentFirmId, setPaymentFirmId] = useState('');
 
   const { data, isLoading, isFetching, isError, refetch } = useGetSuppliersQuery({ page, limit });
-  const [createSupplier, { isLoading: creating }] = useCreateSupplierMutation();
-  const [updateSupplier, { isLoading: updating }] = useUpdateSupplierMutation();
-  const [makePayment, { isLoading: processingPayment }] = useMakeSupplierPaymentMutation();
+  const [createSupplier, { isLoading: creating, error: createSupplierError }] =
+    useCreateSupplierMutation();
+  const [updateSupplier, { isLoading: updating, error: updateSupplierError }] =
+    useUpdateSupplierMutation();
+  const [makePayment, { isLoading: processingPayment, error: makePaymentError }] =
+    useMakeSupplierPaymentMutation();
   const paymentAttempt = useRef(createIdempotentAttempt());
   const { data: firmsData } = useGetFirmsQuery({ active: true });
   const firms = firmsData?.data.firms || [];
@@ -468,130 +472,6 @@ const SuppliersPage: React.FC = () => {
           </IonFab>
         )}
 
-        {/* Add/Edit Supplier Modal */}
-        <IonModal
-          onDidPresent={(event) => focusFirstEditable(event.target as HTMLElement)}
-          isOpen={showModal}
-          onDidDismiss={() => {
-            setShowModal(false);
-            resetForm();
-          }}
-        >
-          <IonHeader>
-            <IonToolbar>
-              <IonTitle>
-                {editingSupplier ? t('suppliers.editSupplier') : t('suppliers.addSupplier')}
-              </IonTitle>
-              <IonButtons slot="end">
-                <IonButton
-                  onClick={() => {
-                    setShowModal(false);
-                    resetForm();
-                  }}
-                >
-                  <IonIcon icon={close} />
-                </IonButton>
-              </IonButtons>
-            </IonToolbar>
-          </IonHeader>
-          <IonContent className="ion-padding">
-            <Input
-              label={t('suppliers.supplierName')}
-              value={name}
-              onChange={setName}
-              error={formErrors.name}
-              maxLength={150}
-              required
-            />
-            <Input
-              label={t('suppliers.supplierPhone')}
-              value={phone}
-              onChange={setPhone}
-              type="tel"
-              error={formErrors.phone}
-              maxLength={10}
-              inputMode="numeric"
-              required
-            />
-            <Input
-              label={t('suppliers.supplierEmail')}
-              value={email}
-              onChange={setEmail}
-              type="email"
-              error={formErrors.email}
-              maxLength={254}
-            />
-            <Input
-              label={t('suppliers.supplierAddress')}
-              value={address}
-              onChange={setAddress}
-              maxLength={500}
-            />
-            <Input
-              label={t('suppliers.gstin')}
-              value={gstin}
-              onChange={(value) => {
-                const normalized = value.toUpperCase();
-                setGstin(normalized);
-                if (!stateCode && /^\d{2}/.test(normalized)) setStateCode(normalized.slice(0, 2));
-                setTaxIdentityError('');
-              }}
-              maxLength={15}
-              placeholder={t('suppliers.gstinPlaceholder')}
-            />
-            <Input
-              label={t('suppliers.supplierState')}
-              value={stateName}
-              onChange={setStateName}
-              maxLength={100}
-              placeholder={t('suppliers.statePlaceholder')}
-            />
-            <Input
-              label={t('suppliers.stateCode')}
-              value={stateCode}
-              onChange={(value) => {
-                setStateCode(value.replace(/\D/g, '').slice(0, 2));
-                setTaxIdentityError('');
-              }}
-              maxLength={2}
-              inputMode="numeric"
-              placeholder={t('suppliers.stateCodePlaceholder')}
-            />
-            {taxIdentityError && (
-              <p className="stock-warning" role="alert">
-                {taxIdentityError}
-              </p>
-            )}
-            <div style={{ marginBottom: '16px' }}>
-              <label style={{ display: 'block', marginBottom: '8px', fontWeight: 500 }}>
-                {t('suppliers.defaultPurchaseFirm')}
-              </label>
-              <SelectionControl
-                aria-label={t('suppliers.defaultPurchaseFirm')}
-                value={defaultFirmId}
-                placeholder={t('suppliers.noDefaultFirm')}
-                onIonChange={(event) => setDefaultFirmId(event.detail.value)}
-                interface="popover"
-              >
-                <SelectionOption value="">{t('suppliers.noDefaultFirm')}</SelectionOption>
-                {firms.map((firm) => (
-                  <SelectionOption key={firm.id} value={firm.id}>
-                    {firm.display_name}
-                  </SelectionOption>
-                ))}
-              </SelectionControl>
-            </div>
-            <Button
-              onClick={handleCreateSupplier}
-              loading={creating || updating}
-              fullWidth
-              size="large"
-            >
-              {t('common.save')}
-            </Button>
-          </IonContent>
-        </IonModal>
-
         {/* Payment Modal */}
         {paymentSupplier && (
           <IonModal
@@ -647,6 +527,7 @@ const SuppliersPage: React.FC = () => {
                   {t('suppliers.paymentFirm')}
                 </label>
                 <SelectionControl
+                  error={fieldError(makePaymentError, 'firm_id')}
                   aria-label={t('suppliers.paymentFirm')}
                   value={paymentFirmId}
                   placeholder={t('suppliers.selectPaymentFirm')}
@@ -674,6 +555,7 @@ const SuppliersPage: React.FC = () => {
               >
                 <div style={{ flex: 1 }}>
                   <Input
+                    error={fieldError(makePaymentError, 'amount')}
                     label={t('suppliers.amountLabel')}
                     value={paymentAmount}
                     onChange={setPaymentAmount}
@@ -697,6 +579,7 @@ const SuppliersPage: React.FC = () => {
                   {t('common.labels.paymentMode')}
                 </label>
                 <SelectionControl
+                  error={fieldError(makePaymentError, 'payment_mode')}
                   value={paymentMode}
                   onIonChange={(e) => setPaymentMode(e.detail.value as SupplierPaymentMode)}
                   interface="popover"
@@ -716,6 +599,7 @@ const SuppliersPage: React.FC = () => {
               </div>
 
               <Input
+                error={fieldError(makePaymentError, 'notes')}
                 label={t('suppliers.notesOptional')}
                 value={paymentNotes}
                 onChange={setPaymentNotes}
@@ -735,6 +619,167 @@ const SuppliersPage: React.FC = () => {
           </IonModal>
         )}
       </IonContent>
+      {/* Add/Edit Supplier Modal */}
+      <IonModal
+        onDidPresent={(event) => focusFirstEditable(event.target as HTMLElement)}
+        isOpen={showModal}
+        onDidDismiss={() => {
+          setShowModal(false);
+          resetForm();
+        }}
+      >
+        <IonHeader>
+          <IonToolbar>
+            <IonTitle>
+              {editingSupplier ? t('suppliers.editSupplier') : t('suppliers.addSupplier')}
+            </IonTitle>
+            <IonButtons slot="end">
+              <IonButton
+                onClick={() => {
+                  setShowModal(false);
+                  resetForm();
+                }}
+              >
+                <IonIcon icon={close} />
+              </IonButton>
+            </IonButtons>
+          </IonToolbar>
+        </IonHeader>
+        <IonContent className="ion-padding">
+          <Input
+            label={t('suppliers.supplierName')}
+            value={name}
+            onChange={setName}
+            error={
+              [
+                formErrors.name,
+                fieldError(createSupplierError, 'name') ?? fieldError(updateSupplierError, 'name'),
+              ]
+                .filter(Boolean)
+                .join('\n') || undefined
+            }
+            maxLength={150}
+            required
+          />
+          <Input
+            label={t('suppliers.supplierPhone')}
+            value={phone}
+            onChange={setPhone}
+            type="tel"
+            error={
+              [
+                formErrors.phone,
+                fieldError(createSupplierError, 'phone') ??
+                  fieldError(updateSupplierError, 'phone'),
+              ]
+                .filter(Boolean)
+                .join('\n') || undefined
+            }
+            maxLength={10}
+            inputMode="numeric"
+            required
+          />
+          <Input
+            label={t('suppliers.supplierEmail')}
+            value={email}
+            onChange={setEmail}
+            type="email"
+            error={
+              [
+                formErrors.email,
+                fieldError(createSupplierError, 'email') ??
+                  fieldError(updateSupplierError, 'email'),
+              ]
+                .filter(Boolean)
+                .join('\n') || undefined
+            }
+            maxLength={254}
+          />
+          <Input
+            error={
+              fieldError(createSupplierError, 'address') ??
+              fieldError(updateSupplierError, 'address')
+            }
+            label={t('suppliers.supplierAddress')}
+            value={address}
+            onChange={setAddress}
+            maxLength={500}
+          />
+          <Input
+            error={
+              fieldError(createSupplierError, 'gstin') ?? fieldError(updateSupplierError, 'gstin')
+            }
+            label={t('suppliers.gstin')}
+            value={gstin}
+            onChange={(value) => {
+              const normalized = value.toUpperCase();
+              setGstin(normalized);
+              if (!stateCode && /^\d{2}/.test(normalized)) setStateCode(normalized.slice(0, 2));
+              setTaxIdentityError('');
+            }}
+            maxLength={15}
+            placeholder={t('suppliers.gstinPlaceholder')}
+          />
+          <Input
+            error={
+              fieldError(createSupplierError, 'state') ?? fieldError(updateSupplierError, 'state')
+            }
+            label={t('suppliers.supplierState')}
+            value={stateName}
+            onChange={setStateName}
+            maxLength={100}
+            placeholder={t('suppliers.statePlaceholder')}
+          />
+          <Input
+            error={
+              fieldError(createSupplierError, 'state_code') ??
+              fieldError(updateSupplierError, 'state_code')
+            }
+            label={t('suppliers.stateCode')}
+            value={stateCode}
+            onChange={(value) => {
+              setStateCode(value.replace(/\D/g, '').slice(0, 2));
+              setTaxIdentityError('');
+            }}
+            maxLength={2}
+            inputMode="numeric"
+            placeholder={t('suppliers.stateCodePlaceholder')}
+          />
+          {taxIdentityError && (
+            <p className="stock-warning" role="alert">
+              {taxIdentityError}
+            </p>
+          )}
+          <div style={{ marginBottom: '16px' }}>
+            <label style={{ display: 'block', marginBottom: '8px', fontWeight: 500 }}>
+              {t('suppliers.defaultPurchaseFirm')}
+            </label>
+            <SelectionControl
+              error={fieldError(createSupplierError, 'default_purchase_firm_id')}
+              aria-label={t('suppliers.defaultPurchaseFirm')}
+              value={defaultFirmId}
+              placeholder={t('suppliers.noDefaultFirm')}
+              onIonChange={(event) => setDefaultFirmId(event.detail.value)}
+              interface="popover"
+            >
+              <SelectionOption value="">{t('suppliers.noDefaultFirm')}</SelectionOption>
+              {firms.map((firm) => (
+                <SelectionOption key={firm.id} value={firm.id}>
+                  {firm.display_name}
+                </SelectionOption>
+              ))}
+            </SelectionControl>
+          </div>
+          <Button
+            onClick={handleCreateSupplier}
+            loading={creating || updating}
+            fullWidth
+            size="large"
+          >
+            {t('common.save')}
+          </Button>
+        </IonContent>
+      </IonModal>
     </IonPage>
   );
 };

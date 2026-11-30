@@ -1,3 +1,6 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
+import { apiErrorMessage } from '@core/services/notificationService';
 import React, { useMemo, useState } from 'react';
 import { IonContent, IonPage } from '@ionic/react';
 import { useTranslation } from 'react-i18next';
@@ -62,6 +65,8 @@ export const SubscriptionAccountPage: React.FC = () => {
     refetchOnReconnect: true,
   });
   const { data: account } = useGetAccountSummaryQuery();
+  const [supportAttempted, setSupportAttempted] = useState(false);
+  const [deletionAttempted, setDeletionAttempted] = useState(false);
   const [billing, setBilling] = useState<BillingPeriod>('YEARLY');
   const [reason, setReason] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -83,6 +88,14 @@ export const SubscriptionAccountPage: React.FC = () => {
         days: daysRemaining(access.demoExpiresAt ?? access.graceExpiresAt ?? access.endsAt),
       })
     : t('account.lifecycle.UNKNOWN');
+
+  const lengthError = (value: string, min: number, max: number) =>
+    value.trim().length < min || value.trim().length > max
+      ? t('validation.textLength', { min, max })
+      : undefined;
+  const subjectError = lengthError(support.subject, 3, 150);
+  const messageError = lengthError(support.message, 10, 4000);
+  const reasonError = lengthError(reason, 4, 1000);
 
   return (
     <IonPage>
@@ -289,36 +302,65 @@ export const SubscriptionAccountPage: React.FC = () => {
 
           <section className="grid gap-5 md:grid-cols-2">
             <form
+              noValidate
               className="rounded-2xl bg-[var(--ion-card-background)] p-5 shadow-sm"
               onSubmit={(event) => {
                 event.preventDefault();
-                void createSupport(support);
+                setSupportAttempted(true);
+                if (subjectError || messageError || supportState.isLoading) return;
+                void createSupport({
+                  subject: support.subject.trim(),
+                  message: support.message.trim(),
+                });
               }}
             >
               <h2 className="text-xl font-semibold">{t('account.support')}</h2>
               <label className="mt-3 block">
                 {t('account.subject')}
-                <input
-                  className="mt-1 w-full rounded border bg-transparent p-3"
-                  value={support.subject}
-                  onChange={(event) => setSupport({ ...support, subject: event.target.value })}
-                  required
-                  minLength={3}
-                />
+                <FieldFeedback
+                  error={
+                    (supportAttempted ? subjectError : undefined) ??
+                    fieldError(supportState.error, 'subject')
+                  }
+                >
+                  <input
+                    className="mt-1 w-full rounded border bg-transparent p-3"
+                    value={support.subject}
+                    onChange={(event) => {
+                      setSupport({ ...support, subject: event.target.value });
+                      if (supportState.isError) supportState.reset();
+                    }}
+                    required
+                    minLength={3}
+                  />
+                </FieldFeedback>
               </label>
               <label className="mt-3 block">
                 {t('account.message')}
-                <textarea
-                  className="mt-1 w-full rounded border bg-transparent p-3"
-                  value={support.message}
-                  onChange={(event) => setSupport({ ...support, message: event.target.value })}
-                  required
-                  minLength={10}
-                />
+                <FieldFeedback
+                  error={
+                    (supportAttempted ? messageError : undefined) ??
+                    fieldError(supportState.error, 'message')
+                  }
+                >
+                  <textarea
+                    className="mt-1 w-full rounded border bg-transparent p-3"
+                    value={support.message}
+                    onChange={(event) => {
+                      setSupport({ ...support, message: event.target.value });
+                      if (supportState.isError) supportState.reset();
+                    }}
+                    required
+                    minLength={10}
+                  />
+                </FieldFeedback>
               </label>
               <Button type="submit" loading={supportState.isLoading}>
                 {t('account.send')}
               </Button>
+              {supportState.isError && (
+                <p role="alert">{apiErrorMessage(supportState.error, t('auth.serverError'))}</p>
+              )}
               {supportState.isSuccess && (
                 <p role="status" className="mt-2">
                   {t('account.supportSent')}
@@ -327,10 +369,14 @@ export const SubscriptionAccountPage: React.FC = () => {
             </form>
 
             <form
+              noValidate
               className="rounded-2xl bg-[var(--ion-card-background)] p-5 shadow-sm"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (confirmed) void requestDeletion({ reason });
+                setDeletionAttempted(true);
+                if (confirmed && !reasonError && !deletionState.isLoading) {
+                  void requestDeletion({ reason: reason.trim() });
+                }
               }}
             >
               <h2 className="text-xl font-semibold">{t('account.deletion')}</h2>
@@ -343,26 +389,52 @@ export const SubscriptionAccountPage: React.FC = () => {
                 <>
                   <label className="mt-3 block">
                     {t('account.reason')}
-                    <textarea
-                      className="mt-1 w-full rounded border bg-transparent p-3"
-                      value={reason}
-                      onChange={(event) => setReason(event.target.value)}
-                      required
-                      minLength={4}
-                    />
+                    <FieldFeedback
+                      error={
+                        (deletionAttempted ? reasonError : undefined) ??
+                        fieldError(deletionState.error, 'reason')
+                      }
+                    >
+                      <textarea
+                        className="mt-1 w-full rounded border bg-transparent p-3"
+                        value={reason}
+                        onChange={(event) => {
+                          setReason(event.target.value);
+                          if (deletionState.isError) deletionState.reset();
+                        }}
+                        required
+                        minLength={4}
+                      />
+                    </FieldFeedback>
                   </label>
-                  <label className="my-3 flex gap-2">
-                    <input
-                      type="checkbox"
-                      checked={confirmed}
-                      onChange={(event) => setConfirmed(event.target.checked)}
-                    />
+                  <label className="my-3 block">
+                    <FieldFeedback
+                      error={
+                        (deletionAttempted
+                          ? !confirmed
+                            ? t('validation.confirmRequired')
+                            : undefined
+                          : undefined) ?? fieldError(deletionState.error, 'confirmed')
+                      }
+                    >
+                      <input
+                        type="checkbox"
+                        checked={confirmed}
+                        onChange={(event) => {
+                          setConfirmed(event.target.checked);
+                          if (deletionState.isError) deletionState.reset();
+                        }}
+                      />
+                    </FieldFeedback>
                     {t('account.confirmDeletion')}
                   </label>
-                  <Button type="submit" disabled={!confirmed} loading={deletionState.isLoading}>
+                  <Button type="submit" loading={deletionState.isLoading}>
                     {t('account.requestDeletion')}
                   </Button>
                 </>
+              )}
+              {deletionState.isError && (
+                <p role="alert">{apiErrorMessage(deletionState.error, t('auth.serverError'))}</p>
               )}
               {deletionState.data?.mode === 'ASSISTED_PAID_OWNER' && (
                 <p role="status" className="mt-2">

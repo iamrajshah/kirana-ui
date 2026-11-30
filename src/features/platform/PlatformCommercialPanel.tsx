@@ -1,3 +1,4 @@
+import { FieldFeedback } from '@components/FieldFeedback';
 import { SelectionControl } from '@components/SelectionControl';
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -41,6 +42,7 @@ export const PlatformCommercialPanel: React.FC<Props> = ({ tenant, plans, onChan
   const [success, setSuccess] = useState('');
   const [lifecycle, setLifecycle] = useState('ACTIVE');
   const [graceExpiresAt, setGraceExpiresAt] = useState('');
+  const [lifecycleAttempted, setLifecycleAttempted] = useState(false);
   const [reason, setReason] = useState('');
   const [password, setPassword] = useState('');
 
@@ -87,19 +89,15 @@ export const PlatformCommercialPanel: React.FC<Props> = ({ tenant, plans, onChan
     }
   };
 
+  const graceExpiry = lifecycle === 'GRACE' ? new Date(graceExpiresAt) : null;
+  const invalidGraceDate =
+    graceExpiry !== null &&
+    (!Number.isFinite(graceExpiry.getTime()) || graceExpiry.getTime() <= Date.now());
+  const reasonTooShort = reason.trim().length < 4 || reason.trim().length > 255;
+
   const applyLifecycle = async () => {
-    if (!password || reason.trim().length < 4) return;
-    const graceExpiry = lifecycle === 'GRACE' ? new Date(graceExpiresAt) : null;
-    if (
-      lifecycle === 'GRACE' &&
-      (!graceExpiresAt ||
-        !graceExpiry ||
-        Number.isNaN(graceExpiry.getTime()) ||
-        graceExpiry.getTime() <= Date.now())
-    ) {
-      setError(t('platform.commercial.graceExpiryRequired'));
-      return;
-    }
+    setLifecycleAttempted(true);
+    if (busy || !password || reasonTooShort || invalidGraceDate) return;
     setBusy(true);
     setError('');
     try {
@@ -114,6 +112,7 @@ export const PlatformCommercialPanel: React.FC<Props> = ({ tenant, plans, onChan
       } else {
         await platformApi.transitionSubscription(tenant.id, lifecycle, reason.trim());
       }
+      setLifecycleAttempted(false);
       setPassword('');
       setReason('');
       setGraceExpiresAt('');
@@ -269,35 +268,46 @@ export const PlatformCommercialPanel: React.FC<Props> = ({ tenant, plans, onChan
         {lifecycle === 'GRACE' && (
           <label>
             {t('platform.commercial.graceUntil')}
-            <input
-              type="datetime-local"
-              value={graceExpiresAt}
-              onChange={(event) => setGraceExpiresAt(event.target.value)}
-            />
+            <FieldFeedback
+              error={
+                lifecycleAttempted && invalidGraceDate
+                  ? t('platform.commercial.graceExpiryRequired')
+                  : undefined
+              }
+            >
+              <input
+                type="datetime-local"
+                value={graceExpiresAt}
+                onChange={(event) => setGraceExpiresAt(event.target.value)}
+              />
+            </FieldFeedback>
           </label>
         )}
         <label>
           {t('platform.commercial.reason')}
-          <input value={reason} onChange={(event) => setReason(event.target.value)} />
+          <FieldFeedback
+            error={
+              lifecycleAttempted && reasonTooShort
+                ? t('validation.textLength', { min: 4, max: 255 })
+                : undefined
+            }
+          >
+            <input value={reason} onChange={(event) => setReason(event.target.value)} />
+          </FieldFeedback>
         </label>
         <label>
           {t('platform.commercial.adminPassword')}
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
+          <FieldFeedback
+            error={lifecycleAttempted && !password ? t('validation.passwordRequired') : undefined}
+          >
+            <input
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </FieldFeedback>
         </label>
-        <button
-          type="button"
-          onClick={() => void applyLifecycle()}
-          disabled={
-            busy ||
-            !password ||
-            reason.trim().length < 4 ||
-            (lifecycle === 'GRACE' && !graceExpiresAt)
-          }
-        >
+        <button type="button" onClick={() => void applyLifecycle()} disabled={busy}>
           {t('platform.commercial.confirmLifecycle')}
         </button>
       </details>

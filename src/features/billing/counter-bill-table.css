@@ -207,3 +207,30 @@
     grid-template-columns: minmax(0, 1fr) 300px;
   }
 }
+
+/* Desktop counter density: 12 ordinary rows in 576px, no bill pagination. */
+@media (min-width: 1000px) and (pointer: fine) {
+ .counter-bill-scroll { max-height: min(70vh, 736px); }
+ .counter-bill tbody td,.counter-bill tbody th { padding:3px 6px; height:46px; }
+ .counter-bill tbody input,.counter-bill tbody button { min-height:32px; height:32px; }
+ .counter-bill tbody button { min-width:32px; }
+ .counter-product strong { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:30vw; }
+ .counter-product small { line-height:1.15; }
+ .counter-bill thead th { padding:7px 6px; }
+}
+
+@media (min-width: 1000px) and (pointer: fine) {
+ .counter-billing-heading { margin-bottom:6px; min-height:32px; }
+ .counter-billing-heading h1 { font-size:18px; }
+ .counter-billing-heading button { min-height:32px; }
+ .counter-billing-page .billing-customer-banner { padding:8px 12px; margin-bottom:8px; }
+ .counter-billing-page .billing-customer-banner h1 { font-size:16px; }
+ .counter-billing-page .billing-customer-banner ion-button { min-height:34px; }
+ .counter-product-tools { display:grid; grid-template-columns:minmax(0,1fr) minmax(170px,.75fr) auto; align-items:center; gap:2px 8px; padding:6px 8px; }
+ .counter-product-tools > div:first-child { grid-column:1; }
+ .counter-product-tools .counter-barcode-form { grid-column:2 / 4; margin-top:0; }
+ .counter-product-tools .counter-scan-toggle { grid-column:1; min-height:30px; justify-self:start; }
+ .counter-product-tools .counter-scan-status { grid-column:2; margin:0; }
+ .counter-product-tools .counter-quick-product { grid-column:3; min-height:30px; }
+ .counter-product-tools > form:not(.counter-barcode-form),.counter-product-tools > ion-list,.counter-product-tools > div:not(:first-child) { grid-column:1 / -1; }
+}

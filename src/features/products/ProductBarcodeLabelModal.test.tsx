@@ -4,6 +4,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProductVariant } from '@core/types';
 import { ProductBarcodeLabelModal } from './ProductBarcodeLabelModal';
 
+const native = vi.hoisted(() => ({ enabled: false, pdf: vi.fn(), print: vi.fn() }));
+vi.mock('@capacitor/core', () => ({
+  Capacitor: {
+    isNativePlatform: () => native.enabled,
+    getPlatform: () => (native.enabled ? 'ios' : 'web'),
+  },
+}));
+vi.mock('./barcodeLabelPdf', () => ({ renderBarcodeLabelPdf: native.pdf }));
+vi.mock('../invoices/receipt/nativePrintAdapter', () => ({ printNativePdf: native.print }));
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values?: { count?: number; value?: string; max?: number }) => {
@@ -52,17 +62,23 @@ vi.mock('@ionic/react', () => {
     IonIcon: () => null,
     IonInput: ({
       'aria-label': ariaLabel,
+      'aria-invalid': invalid,
+      'aria-describedby': describedBy,
       type,
       value,
       onIonInput,
     }: {
       'aria-label'?: string;
+      'aria-invalid'?: boolean;
+      'aria-describedby'?: string;
       type?: string;
       value: string;
       onIonInput: (event: { detail: { value: string } }) => void;
     }) => (
       <input
         aria-label={ariaLabel || 'products.labelCopies'}
+        aria-invalid={invalid}
+        aria-describedby={describedBy}
         type={type === 'date' ? 'text' : type}
         data-input-type={type}
         value={value}
@@ -121,6 +137,9 @@ const variant: ProductVariant = {
 
 afterEach(() => {
   cleanup();
+  native.enabled = false;
+  native.pdf.mockReset();
+  native.print.mockReset();
   vi.restoreAllMocks();
   localStorage.removeItem('kirana_barcode_label_defaults_v1');
 });
@@ -162,7 +181,11 @@ describe('ProductBarcodeLabelModal', () => {
     fireEvent.change(screen.getByLabelText('products.labelQrLink'), {
       target: { value: 'http://example.com' },
     });
-    expect(screen.getByRole('alert').textContent).toBe('products.labelQrInvalid');
+    const qr = screen.getByLabelText(/^products.labelQrLink/);
+    expect(qr.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(qr.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'products.labelQrInvalid'
+    );
     expect(
       (screen.getByRole('button', { name: /products.printBarcodeLabels:1/ }) as HTMLButtonElement)
         .disabled
@@ -319,7 +342,10 @@ describe('ProductBarcodeLabelModal', () => {
     for (const invalidValue of ['0', '1001', '1.5', '']) {
       fireEvent.change(copies, { target: { value: invalidValue } });
       expect(copies.value).toBe(invalidValue);
-      expect(screen.getByRole('alert')).toBeTruthy();
+      expect(copies.getAttribute('aria-invalid')).toBe('true');
+      expect(
+        document.getElementById(copies.getAttribute('aria-describedby')!)?.textContent
+      ).toMatch(/products.barcodeCopiesRange/);
       expect(printButton().hasAttribute('disabled')).toBe(true);
     }
 
@@ -506,4 +532,29 @@ describe('ProductBarcodeLabelModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'dismiss modal early' }));
     expect(cancelAnimationFrame).toHaveBeenCalledWith(42);
   });
+});
+
+it('opens native label printing once and permits retry after cancellation', async () => {
+  native.enabled = true;
+  const blob = new Blob(['%PDF-1.4 label']);
+  native.pdf.mockResolvedValue(blob);
+  native.print.mockResolvedValue(false);
+  const web = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+  render(
+    <ProductBarcodeLabelModal
+      isOpen
+      shopName="Shop"
+      productName="Rice"
+      variant={variant}
+      onDismiss={vi.fn()}
+    />
+  );
+  const print = screen.getByRole('button', { name: 'products.printBarcodeLabels:1' });
+  fireEvent.click(print);
+  await waitFor(() =>
+    expect(native.print).toHaveBeenCalledWith(blob, 'products.barcodeLabelTitle')
+  );
+  expect(web).not.toHaveBeenCalled();
+  await waitFor(() => expect((print as HTMLButtonElement).disabled).toBe(false));
+  expect(native.print).toHaveBeenCalledOnce();
 });

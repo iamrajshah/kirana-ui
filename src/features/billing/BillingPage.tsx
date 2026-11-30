@@ -11,7 +11,7 @@ import {
 } from './billWorkspaces';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
 import './BillingDialogs.css';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   IonButton,
   IonCard,
@@ -173,7 +173,7 @@ const BillingWorkspacePage: React.FC = () => {
     isFetching: billingCatalogFetching,
   } = useGetBillingCatalogQuery();
   const [scanBarcode, { isFetching: barcodeLoading }] = useLazyScanBarcodeQuery();
-  const [createProductFromBarcode, { isLoading: creatingBarcodeProduct }] =
+  const [createProductFromBarcode, { isLoading: creatingBarcodeProduct, error: barcodeCreateError, reset: resetBarcodeCreate }] =
     useCreateProductFromBarcodeMutation();
   const [
     searchCustomers,
@@ -185,8 +185,10 @@ const BillingWorkspacePage: React.FC = () => {
   const [updateInvoice, { isLoading: updating }] = useUpdateInvoiceMutation();
   const [finalizeInvoice, { isLoading: finalizing }] = useFinalizeInvoiceMutation();
   const [renewHeldBill] = useRenewHeldBillMutation();
-  const [createPayment, { isLoading: paying }] = useCreatePaymentMutation();
-  const [createSplitPayment, { isLoading: splittingPayment }] = useCreateSplitPaymentMutation();
+  const [createPayment, { isLoading: paying, error: paymentValidationError }] =
+    useCreatePaymentMutation();
+  const [createSplitPayment, { isLoading: splittingPayment, error: splitValidationError }] =
+    useCreateSplitPaymentMutation();
   const [getInvoiceForSplitRecovery] = useLazyGetInvoiceByIdQuery();
   const {
     currentData: invoiceData,
@@ -217,6 +219,16 @@ const BillingWorkspacePage: React.FC = () => {
   const [customerSearchTerm, setCustomerSearchTerm] = useState('');
   const debouncedCustomerSearchTerm = useDebouncedValue(customerSearchTerm.trim(), 300);
   const [showCustomerSearch, setShowCustomerSearch] = useState(false);
+  const customerBanner = useRef<HTMLElement>(null);
+  const khataHintId = useId();
+  const customerPickerFrame = useRef<number>();
+  useEffect(
+    () => () => {
+      if (customerPickerFrame.current !== undefined)
+        cancelAnimationFrame(customerPickerFrame.current);
+    },
+    []
+  );
   const [cartItems, setCartItems] = useState<BillingCartItem[]>(initialDraft?.items ?? []);
   const cartItemsRef = useRef<BillingCartItem[]>(initialDraft?.items ?? []);
   const replaceCartItems = useCallback(
@@ -243,6 +255,7 @@ const BillingWorkspacePage: React.FC = () => {
   const heldMutationPendingRef = useRef(false);
   const [pendingBarcodeCount, setPendingBarcodeCount] = useState(0);
   const [billDiscount, setBillDiscount] = useState(initialDraft?.discount ?? 0);
+  const [targetProfit, setTargetProfit] = useState('0');
   const [showPaymentModal, setShowPaymentModal] = useState(Boolean(restoredPendingCheckout));
   const [pendingInvoiceId, setPendingInvoiceId] = useState<string | null>(
     restoredPendingCheckout?.invoiceId ?? null
@@ -371,9 +384,13 @@ const BillingWorkspacePage: React.FC = () => {
       ?.scrollIntoView?.({ block: 'nearest' });
   }, [productHighlight]);
   useEffect(() => {
-    document
-      .getElementById(`counter-customer-${customerHighlight}`)
-      ?.scrollIntoView?.({ block: 'nearest' });
+    const list = document.getElementById('counter-customer-results');
+    const option = document.getElementById(`counter-customer-${customerHighlight}`);
+    if (!list || !option) return;
+    const bounds = list.getBoundingClientRect();
+    const row = option.getBoundingClientRect();
+    if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom;
+    else if (row.top < bounds.top) list.scrollTop -= bounds.top - row.top;
   }, [customerHighlight]);
   const customerIndexLoading = customerSearchReady && (customersLoading || customersFetching);
   const totals = useMemo(
@@ -411,6 +428,21 @@ const BillingWorkspacePage: React.FC = () => {
   const marginPreviewUpdating = Boolean(
     marginPreview && activeQuoteKey !== quoteKey && !quoteError
   );
+  const canEstimateDiscountRoom =
+    activeQuoteKey === quoteKey &&
+    !quoteError &&
+    marginPreview?.available &&
+    marginPreview.missingCostItems === 0 &&
+    !marginPreview.partial;
+  const targetProfitPaise = Math.round(Number(targetProfit) * 100);
+  const discountRoom =
+    canEstimateDiscountRoom &&
+    targetProfit.trim() &&
+    Number.isSafeInteger(targetProfitPaise) &&
+    targetProfitPaise >= 0
+      ? Math.max(0, Math.round(Number(marginPreview.estimatedProfit) * 100) - targetProfitPaise) /
+        100
+      : null;
   const hasCurrentCustomerBalance = selectedCustomerData?.data?.id?.toString() === customerId;
   const previousCustomerBalance = customerId
     ? Number(
@@ -791,6 +823,7 @@ const BillingWorkspacePage: React.FC = () => {
   };
 
   const dismissUnknownBarcode = () => {
+    resetBarcodeCreate?.();
     setUnknownBarcode(null);
   };
   const resumeBarcodeQueue = () => {
@@ -1292,6 +1325,49 @@ const BillingWorkspacePage: React.FC = () => {
     }
   };
 
+  const openCustomerPickerForKhata = () => {
+    const banner = customerBanner.current;
+    if (!banner || customerPickerFrame.current !== undefined) return;
+    banner.focus({ preventScroll: true });
+    banner.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    customerPickerFrame.current = requestAnimationFrame(() => {
+      customerPickerFrame.current = undefined;
+      setShowCustomerSearch(true);
+    });
+  };
+
+  const renderKhataAction = (mobile: boolean) => {
+    const hintId = `${khataHintId}-${mobile ? 'mobile' : 'sidebar'}`;
+    return (
+      <span className={mobile ? 'billing-khata-action' : 'billing-khata-action col-span-2'}>
+        <IonButton
+          fill="outline"
+          color="warning"
+          className="min-h-touch"
+          expand={mobile ? undefined : 'block'}
+          aria-describedby={!customerId ? hintId : undefined}
+          disabled={
+            !deviceWrite ||
+            !cartItems.length ||
+            isBusy ||
+            Boolean(customerId && (!checkoutQuoteReady || stockConflict))
+          }
+          onClick={() => {
+            if (customerId) void handlePayLater();
+            else openCustomerPickerForKhata();
+          }}
+        >
+          {t(mobile ? 'billing.khata' : 'billing.payLater')}
+        </IonButton>
+        {!customerId && (
+          <span id={hintId} role="tooltip" className="billing-khata-hint">
+            {t('billing.creditRequiresCustomer')}
+          </span>
+        )}
+      </span>
+    );
+  };
+
   const cancelPendingCheckout = async () => {
     const invoiceId = pendingInvoiceId;
     if (!invoiceId) return;
@@ -1443,7 +1519,7 @@ const BillingWorkspacePage: React.FC = () => {
 
   const renderBillGeneration = billGenerationRef.current;
   return (
-    <IonPage>
+    <IonPage className="counter-billing-page">
       <Navbar
         title={
           completionInvoiceId
@@ -1453,7 +1529,12 @@ const BillingWorkspacePage: React.FC = () => {
               : t('billing.fastBilling')
         }
       />
-      <IonContent>
+      <IonContent
+        scrollEvents={showCustomerSearch}
+        onIonScroll={() => {
+          if (!showQuickCustomer) setShowCustomerSearch(false);
+        }}
+      >
         <Loading
           overlay
           isOpen={
@@ -1564,7 +1645,7 @@ const BillingWorkspacePage: React.FC = () => {
                 </IonButton>
               </div>
             )}
-            <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="counter-billing-heading mb-3 flex items-center justify-between gap-3">
               <h1 className="text-xl font-black text-gray-900 sm:text-2xl">
                 {editInvoiceId ? t('billing.editDraftInvoice') : t('billing.fastBilling')}
               </h1>
@@ -1604,7 +1685,11 @@ const BillingWorkspacePage: React.FC = () => {
               </div>
             )}
 
-            <section className="billing-customer-banner mb-3 rounded-2xl border border-sky-100 p-3 shadow-sm sm:p-4">
+            <section
+              ref={customerBanner}
+              tabIndex={-1}
+              className="billing-customer-banner mb-3 rounded-2xl border border-sky-100 p-3 shadow-sm sm:p-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-sky-700">
@@ -1630,6 +1715,7 @@ const BillingWorkspacePage: React.FC = () => {
                   fill={customerId ? 'outline' : 'solid'}
                   onClick={() => setShowCustomerSearch((value) => !value)}
                   className="min-h-touch"
+                  aria-expanded={showCustomerSearch}
                 >
                   <IonIcon icon={personAdd} slot="start" />
                   {customerId ? t('billing.changeCustomer') : t('billing.attachCustomer')}
@@ -1637,7 +1723,7 @@ const BillingWorkspacePage: React.FC = () => {
               </div>
 
               {showCustomerSearch && (
-                <div className="mt-3 rounded-xl bg-white p-2 shadow-sm">
+                <div className="billing-customer-picker rounded-xl p-2 shadow-sm">
                   <SearchBar
                     value={customerSearchTerm}
                     controls="counter-customer-results"
@@ -1774,7 +1860,7 @@ const BillingWorkspacePage: React.FC = () => {
 
             <div className="counter-billing-layout grid gap-4">
               <section className="min-w-0">
-                <div className="rounded-2xl border border-gray-200 bg-white p-2 shadow-sm sm:p-3">
+                <div className="counter-product-tools rounded-2xl border border-gray-200 bg-white p-2 shadow-sm sm:p-3">
                   <div className="flex items-center gap-2">
                     <div className="min-w-0 flex-1">
                       <SearchBar
@@ -1841,7 +1927,7 @@ const BillingWorkspacePage: React.FC = () => {
                     </div>
                   )}
                   <form
-                    className="mt-2 flex gap-2"
+                    className="counter-barcode-form mt-2 flex gap-2"
                     onSubmit={(event) => {
                       event.preventDefault();
                       void addScannedBarcode(barcodeInput);
@@ -1874,12 +1960,16 @@ const BillingWorkspacePage: React.FC = () => {
                   </form>
                   <button
                     type="button"
-                    className="min-h-touch text-sm font-semibold text-sky-700"
+                    className="counter-scan-toggle min-h-touch text-sm font-semibold text-sky-700"
                     onClick={() => setCounterScannerEnabled((value) => !value)}
                   >
                     {t(counterScannerEnabled ? 'billing.pauseScanner' : 'billing.resumeScanner')}
                   </button>
-                  <p className="mt-1 text-xs text-gray-600" role="status" aria-live="polite">
+                  <p
+                    className="counter-scan-status mt-1 text-xs text-gray-600"
+                    role="status"
+                    aria-live="polite"
+                  >
                     {t(
                       counterScannerReady ? 'billing.counterScanReady' : 'billing.counterScanPaused'
                     )}
@@ -1891,7 +1981,7 @@ const BillingWorkspacePage: React.FC = () => {
                   {canCreateBarcodeProduct && !quickProduct && (
                     <button
                       type="button"
-                      className="min-h-touch px-3"
+                      className="counter-quick-product min-h-touch px-3"
                       onClick={() => setQuickProduct(true)}
                     >
                       {t('products.addProduct')}
@@ -2098,6 +2188,7 @@ const BillingWorkspacePage: React.FC = () => {
                           </summary>
                           <div className="mt-2 border-t border-emerald-200 pt-2 text-xs text-emerald-800">
                             <p>{t('billing.marginPreview.privateHint')}</p>
+                            <p>{t('billing.marginPreview.discountHint')}</p>
                             {marginPreview.available ? (
                               <>
                                 <p className="mt-1">
@@ -2126,6 +2217,29 @@ const BillingWorkspacePage: React.FC = () => {
                                   count: marginPreview.missingCostItems,
                                 })}
                               </p>
+                            )}
+                            {canEstimateDiscountRoom && (
+                              <div className="mt-2 grid gap-1">
+                                <label className="flex flex-wrap items-center justify-between gap-2">
+                                  <span>{t('billing.marginPreview.targetProfit')}</span>
+                                  <input
+                                    className="w-28 rounded border border-emerald-200 bg-transparent px-2 py-1"
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    inputMode="decimal"
+                                    value={targetProfit}
+                                    onChange={(event) => setTargetProfit(event.target.value)}
+                                  />
+                                </label>
+                                {discountRoom !== null && (
+                                  <p>
+                                    {t('billing.marginPreview.discountRoom', {
+                                      amount: formatCurrency(discountRoom),
+                                    })}
+                                  </p>
+                                )}
+                              </div>
                             )}
                             {Number(marginPreview.missingCostItems ?? 0) > 0 ||
                             !marginPreview.available ? (
@@ -2185,7 +2299,7 @@ const BillingWorkspacePage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="mt-4 grid grid-cols-2 gap-2">
+                    <div className="billing-payment-actions mt-4 grid grid-cols-2 gap-2">
                       <IonButton
                         color="success"
                         className="min-h-touch"
@@ -2239,23 +2353,7 @@ const BillingWorkspacePage: React.FC = () => {
                         <IonIcon icon={bookmark} slot="start" />
                         {editInvoiceId ? t('billing.update') : t('billing.holdBill')}
                       </IonButton>
-                      {customerId && (
-                        <IonButton
-                          fill="outline"
-                          color="warning"
-                          className="col-span-2 min-h-touch"
-                          disabled={
-                            !deviceWrite ||
-                            !cartItems.length ||
-                            isBusy ||
-                            !checkoutQuoteReady ||
-                            stockConflict
-                          }
-                          onClick={() => void handlePayLater()}
-                        >
-                          {t('billing.payLater')}
-                        </IonButton>
-                      )}
+                      {renderKhataAction(false)}
                     </div>
                   </IonCardContent>
                 </IonCard>
@@ -2293,21 +2391,15 @@ const BillingWorkspacePage: React.FC = () => {
               >
                 <IonIcon icon={card} slot="icon-only" />
               </IonButton>
-              {customerId && (
-                <IonButton
-                  color="warning"
-                  disabled={!deviceWrite || isBusy || !checkoutQuoteReady || stockConflict}
-                  onClick={() => void handlePayLater()}
-                >
-                  {t('billing.khata')}
-                </IonButton>
-              )}
+              {renderKhataAction(true)}
             </div>
           </div>
         )}
 
         {pendingInvoiceId && (
           <PaymentModal
+            validationError={paymentValidationError}
+            splitValidationError={splitValidationError}
             isOpen={showPaymentModal && !reconcilingCheckout && !recoveredCheckoutSettled}
             onClose={cancelPendingCheckout}
             onPayment={handleModalPayment}
@@ -2385,6 +2477,7 @@ const BillingWorkspacePage: React.FC = () => {
                 barcode={unknownBarcode}
                 canCreate={canCreateBarcodeProduct}
                 isCreating={creatingBarcodeProduct}
+                error={barcodeCreateError}
                 onCreate={createUnknownBarcodeProduct}
                 onDismiss={dismissUnknownBarcode}
               />

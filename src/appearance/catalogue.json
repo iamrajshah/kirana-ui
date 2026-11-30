@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "styles": [
+    {
+      "id": "bazaar",
+      "labelKey": "bazaar"
+    },
+    {
+      "id": "classic",
+      "labelKey": "classic"
+    },
+    {
+      "id": "sand",
+      "labelKey": "sand"
+    }
+  ]
+}

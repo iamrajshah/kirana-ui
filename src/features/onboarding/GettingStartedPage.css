@@ -10,3 +10,6 @@
 .getting-started__help { align-items: center; background: color-mix(in srgb, var(--ion-color-primary) 10%, var(--ion-card-background)); border-radius: 18px; display: flex; justify-content: space-between; margin-top: 1.5rem; padding: 1.25rem; }
 .getting-started__help h2, .getting-started__help p { margin: 0; }
 @media (max-width: 620px) { .getting-started__steps ion-card-content { grid-template-columns: auto 1fr; } .getting-started__steps ion-button { grid-column: 1 / -1; } .getting-started__help { align-items: stretch; flex-direction: column; gap: 1rem; } }
+
+.onboarding-step-actions { display: grid; justify-items: start; gap: 8px; }
+.onboarding-step-actions ion-checkbox { padding-block: 8px; min-height: 44px; }

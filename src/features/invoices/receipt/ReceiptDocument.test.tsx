@@ -72,7 +72,7 @@ describe('ReceiptDocument', () => {
     expect(container.textContent).toContain('2 KGS');
   });
 
-  it('highlights a positive MRP saving without showing an empty claim', () => {
+  it('shows positive and zero savings, and explains missing MRP without inventing a saving', () => {
     const saved = receipt();
     saved.totals.mrpSavings = '50.00';
     const { rerender } = render(<ReceiptDocument receipt={saved} />);
@@ -80,9 +80,12 @@ describe('ReceiptDocument', () => {
     expect(screen.getByText('You saved on MRP')).toBeTruthy();
     expect(screen.getByText('₹50.00')).toBeTruthy();
 
+    saved.totals.mrpSavings = '0.00';
+    rerender(<ReceiptDocument receipt={saved} />);
+    expect(screen.getByText('You saved on MRP')).toBeTruthy();
     saved.totals.mrpSavings = null;
     rerender(<ReceiptDocument receipt={saved} />);
-    expect(screen.queryByText('You saved on MRP')).toBeNull();
+    expect(screen.getByText('MRP not recorded for every item')).toBeTruthy();
   });
 
   it('keeps the demo warning visible in screen and print markup', () => {

@@ -7,6 +7,14 @@ import type {
 
 export const tenantSettingsApi = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
+    getShopAppearance: builder.query<ApiResponse<{ style: string }>, void>({
+      query: () => '/tenant-settings/appearance',
+      providesTags: ['TenantSettings'],
+    }),
+    updateShopAppearance: builder.mutation<ApiResponse<{ style: string }>, { style: string }>({
+      query: (body) => ({ url: '/tenant-settings/appearance', method: 'PATCH', body }),
+      invalidatesTags: ['TenantSettings'],
+    }),
     getTenantSettings: builder.query<ApiResponse<TenantDocumentSettings>, void>({
       query: () => '/tenant-settings',
       providesTags: ['TenantSettings'],
@@ -21,4 +29,4 @@ export const tenantSettingsApi = apiSlice.injectEndpoints({
   }),
 });
 
-export const { useGetTenantSettingsQuery, useUpdateTenantSettingsMutation } = tenantSettingsApi;
+export const { useGetTenantSettingsQuery, useUpdateTenantSettingsMutation, useGetShopAppearanceQuery, useUpdateShopAppearanceMutation } = tenantSettingsApi;

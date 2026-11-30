@@ -12,6 +12,7 @@ type BaseProps = Omit<
   placeholder?: string;
   label?: string;
   labelPlacement?: string;
+  error?: string;
 };
 type Props = BaseProps &
   (
@@ -42,6 +43,7 @@ export function SelectionControl({
   label,
   interfaceOptions,
   className,
+  error,
   style,
   id,
   name,
@@ -82,6 +84,7 @@ export function SelectionControl({
         options={options}
         disabled={disabled}
         required={required}
+        error={error}
         placeholder={placeholder}
         onChange={(next) => {
           (

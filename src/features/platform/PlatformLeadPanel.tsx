@@ -1,3 +1,5 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl } from '@components/SelectionControl';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -32,6 +34,7 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
   });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [validationError, setValidationError] = useState<unknown>();
   const [error, setError] = useState('');
   const [repair, setRepair] = useState({
     userId: '',
@@ -80,6 +83,7 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
     setSelected(lead);
     setMessage('');
     setError('');
+    setValidationError(undefined);
     setForm({
       shopName: lead.shopName || '',
       ownerName: lead.identity.name || '',
@@ -124,6 +128,7 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
       return;
     setBusy(true);
     setError('');
+    setValidationError(undefined);
     const selectedId = selected?.id;
     try {
       await platformApi.reauthenticate(deletion.password);
@@ -145,6 +150,7 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
       });
       setMessage(t('platform.commercial.deletionUpdated'));
     } catch (requestError) {
+      setValidationError(requestError);
       setError(
         requestError instanceof Error ? requestError.message : t('platform.commercial.actionFailed')
       );
@@ -157,6 +163,7 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
     if (!selected || busy) return;
     setBusy(true);
     setError('');
+    setValidationError(undefined);
     try {
       const result = await platformApi.activateLead(selected.id, {
         ...form,
@@ -171,6 +178,7 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
       );
       await Promise.all([load(), onActivated()]);
     } catch (requestError) {
+      setValidationError(requestError);
       setError(
         requestError instanceof Error ? requestError.message : t('platform.commercial.actionFailed')
       );
@@ -183,6 +191,7 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
     if (!selected || !repair.confirmed || !repair.password) return;
     setBusy(true);
     setError('');
+    setValidationError(undefined);
     try {
       await platformApi.reauthenticate(repair.password);
       await platformApi.repairIdentityMembership(
@@ -194,6 +203,7 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
       setMessage(t('platform.commercial.repairComplete'));
       setRepair({ userId: '', tenantId: '', reason: '', password: '', confirmed: false });
     } catch (requestError) {
+      setValidationError(requestError);
       setError(
         requestError instanceof Error ? requestError.message : t('platform.commercial.actionFailed')
       );
@@ -206,6 +216,7 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
     try {
       setCleanup(await platformApi.previewDemoCleanup());
     } catch (requestError) {
+      setValidationError(requestError);
       setError(
         requestError instanceof Error ? requestError.message : t('platform.commercial.actionFailed')
       );
@@ -216,6 +227,7 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
     if (!cleanupConfirmed || !cleanupPassword || cleanup.length === 0) return;
     setBusy(true);
     setError('');
+    setValidationError(undefined);
     try {
       await platformApi.reauthenticate(cleanupPassword);
       await platformApi.executeDemoCleanup(cleanup.map((item) => item.id));
@@ -224,6 +236,7 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
       setCleanupConfirmed(false);
       setMessage(t('platform.commercial.cleanupComplete'));
     } catch (requestError) {
+      setValidationError(requestError);
       setError(
         requestError instanceof Error ? requestError.message : t('platform.commercial.actionFailed')
       );
@@ -281,31 +294,39 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
             <h3>{t('platform.commercial.activateProspect')}</h3>
             <label>
               {t('platform.shopName')}
-              <input
-                value={form.shopName}
-                onChange={(event) => setForm({ ...form, shopName: event.target.value })}
-              />
+              <FieldFeedback error={fieldError(validationError, 'shopName')}>
+                <input
+                  value={form.shopName}
+                  onChange={(event) => setForm({ ...form, shopName: event.target.value })}
+                />
+              </FieldFeedback>
             </label>
             <label>
               {t('platform.ownerName')}
-              <input
-                value={form.ownerName}
-                onChange={(event) => setForm({ ...form, ownerName: event.target.value })}
-              />
+              <FieldFeedback error={fieldError(validationError, 'ownerName')}>
+                <input
+                  value={form.ownerName}
+                  onChange={(event) => setForm({ ...form, ownerName: event.target.value })}
+                />
+              </FieldFeedback>
             </label>
             <label>
               {t('platform.phone')}
-              <input
-                value={form.phone}
-                onChange={(event) => setForm({ ...form, phone: event.target.value })}
-              />
+              <FieldFeedback error={fieldError(validationError, 'phone')}>
+                <input
+                  value={form.phone}
+                  onChange={(event) => setForm({ ...form, phone: event.target.value })}
+                />
+              </FieldFeedback>
             </label>
             <label>
               {t('platform.loginEmail')}
-              <input
-                value={form.email}
-                onChange={(event) => setForm({ ...form, email: event.target.value })}
-              />
+              <FieldFeedback error={fieldError(validationError, 'email')}>
+                <input
+                  value={form.email}
+                  onChange={(event) => setForm({ ...form, email: event.target.value })}
+                />
+              </FieldFeedback>
             </label>
             <label>
               {t('platform.commercial.targetPlan')}
@@ -342,32 +363,40 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
             <p>{t('platform.commercial.repairWarning')}</p>
             <label>
               {t('platform.commercial.userId')}
-              <input
-                value={repair.userId}
-                onChange={(event) => setRepair({ ...repair, userId: event.target.value })}
-              />
+              <FieldFeedback error={fieldError(validationError, 'userId')}>
+                <input
+                  value={repair.userId}
+                  onChange={(event) => setRepair({ ...repair, userId: event.target.value })}
+                />
+              </FieldFeedback>
             </label>
             <label>
               {t('platform.commercial.tenantId')}
-              <input
-                value={repair.tenantId}
-                onChange={(event) => setRepair({ ...repair, tenantId: event.target.value })}
-              />
+              <FieldFeedback error={fieldError(validationError, 'tenantId')}>
+                <input
+                  value={repair.tenantId}
+                  onChange={(event) => setRepair({ ...repair, tenantId: event.target.value })}
+                />
+              </FieldFeedback>
             </label>
             <label>
               {t('platform.commercial.reason')}
-              <input
-                value={repair.reason}
-                onChange={(event) => setRepair({ ...repair, reason: event.target.value })}
-              />
+              <FieldFeedback error={fieldError(validationError, 'reason')}>
+                <input
+                  value={repair.reason}
+                  onChange={(event) => setRepair({ ...repair, reason: event.target.value })}
+                />
+              </FieldFeedback>
             </label>
             <label>
               {t('platform.commercial.adminPassword')}
-              <input
-                type="password"
-                value={repair.password}
-                onChange={(event) => setRepair({ ...repair, password: event.target.value })}
-              />
+              <FieldFeedback error={fieldError(validationError, 'password')}>
+                <input
+                  type="password"
+                  value={repair.password}
+                  onChange={(event) => setRepair({ ...repair, password: event.target.value })}
+                />
+              </FieldFeedback>
             </label>
             <label>
               <input
@@ -452,18 +481,22 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
               </label>
               <label>
                 {t('platform.commercial.notes')}
-                <input
-                  value={deletion.notes}
-                  onChange={(event) => setDeletion({ ...deletion, notes: event.target.value })}
-                />
+                <FieldFeedback error={fieldError(validationError, 'notes')}>
+                  <input
+                    value={deletion.notes}
+                    onChange={(event) => setDeletion({ ...deletion, notes: event.target.value })}
+                  />
+                </FieldFeedback>
               </label>
               <label>
                 {t('platform.commercial.adminPassword')}
-                <input
-                  type="password"
-                  value={deletion.password}
-                  onChange={(event) => setDeletion({ ...deletion, password: event.target.value })}
-                />
+                <FieldFeedback error={fieldError(validationError, 'password')}>
+                  <input
+                    type="password"
+                    value={deletion.password}
+                    onChange={(event) => setDeletion({ ...deletion, password: event.target.value })}
+                  />
+                </FieldFeedback>
               </label>
               <label>
                 <input
@@ -506,11 +539,13 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
           <>
             <label>
               {t('platform.commercial.adminPassword')}
-              <input
-                type="password"
-                value={cleanupPassword}
-                onChange={(event) => setCleanupPassword(event.target.value)}
-              />
+              <FieldFeedback error={fieldError(validationError, 'cleanupPassword')}>
+                <input
+                  type="password"
+                  value={cleanupPassword}
+                  onChange={(event) => setCleanupPassword(event.target.value)}
+                />
+              </FieldFeedback>
             </label>
             <label>
               <input

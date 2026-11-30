@@ -1,3 +1,6 @@
+import { useGetShopAppearanceQuery } from '@core/api/tenantSettingsApi';
+import { AppearancePicker } from '../appearance/AppearancePicker';
+import { API_BASE_URL } from '@core/constants';
 import React, { useState, useRef } from 'react';
 import {
   IonHeader,
@@ -31,6 +34,7 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({ title, backHref }) => {
   const user = useAppSelector(selectCurrentUser);
+  const appearance = useGetShopAppearanceQuery(undefined, { skip: !user });
   const refreshToken = useAppSelector((state) => state.auth.refreshToken);
   const { t } = useTranslation();
   const dispatch = useAppDispatch();
@@ -87,6 +91,7 @@ export const Navbar: React.FC<NavbarProps> = ({ title, backHref }) => {
         <IonTitle className="bazaar-navbar__title px-1 sm:px-4">
           <span>{title}</span>
         </IonTitle>
+        <div slot="end"><AppearancePicker shopDefault={user ? appearance.data?.data.style ?? 'bazaar' : undefined} catalogueUrl={`${API_BASE_URL}/public/appearance`} labels={{ label:t('appearance.label'), useShopDefault:t('appearance.useShopDefault'), bazaar:t('appearance.bazaar'), classic:t('appearance.classic'), sand:t('appearance.sand') }} /></div>
         {user && (
           <div
             slot="end"

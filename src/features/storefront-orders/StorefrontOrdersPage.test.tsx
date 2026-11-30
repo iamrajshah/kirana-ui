@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import StorefrontOrdersPage from './StorefrontOrdersPage';
 
 const state = vi.hoisted(() => ({
+  search: '',
   createOffer: vi.fn(),
   updateOffer: vi.fn(),
   deleteOffer: vi.fn(),
@@ -15,7 +16,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@core/commercial/useDeviceWriteAccess', () => ({useDeviceWriteAccess: () => true}));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ push: state.push }) }));
+vi.mock('react-router-dom', () => ({ useHistory: () => ({ push: state.push }), useLocation: () => ({ search: state.search }) }));
 vi.mock('@core/hooks', () => ({
   useAppSelector: () => ({ tenant: { id: '2', name: 'Kirana Demo Store' } }),
 }));
@@ -26,6 +27,7 @@ vi.mock('@components', () => ({
   Loading: () => <p>loading</p>,
 }));
 vi.mock('@core/api/productApi', () => ({
+  useGetProductByIdQuery: (id: string) => id === '42' ? { currentData: { data: { id: '42', name: 'Near-expiry tea' } } } : {},
   useGetProductsQuery: () => ({ data: { data: [{ id: 'product-1', name: 'Tea' }] } }),
 }));
 vi.mock('@core/api/storefrontOrderApi', () => ({
@@ -188,4 +190,20 @@ it('routes a ready unpaid order to its bill before completion', () => {
     '/invoices/277?returnTo=%2Fstorefront-orders&orderId=16'
   );
   expect(screen.queryByRole('button', { name: 'storefrontOrders.actions.COMPLETED' })).toBeNull();
+});
+
+it('carries an expiry product into an offer draft without publishing', async () => {
+  state.search = '?offerProduct=42';
+  try {
+    render(<StorefrontOrdersPage />);
+    fireEvent.change(screen.getByLabelText('storefrontOrders.offerEditor.name'), {
+      target: { value: 'Review tea offer' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'storefrontOrders.offerEditor.create' }));
+    await waitFor(() => expect(state.createOffer).toHaveBeenCalledWith(
+      expect.objectContaining({ product_id: '42', is_active: false }),
+    ));
+  } finally {
+    state.search = '';
+  }
 });

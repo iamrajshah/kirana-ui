@@ -4,6 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StorefrontSettingsCard } from './StorefrontSettingsCard';
 
+vi.mock('../../appearance/ShopAppearanceSettings', () => ({
+  ShopAppearanceSettings: () => <select aria-label="Shop visual style" />,
+}));
+
 const state = vi.hoisted(() => ({
   roles: ['OWNER'] as string[],
   settingsResponse: {
@@ -101,6 +105,7 @@ describe('StorefrontSettingsCard', () => {
       ).checked
     ).toBe(false);
     expect(screen.getByText('storefrontSettings.impactHidden')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Shop visual style' })).toBeTruthy();
     expect(
       screen.getByRole('button', { name: /storefrontSettings.save/ }).hasAttribute('disabled')
     ).toBe(true);

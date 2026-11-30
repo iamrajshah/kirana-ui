@@ -1,3 +1,5 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import translations from './mobileSignupTranslations.json';
 import i18n from '@core/i18n';
 import './MobileSignup.css';
@@ -25,6 +27,7 @@ export const MobileSignup: React.FC<{
   const [otp, setOtp] = useState('');
   const [challenge, setChallenge] = useState('');
   const [token, setToken] = useState('');
+  const [validationError, setValidationError] = useState<unknown>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -37,6 +40,7 @@ export const MobileSignup: React.FC<{
     pending.current = true;
     setBusy(true);
     setError('');
+    setValidationError(undefined);
     try {
       const payload =
         action === 'request'
@@ -59,15 +63,8 @@ export const MobileSignup: React.FC<{
         });
         const body = await response.json().catch(() => null);
         if (!response.ok || !body?.success) {
-          const errors =
-            body?.errors && typeof body.errors === 'object'
-              ? Object.values(body.errors)
-                  .flat()
-                  .filter((item): item is string => typeof item === 'string')
-              : [];
-          throw new Error(
-            errors.length ? errors.join(' ') : body?.message || t('mobileSignup.failed')
-          );
+          setValidationError({ data: body });
+          throw new Error(body?.message || t('mobileSignup.failed'));
         }
         return body.data as { challengeId?: string; provisioningToken?: string };
       });
@@ -100,52 +97,62 @@ export const MobileSignup: React.FC<{
             <>
               <label>
                 {t('mobileSignup.name')}
-                <input
-                  value={name}
-                  disabled={busy || !!challenge}
-                  onChange={(e) => setName(e.target.value)}
-                  autoComplete="name"
-                />
+                <FieldFeedback error={fieldError(validationError, 'name')}>
+                  <input
+                    value={name}
+                    disabled={busy || !!challenge}
+                    onChange={(e) => setName(e.target.value)}
+                    autoComplete="name"
+                  />
+                </FieldFeedback>
               </label>
               <label>
                 {t('mobileSignup.phone')}
-                <input
-                  value={phone}
-                  disabled={busy || !!challenge}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  inputMode="tel"
-                  autoComplete="tel-national"
-                />
+                <FieldFeedback error={fieldError(validationError, 'phone')}>
+                  <input
+                    value={phone}
+                    disabled={busy || !!challenge}
+                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                    inputMode="tel"
+                    autoComplete="tel-national"
+                  />
+                </FieldFeedback>
               </label>
               <label>
                 {t('mobileSignup.email')}
-                <input
-                  value={email}
-                  disabled={busy || !!challenge}
-                  onChange={(e) => setEmail(e.target.value)}
-                  type="email"
-                  autoComplete="email"
-                />
+                <FieldFeedback error={fieldError(validationError, 'email')}>
+                  <input
+                    value={email}
+                    disabled={busy || !!challenge}
+                    onChange={(e) => setEmail(e.target.value)}
+                    type="email"
+                    autoComplete="email"
+                  />
+                </FieldFeedback>
               </label>
               <label>
                 {t('mobileSignup.password')}
-                <input
-                  value={password}
-                  disabled={busy || !!challenge}
-                  onChange={(e) => setPassword(e.target.value)}
-                  type="password"
-                  autoComplete="new-password"
-                />
+                <FieldFeedback error={fieldError(validationError, 'password')}>
+                  <input
+                    value={password}
+                    disabled={busy || !!challenge}
+                    onChange={(e) => setPassword(e.target.value)}
+                    type="password"
+                    autoComplete="new-password"
+                  />
+                </FieldFeedback>
               </label>
               {challenge && (
                 <label>
                   {t('mobileSignup.code')}
-                  <input
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value)}
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                  />
+                  <FieldFeedback error={fieldError(validationError, 'otp')}>
+                    <input
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value)}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                    />
+                  </FieldFeedback>
                 </label>
               )}
               <button

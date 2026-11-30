@@ -94,10 +94,10 @@ describe('AddProductBarcodePage GST quantity facts', () => {
     fireEvent.change(screen.getByLabelText('products.productName *'), {
       target: { value: 'Atta 5 kg' },
     });
-    fireEvent.change(screen.getByLabelText('foundation.barcode.mrp *'), {
+    fireEvent.change(screen.getByLabelText('products.mrpPriceLabel'), {
       target: { value: '300' },
     });
-    fireEvent.change(screen.getByLabelText('products.sellingPrice *'), {
+    fireEvent.change(screen.getByLabelText('products.sellingPriceLabel'), {
       target: { value: '280' },
     });
     fireEvent.change(screen.getByLabelText('products.purchaseCostLabel'), {
@@ -140,10 +140,10 @@ describe('AddProductBarcodePage GST quantity facts', () => {
     fireEvent.change(screen.getByLabelText('products.productName *'), {
       target: { value: 'Atta 5 kg' },
     });
-    fireEvent.change(screen.getByLabelText('foundation.barcode.mrp *'), {
+    fireEvent.change(screen.getByLabelText('products.mrpPriceLabel'), {
       target: { value: '300' },
     });
-    fireEvent.change(screen.getByLabelText('products.sellingPrice *'), {
+    fireEvent.change(screen.getByLabelText('products.sellingPriceLabel'), {
       target: { value: '280' },
     });
     fireEvent.change(screen.getByLabelText('foundation.barcode.initialQuantity *'), {
@@ -158,3 +158,22 @@ describe('AddProductBarcodePage GST quantity facts', () => {
     expect(screen.getByText('taxFields.hsnCodeInvalid')).toBeTruthy();
   });
 });
+
+vi.mock('@components/Input', () => ({
+  Input: ({
+    label,
+    value,
+    onChange,
+    disabled,
+  }: {
+    label: string;
+    value: string;
+    onChange: (v: string) => void;
+    disabled?: boolean;
+  }) => (
+    <label>
+      {label}
+      <input value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
+    </label>
+  ),
+}));

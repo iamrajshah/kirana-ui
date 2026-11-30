@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import { focusFirstEditable } from '@components/keyboardNavigation';
 import { hasPermission } from '@core/permissions/permissions';
 import { useAppSelector } from '@core/hooks';
@@ -51,8 +52,10 @@ export const PaymentsPage: React.FC = () => {
     searchCustomers,
     { data: customersData, isLoading: customersLoading, isFetching: customersFetching },
   ] = useLazySearchCustomersQuery();
-  const [createPayment, { isLoading: creating }] = useCreatePaymentMutation();
+  const [createPayment, { isLoading: creating, error: createPaymentError }] =
+    useCreatePaymentMutation();
 
+  const [attempted, setAttempted] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [customerId, setCustomerId] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
@@ -112,20 +115,16 @@ export const PaymentsPage: React.FC = () => {
     }
   }, [invoiceId, pendingInvoicesData]);
 
+  const customerError = !customerId ? t('payments.selectCustomerError') : undefined;
+  const amountError =
+    !(Number(amount) > 0) || !Number.isFinite(Number(amount))
+      ? t('payments.invalidAmount')
+      : undefined;
+
   const handleCreatePayment = async () => {
     if (!deviceWrite) return;
-    // Validation
-    if (!customerId) {
-      setErrorMessage(t('payments.selectCustomerError'));
-      setShowError(true);
-      return;
-    }
-
-    if (!amount || Number(amount) <= 0) {
-      setErrorMessage(t('payments.invalidAmount'));
-      setShowError(true);
-      return;
-    }
+    setAttempted(true);
+    if (customerError || amountError) return;
 
     const request = paymentAttempt.current.begin({
       customer_id: customerId,
@@ -330,6 +329,7 @@ export const PaymentsPage: React.FC = () => {
           ref={paymentModalRef}
           isOpen={showModal}
           onDidDismiss={() => {
+            setAttempted(false);
             setShowModal(false);
             resetForm();
           }}
@@ -372,6 +372,10 @@ export const PaymentsPage: React.FC = () => {
               ) : (
                 <>
                   <Input
+                    error={
+                      (attempted ? customerError : undefined) ??
+                      fieldError(createPaymentError, 'customer_id')
+                    }
                     label={t('payments.searchCustomers')}
                     value={customerSearch}
                     onChange={(value) => {
@@ -474,6 +478,7 @@ export const PaymentsPage: React.FC = () => {
               {customerId && pendingInvoicesData?.data && pendingInvoicesData.data.length > 0 && (
                 <>
                   <Select
+                    error={fieldError(createPaymentError, 'invoice_id')}
                     label={t('payments.selectInvoice')}
                     value={invoiceId}
                     onChange={setInvoiceId}
@@ -490,6 +495,9 @@ export const PaymentsPage: React.FC = () => {
                 </>
               )}
               <Input
+                error={
+                  (attempted ? amountError : undefined) ?? fieldError(createPaymentError, 'amount')
+                }
                 label={t('common.amount')}
                 value={amount}
                 onChange={setAmount}
@@ -498,6 +506,7 @@ export const PaymentsPage: React.FC = () => {
                 placeholder={invoiceId ? t('payments.amountAutoFilled') : t('payments.enterAmount')}
               />
               <Select
+                error={fieldError(createPaymentError, 'payment_mode')}
                 label={t('payments.paymentMode')}
                 value={paymentMode}
                 onChange={setPaymentMode}
@@ -508,6 +517,7 @@ export const PaymentsPage: React.FC = () => {
                 required
               />
               <Input
+                error={fieldError(createPaymentError, 'reference_note')}
                 label={t('payments.referenceNote')}
                 value={referenceNote}
                 onChange={setReferenceNote}

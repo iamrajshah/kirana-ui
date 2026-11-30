@@ -22,6 +22,7 @@ const query = vi.hoisted(() => ({
   refetch: vi.fn(),
   args: vi.fn(),
   updateInventory: vi.fn(),
+  reconcile: vi.fn(),
   push: vi.fn(),
 }));
 
@@ -48,6 +49,7 @@ vi.mock('@core/api/inventoryApi', () => ({
       isFetching: false,
     };
   },
+  useReconcileStockCountMutation: () => [query.reconcile, { isLoading: false }],
   useUpdateInventoryMutation: () => [query.updateInventory, { isLoading: false }],
 }));
 vi.mock('@components', () => ({
@@ -56,9 +58,25 @@ vi.mock('@components', () => ({
   ),
   Loading: () => <div>loading</div>,
   EmptyState: ({ message }: { message: string }) => <div>{message}</div>,
-  Input: ({ label }: { label: string }) => <input aria-label={label} />,
-  Button: ({ children, onClick }: PropsWithChildren<{ onClick?: () => void }>) => (
-    <button onClick={onClick}>{children}</button>
+  Input: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string;
+    value?: string;
+    onChange?: (value: string) => void;
+  }) => (
+    <input aria-label={label} value={value} onChange={(event) => onChange?.(event.target.value)} />
+  ),
+  Button: ({
+    children,
+    onClick,
+    disabled,
+  }: PropsWithChildren<{ onClick?: () => void; disabled?: boolean }>) => (
+    <button onClick={onClick} disabled={disabled}>
+      {children}
+    </button>
   ),
 }));
 vi.mock('@ionic/react', () => {
@@ -295,4 +313,52 @@ it('offers retry when inventory cannot be loaded', () => {
   expect(screen.getByText('inventory.loadError')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
   expect(query.refetch).toHaveBeenCalledTimes(1);
+});
+
+it('submits an explicit count of zero and preserves entered counts if a revision changed', async () => {
+  query.data = {
+    data: [
+      {
+        variant_id: '41',
+        version: 2,
+        quantity: 3,
+        low_stock_threshold: 5,
+        variant: { sku: 'RICE', product: { name: 'Rice' } },
+      },
+      {
+        variant_id: '42',
+        version: 4,
+        quantity: 6,
+        low_stock_threshold: 5,
+        variant: { sku: 'TEA', product: { name: 'Tea' } },
+      },
+    ],
+    meta: { total: 2 },
+  };
+  query.reconcile.mockReturnValueOnce({ unwrap: () => Promise.reject({ status: 409 }) });
+  render(<InventoryPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'inventory.stocktake' }));
+  screen
+    .getAllByRole('button', { name: 'inventory.addToStocktake' })
+    .forEach((button) => fireEvent.click(button));
+  const rice = screen.getByLabelText('Rice · RICE');
+  const tea = screen.getByLabelText('Tea · TEA');
+  const save = screen.getByRole('button', { name: 'inventory.confirmStocktake' });
+  expect((save as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(rice, { target: { value: '0' } });
+  fireEvent.change(tea, { target: { value: '7' } });
+  fireEvent.change(screen.getByLabelText('inventory.countReason'), {
+    target: { value: 'Cycle count' },
+  });
+  fireEvent.click(save);
+  await waitFor(() => expect(query.refetch).toHaveBeenCalled());
+  expect(query.reconcile).toHaveBeenCalledWith({
+    reason: 'Cycle count',
+    lines: [
+      { variant_id: '41', expected_version: 2, quantity: 0 },
+      { variant_id: '42', expected_version: 4, quantity: 7 },
+    ],
+  });
+  expect((rice as HTMLInputElement).value).toBe('0');
+  expect((tea as HTMLInputElement).value).toBe('7');
 });

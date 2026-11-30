@@ -1,3 +1,5 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import React, { useMemo, useState } from 'react';
 import {
@@ -39,6 +41,9 @@ const ExpiryAlertsPage: React.FC = () => {
   const canAdjustExpiry =
     hasPermission(currentUser?.roles ?? [], 'PRODUCT_UPDATE') &&
     canUseCommercialFeature(currentUser?.roles ?? [], commercialAccess, 'EXPIRY_TRACKING');
+  const canPrepareOffer =
+    (currentUser?.roles ?? []).includes('OWNER') &&
+    canUseCommercialFeature(currentUser?.roles ?? [], commercialAccess, 'ONLINE_ORDERS');
   const [windowDays, setWindowDays] = useState(30);
   const [filter, setFilter] = useState<ExpiryFilter>('ALL');
   const [selectedBatch, setSelectedBatch] = useState<ExpiryInventoryBatch | null>(null);
@@ -48,7 +53,8 @@ const ExpiryAlertsPage: React.FC = () => {
   const [confirmedAdjustment, setConfirmedAdjustment] = useState(false);
   const [adjustmentKey, setAdjustmentKey] = useState('');
   const [adjustError, setAdjustError] = useState('');
-  const [adjustBatch, { isLoading: isAdjusting }] = useAdjustExpiryBatchMutation();
+  const [adjustBatch, { isLoading: isAdjusting, error: adjustBatchError }] =
+    useAdjustExpiryBatchMutation();
   const { data, isLoading, isFetching, isError, refetch } = useGetExpiryAlertsQuery(
     { windowDays },
     {
@@ -251,6 +257,14 @@ const ExpiryAlertsPage: React.FC = () => {
                     >
                       {t('expiry.reviewProduct')}
                     </IonButton>
+                    {canPrepareOffer && batch.state === 'NEAR_EXPIRY' && batch.daysToExpiry > 0 && (
+                      <IonButton
+                        fill="outline"
+                        routerLink={`${ROUTES.STOREFRONT_ORDERS}?offerProduct=${encodeURIComponent(batch.productId)}`}
+                      >
+                        {t('expiry.prepareOffer')}
+                      </IonButton>
+                    )}
                     {canAdjustExpiry && (
                       <IonButton
                         color="danger"
@@ -274,18 +288,21 @@ const ExpiryAlertsPage: React.FC = () => {
               </header>
               <label>
                 <span>{t('expiry.adjustQuantity')}</span>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  max={selectedBatch?.quantity}
-                  value={adjustQuantity}
-                  onChange={(event) => setAdjustQuantity(event.target.value)}
-                />
+                <FieldFeedback error={fieldError(adjustBatchError, 'quantity')}>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    max={selectedBatch?.quantity}
+                    value={adjustQuantity}
+                    onChange={(event) => setAdjustQuantity(event.target.value)}
+                  />
+                </FieldFeedback>
               </label>
               <label>
                 <span>{t('expiry.disposition')}</span>
                 <SelectionControl
+                  error={fieldError(adjustBatchError, 'disposition')}
                   value={disposition}
                   onChange={(event) => setDisposition(event.target.value as typeof disposition)}
                 >
@@ -296,18 +313,22 @@ const ExpiryAlertsPage: React.FC = () => {
               </label>
               <label>
                 <span>{t('expiry.adjustReason')}</span>
-                <textarea
-                  value={adjustReason}
-                  maxLength={300}
-                  onChange={(event) => setAdjustReason(event.target.value)}
-                />
+                <FieldFeedback error={fieldError(adjustBatchError, 'reason')}>
+                  <textarea
+                    value={adjustReason}
+                    maxLength={300}
+                    onChange={(event) => setAdjustReason(event.target.value)}
+                  />
+                </FieldFeedback>
               </label>
               <label className="expiry-adjust-confirm">
-                <input
-                  type="checkbox"
-                  checked={confirmedAdjustment}
-                  onChange={(event) => setConfirmedAdjustment(event.target.checked)}
-                />
+                <FieldFeedback error={fieldError(adjustBatchError, 'confirmed')}>
+                  <input
+                    type="checkbox"
+                    checked={confirmedAdjustment}
+                    onChange={(event) => setConfirmedAdjustment(event.target.checked)}
+                  />
+                </FieldFeedback>
                 <span>{t('expiry.adjustConfirm')}</span>
               </label>
               {adjustError && (

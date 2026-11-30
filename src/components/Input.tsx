@@ -1,11 +1,13 @@
 import { advanceOnEnter } from './keyboardNavigation';
-import React, { useState } from 'react';
+import { FieldHelp } from './FieldHelp';
+import React, { useId, useState } from 'react';
 import { IonIcon, IonInput } from '@ionic/react';
 import { eye, eyeOff } from 'ionicons/icons';
 import { useTranslation } from 'react-i18next';
 
 interface InputProps {
   label: string;
+  help?: string;
   value: string | number;
   onChange: (value: string) => void;
   type?: 'text' | 'email' | 'tel' | 'number' | 'password' | 'date';
@@ -24,13 +26,14 @@ interface InputProps {
 
 export const Input: React.FC<InputProps> = ({
   label,
+  help,
   value,
   onChange,
   type = 'text',
   placeholder,
   required = false,
   disabled = false,
-  error,
+  error: serverError,
   onEnter,
   onKeyDown,
   maxLength,
@@ -39,6 +42,9 @@ export const Input: React.FC<InputProps> = ({
   step,
   inputMode,
 }) => {
+  const errorId = useId();
+  const [nativeError, setNativeError] = useState('');
+  const error = serverError || nativeError;
   const { t } = useTranslation();
   const [showPassword, setShowPassword] = useState(false);
   const isPasswordField = type === 'password';
@@ -48,6 +54,11 @@ export const Input: React.FC<InputProps> = ({
   return (
     <div className="mb-4 group">
       <div className="relative">
+        {help && (
+          <span style={{ position: 'absolute', right: 0, top: 0, zIndex: 3 }}>
+            <FieldHelp label={label} text={help} />
+          </span>
+        )}
         <IonInput
           onKeyDown={(event) => {
             onKeyDown?.(event);
@@ -60,7 +71,14 @@ export const Input: React.FC<InputProps> = ({
           label={visibleLabel}
           labelPlacement="stacked"
           value={value}
-          onIonInput={(e: CustomEvent) => onChange(e.detail.value ?? '')}
+          onInvalid={(event) => {
+            const input = event.target;
+            if (input instanceof HTMLInputElement) setNativeError(input.validationMessage);
+          }}
+          onIonInput={(e: CustomEvent) => {
+            setNativeError('');
+            onChange(e.detail.value ?? '');
+          }}
           type={inputType}
           placeholder={placeholder}
           disabled={disabled}
@@ -71,7 +89,8 @@ export const Input: React.FC<InputProps> = ({
           inputmode={inputMode}
           required={required}
           className={`text-base ${error ? 'ion-invalid' : ''} ${isPasswordField ? 'pr-12' : ''}`}
-          errorText={error}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
         />
         {isPasswordField && (
           <button
@@ -109,6 +128,11 @@ export const Input: React.FC<InputProps> = ({
           </button>
         )}
       </div>
+      {error && (
+        <p id={errorId} className="field-validation-message">
+          {error}
+        </p>
+      )}
       <small
         className="hidden group-focus-within:block"
         style={{ color: 'var(--ion-color-medium)' }}

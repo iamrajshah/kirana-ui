@@ -9,6 +9,7 @@ import {
   setSessionContextForSession,
   updateTokens,
 } from '../auth/authSlice';
+import { apiFieldErrors, formatFieldErrors } from '../services/fieldErrors';
 import { notificationService } from '../services/notificationService';
 import {
   commercialDenialMessage,
@@ -260,6 +261,11 @@ const refreshSession = (api: QueryApi, extraOptions: QueryExtraOptions): Promise
 
 const notifyApiError = (error: FetchBaseQueryError): void => {
   const data = error.data;
+  const validation = formatFieldErrors(apiFieldErrors(error));
+  if (validation) {
+    notificationService.error(validation, 0);
+    return;
+  }
   if (
     data &&
     typeof data === 'object' &&

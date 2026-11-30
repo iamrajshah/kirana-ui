@@ -1,3 +1,5 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl } from '@components/SelectionControl';
 import React, { useMemo, useState, type FormEvent } from 'react';
 import { IonContent, IonPage } from '@ionic/react';
@@ -103,6 +105,7 @@ export const RenewalPage: React.FC = () => {
                 <label>
                   {t('renewal.plan')}
                   <SelectionControl
+                    error={fieldError(submitState.error, 'planCode', 'plan_code')}
                     className="mt-1 w-full rounded border bg-transparent p-3"
                     value={planCode}
                     onChange={(event) => setPlanCode(event.target.value as typeof planCode)}
@@ -119,6 +122,7 @@ export const RenewalPage: React.FC = () => {
                 <label>
                   {t('renewal.billingCycle')}
                   <SelectionControl
+                    error={fieldError(submitState.error, 'billingCycle', 'billing_cycle')}
                     className="mt-1 w-full rounded border bg-transparent p-3"
                     value={billingCycle}
                     onChange={(event) => setBillingCycle(event.target.value as typeof billingCycle)}
@@ -132,35 +136,57 @@ export const RenewalPage: React.FC = () => {
               <div className="grid gap-4 md:grid-cols-2">
                 <label>
                   {t('renewal.provider')}
-                  <input
-                    className="mt-1 w-full rounded border bg-transparent p-3"
-                    value={provider}
-                    onChange={(event) => setProvider(event.target.value)}
-                    required
-                    minLength={2}
-                  />
+                  <FieldFeedback
+                    error={fieldError(submitState.error, 'provider', 'payment.provider')}
+                  >
+                    <input
+                      className="mt-1 w-full rounded border bg-transparent p-3"
+                      value={provider}
+                      onChange={(event) => setProvider(event.target.value)}
+                      required
+                      minLength={2}
+                    />
+                  </FieldFeedback>
                 </label>
                 <label>
                   {t('renewal.reference')}
-                  <input
-                    className="mt-1 w-full rounded border bg-transparent p-3"
-                    value={reference}
-                    onChange={(event) => setReference(event.target.value)}
-                    required
-                    minLength={4}
-                  />
+                  <FieldFeedback
+                    error={fieldError(
+                      submitState.error,
+                      'transactionReference',
+                      'transaction_reference',
+                      'payment.transactionReference'
+                    )}
+                  >
+                    <input
+                      className="mt-1 w-full rounded border bg-transparent p-3"
+                      value={reference}
+                      onChange={(event) => setReference(event.target.value)}
+                      required
+                      minLength={4}
+                    />
+                  </FieldFeedback>
                 </label>
               </div>
               <label className="block">
                 {t('renewal.amount')}
-                <input
-                  className="mt-1 w-full rounded border bg-transparent p-3"
-                  value={amount}
-                  onChange={(event) => setAmount(event.target.value)}
-                  inputMode="decimal"
-                  placeholder="0.00"
-                  required
-                />
+                <FieldFeedback
+                  error={fieldError(
+                    submitState.error,
+                    'amountPaise',
+                    'amount_paise',
+                    'payment.amountPaise'
+                  )}
+                >
+                  <input
+                    className="mt-1 w-full rounded border bg-transparent p-3"
+                    value={amount}
+                    onChange={(event) => setAmount(event.target.value)}
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    required
+                  />
+                </FieldFeedback>
               </label>
               <label className="block">
                 {t('renewal.proof')}

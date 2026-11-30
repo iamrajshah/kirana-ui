@@ -626,3 +626,54 @@ loaded with the feature bundle to preserve the production entry-size budget.
 ## Device feature access
 
 See [Mobile, Tablet and Web policy](docs/device-feature-access.md) for the agreed defaults, templates, enforcement and QA contract. Implemented in the device-feature-templates branch; see the linked QA receipt. This is not a production deployment receipt.
+
+## Coordinated appearance — 30 November 2026 (local, unreleased)
+
+Three shared visual styles: Modern Bazaar (`bazaar`), Classic Blue (`classic`),
+Warm Sand (`sand`). Style is independent of light/dark. The header dropdown
+saves `kirana-visual-style` locally; this is a per-app/browser/device preference,
+not a tenant default or a cross-device preference. Allowed style IDs are bounded;
+API unavailability retains local fallback choices. The public API catalogue is
+`GET /api/v1/public/appearance`, with no credentials, business data or mutation.
+Admin retains its English UI; POS/customer labels use all four supported languages.
+The Admin colour-mode selector offers system/light/dark.
+
+Desktop POS billing reduces ordinary rows to approximately 46px on fine-pointer
+screens >=1000px, targeting 10–15 rows depending on viewport and product wrapping.
+Mobile/tablet touch targets remain unchanged. Styles do not alter authorization,
+financial calculations, catalogue data or customer receipt presets. No database
+migration. Review roadmap: `kirana-context/roadmaps/2026-11-30-product-and-visual-roadmap.md`.
+
+
+
+## Product entry and unit cost — 27 November 2026 (local, unreleased)
+
+Product forms/details use MRP → selling price → purchase price → total unit cost.
+Total cost is purchase price plus an independently stored per-unit expense allocation;
+₹75 plus ₹5 freight means ₹80 cost. Expenses default to zero for existing records.
+The allocation changes estimated margin, not the customer bill, GST or supplier
+liability. Existing cost permissions apply; cashier/shopper payloads must not
+expose purchase price or expenses. All new field labels/help have EN/HI/MR/GU text.
+
+Manual creation can include an optional barcode in initial_variant; the product,
+variant, barcode and initial stock are one atomic nested create. Duplicate barcode
+failure must leave no orphan product. HID capture belongs only to the active
+product form and preserves ordinary typing/Enter and unrelated forms. Barcode
+creation has one category selector, including inline category creation.
+
+Receipt savings is displayed for paid and unpaid issued invoices, including zero.
+When an immutable invoice has no complete MRP snapshot, show unavailable with an
+explanation; do not infer past MRP from the current catalogue. Closing a template
+PDF preview must keep the selected template/form and avoid browser-history navigation.
+
+Server migration 20261127090000_product_additional_cost adds a zero-default decimal
+column. Update backup whitelist and owner-only master exports with the field.
+Only the disposable local QA database has been migrated; this batch is not deployed.
+
+## Local onboarding and shop appearance — 30 November 2026
+
+Shop settings can set the style used by the storefront and POS. The style picker
+offers a return to the shop default after a personal style override. The Getting
+Started checklist uses visible navigation permissions and stores manually
+checked steps per shop and staff account on the current device. The private
+profit quote uses prices after discounts, excluding GST from revenue.

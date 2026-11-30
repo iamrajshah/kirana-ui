@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import React, { useEffect, useRef, useState } from 'react';
 import { createIdempotentAttempt } from '@utils/idempotentAttempt';
@@ -109,10 +110,13 @@ const SupplierLedgerPage: React.FC = () => {
   });
   const { data: firmsData } = useGetFirmsQuery();
   const { data: bankAccountsData } = useGetBankAccountsQuery(id!);
-  const [makePayment, { isLoading: processingPayment }] = useMakeSupplierPaymentMutation();
+  const [makePayment, { isLoading: processingPayment, error: makePaymentError }] =
+    useMakeSupplierPaymentMutation();
   const paymentAttempt = useRef(createIdempotentAttempt());
-  const [createBankAccount, { isLoading: creatingBankAccount }] = useCreateBankAccountMutation();
-  const [updateBankAccount, { isLoading: updatingBankAccount }] = useUpdateBankAccountMutation();
+  const [createBankAccount, { isLoading: creatingBankAccount, error: createBankError }] =
+    useCreateBankAccountMutation();
+  const [updateBankAccount, { isLoading: updatingBankAccount, error: updateBankError }] =
+    useUpdateBankAccountMutation();
   const [deleteBankAccount] = useDeleteBankAccountMutation();
   const [setPrimaryBankAccount] = useSetPrimaryBankAccountMutation();
 
@@ -583,6 +587,7 @@ const SupplierLedgerPage: React.FC = () => {
                 {t('suppliers.paymentFirm')}
               </label>
               <SelectionControl
+                error={fieldError(makePaymentError, 'firm_id')}
                 aria-label={t('suppliers.paymentFirm')}
                 value={paymentFirmId}
                 placeholder={t('suppliers.selectPaymentFirm')}
@@ -610,6 +615,7 @@ const SupplierLedgerPage: React.FC = () => {
             <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end' }}>
               <div style={{ flex: 1 }}>
                 <Input
+                  error={fieldError(makePaymentError, 'amount')}
                   label={t('suppliers.ledger.amount')}
                   value={amount}
                   onChange={setAmount}
@@ -633,6 +639,7 @@ const SupplierLedgerPage: React.FC = () => {
                 {t('suppliers.ledger.paymentMode')}
               </label>
               <SelectionControl
+                error={fieldError(makePaymentError, 'payment_mode')}
                 value={paymentMode}
                 onIonChange={(e) => setPaymentMode(e.detail.value as SupplierPaymentMode)}
                 interface="popover"
@@ -650,6 +657,7 @@ const SupplierLedgerPage: React.FC = () => {
             </div>
 
             <Input
+              error={fieldError(makePaymentError, 'notes')}
               label={t('suppliers.ledger.notesOptional')}
               value={notes}
               onChange={setNotes}
@@ -693,6 +701,7 @@ const SupplierLedgerPage: React.FC = () => {
         onSubmit={handleBankAccountFormSubmit}
         isLoading={creatingBankAccount || updatingBankAccount}
         editingAccount={editingBankAccount}
+        validationError={editingBankAccount ? updateBankError : createBankError}
       />
 
       {/* Delete Confirmation Alert */}

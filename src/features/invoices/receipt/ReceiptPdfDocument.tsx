@@ -1,68 +1,9 @@
 import React from 'react';
-import {
-  Document,
-  Font,
-  Image,
-  Page,
-  StyleSheet,
-  Text as ReactPdfText,
-  View,
-  type TextProps,
-} from '@react-pdf/renderer';
-import latinRegular from '@fontsource/noto-sans/files/noto-sans-latin-400-normal.woff?url';
-import latinBold from '@fontsource/noto-sans/files/noto-sans-latin-700-normal.woff?url';
-import devanagariRegular from '@fontsource/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-400-normal.woff?url';
-import devanagariBold from '@fontsource/noto-sans-devanagari/files/noto-sans-devanagari-devanagari-700-normal.woff?url';
-import gujaratiRegular from '@fontsource/noto-sans-gujarati/files/noto-sans-gujarati-gujarati-400-normal.woff?url';
-import gujaratiBold from '@fontsource/noto-sans-gujarati/files/noto-sans-gujarati-gujarati-700-normal.woff?url';
+import { Document, Image, Page, StyleSheet, View } from '@react-pdf/renderer';
 import type { ReceiptPaperWidth, ReceiptViewModel } from './types';
 import { defaultReceiptLabels } from './receiptLabels';
-import { receiptPdfTextRuns } from './receiptPdfText';
-
-let fontsRegistered = false;
-
-const fontSource = (source: string) => {
-  if (import.meta.env.MODE !== 'test') return source;
-  if (source.startsWith('/@fs/')) return source.slice('/@fs'.length);
-  if (source.startsWith('/node_modules/')) return `${process.cwd()}${source}`;
-  return source;
-};
-
-const registerFonts = () => {
-  if (fontsRegistered) return;
-  Font.register({
-    family: 'Receipt Latin',
-    fonts: [{ src: fontSource(latinRegular) }, { src: fontSource(latinBold), fontWeight: 700 }],
-  });
-  Font.register({
-    family: 'Receipt Devanagari',
-    fonts: [
-      { src: fontSource(devanagariRegular) },
-      { src: fontSource(devanagariBold), fontWeight: 700 },
-    ],
-  });
-  Font.register({
-    family: 'Receipt Gujarati',
-    fonts: [
-      { src: fontSource(gujaratiRegular) },
-      { src: fontSource(gujaratiBold), fontWeight: 700 },
-    ],
-  });
-  fontsRegistered = true;
-};
-
-const Text: React.FC<React.PropsWithChildren<TextProps>> = ({ children, ...props }) => {
-  const value = React.Children.toArray(children).join('');
-  return (
-    <ReactPdfText {...props}>
-      {receiptPdfTextRuns(value).map((run, index) => (
-        <ReactPdfText style={{ fontFamily: run.family }} key={`${index}-${run.text}`}>
-          {run.text}
-        </ReactPdfText>
-      ))}
-    </ReactPdfText>
-  );
-};
+import { registerReceiptFonts } from './pdfFonts';
+import { PdfText as Text } from './PdfText';
 
 const styles = StyleSheet.create({
   page: { padding: 34, color: '#17211d', fontSize: 9, lineHeight: 1.4, backgroundColor: '#ffffff' },
@@ -223,7 +164,7 @@ export const ReceiptPdfDocument: React.FC<{
   receipt: ReceiptViewModel;
   paperWidth?: ReceiptPaperWidth;
 }> = ({ receipt, paperWidth }) => {
-  registerFonts();
+  registerReceiptFonts();
   const gst = receipt.mode === 'GST_TAX_INVOICE';
   const thermal = paperWidth !== undefined;
   const pageSize =
@@ -462,12 +403,17 @@ export const ReceiptPdfDocument: React.FC<{
             <Text>{labels.total}</Text>
             <Text>{money(receipt.totals.total)}</Text>
           </View>
-          {receipt.totals.mrpSavings && Number(receipt.totals.mrpSavings) > 0 && (
+          {
             <View style={[styles.totalRow, styles.savings]}>
-              <Text>{labels.savings}</Text>
-              <Text>{money(receipt.totals.mrpSavings)}</Text>
+              <Text>
+                {labels.savings}
+                {receipt.totals.mrpSavings == null ? ` (${labels.savingsUnavailable})` : ''}
+              </Text>
+              <Text>
+                {receipt.totals.mrpSavings == null ? '—' : money(receipt.totals.mrpSavings)}
+              </Text>
             </View>
-          )}
+          }
         </View>
 
         <View style={[styles.payment, thermal ? styles.thermalPayment : {}]} wrap={false}>

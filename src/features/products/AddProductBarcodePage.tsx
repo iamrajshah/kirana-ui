@@ -1,3 +1,5 @@
+import { fieldError } from '@core/services/fieldErrors';
+import { ProductPriceFields } from '@components/ProductPriceFields';
 import { applyCategoryTaxDefaults, categoryTaxDefaults } from './categoryDefaults';
 import { useDebouncedValue } from '@hooks/useDebouncedValue';
 import { SearchableSelect } from '@components/SearchableSelect';
@@ -59,12 +61,12 @@ export const AddProductBarcodePage: React.FC = () => {
   // Form state
   const [productMasterName, setProductMasterName] = useState('');
   const [brand, setBrand] = useState('');
-  const [categoryName, setCategoryName] = useState('');
   const [productName, setProductName] = useState('');
   const [categoryId, setCategoryId] = useState<number | null>(null);
   const [sku, setSku] = useState('');
   const [mrp, setMrp] = useState('');
   const [purchasePrice, setPurchasePrice] = useState('');
+  const [extraCost, setExtraCost] = useState('0');
   const [sellingPrice, setSellingPrice] = useState('');
   const [unit, setUnit] = useState('');
   const [unitValue, setUnitValue] = useState('');
@@ -86,7 +88,8 @@ export const AddProductBarcodePage: React.FC = () => {
 
   // API
   const [lookupBarcode, { isLoading: scanning }] = useLazyLookupBarcodeQuery();
-  const [createProduct, { isLoading: creating }] = useCreateProductFromBarcodeMutation();
+  const [createProduct, { isLoading: creating, error: createProductError }] =
+    useCreateProductFromBarcodeMutation();
   const [categorySearch, setCategorySearch] = useState('');
   const categoryQuery = useDebouncedValue(categorySearch, 200);
   const { data: categoriesData } = useGetCategoriesQuery({ search: categoryQuery });
@@ -136,7 +139,13 @@ export const AddProductBarcodePage: React.FC = () => {
           setBrand(productData.brand || '');
           // Clean category hint - remove language prefix like "en:", "fr:", etc.
           const cleanCategory = productData.category_hint?.replace(/^[a-z]{2}:/i, '') || '';
-          setCategoryName(cleanCategory);
+          const suggested = categories.find(
+            (category) => category.name.toLowerCase() === cleanCategory.toLowerCase()
+          );
+          if (suggested) {
+            setCategoryId(Number(suggested.id));
+            applyDefaults(suggested);
+          }
           setProductName(productData.name || '');
           // Parse quantity if available
           if (productData.quantity) {
@@ -231,7 +240,8 @@ export const AddProductBarcodePage: React.FC = () => {
         productMaster: {
           name: productMasterName,
           brand: brand || null,
-          categoryName: categoryName || null,
+          categoryName:
+            categories.find((category) => Number(category.id) === categoryId)?.name ?? null,
         },
         product: {
           name: productName,
@@ -243,6 +253,7 @@ export const AddProductBarcodePage: React.FC = () => {
           mrp: parseFloat(mrp),
           sellingPrice: parseFloat(sellingPrice),
           purchasePrice: purchasePrice === '' ? undefined : Number(purchasePrice),
+          additionalCostPerUnit: Number(extraCost || 0),
           unit: unit || null,
           unitValue: unitValue ? parseFloat(unitValue) : null,
           imageUrl: foundProduct?.image_url || null,
@@ -273,11 +284,11 @@ export const AddProductBarcodePage: React.FC = () => {
   const resetForm = () => {
     setBarcode('');
     setPurchasePrice('');
+    setExtraCost('0');
     setFoundProduct(null);
     setShowForm(false);
     setProductMasterName('');
     setBrand('');
-    setCategoryName('');
     setProductName('');
     setCategoryId(null);
     setSku('');
@@ -334,6 +345,7 @@ export const AddProductBarcodePage: React.FC = () => {
                   {/* Manual barcode input */}
                   <div>
                     <Input
+                      error={fieldError(createProductError, 'barcode')}
                       label={t('foundation.barcode.barcode')}
                       onEnter={() => {
                         if (!scanning && barcode.trim()) void checkBarcode(barcode);
@@ -432,22 +444,18 @@ export const AddProductBarcodePage: React.FC = () => {
                     <div className="border-b pb-4">
                       <h3 className="font-semibold mb-3">{t('foundation.barcode.masterInfo')}</h3>
                       <Input
+                        error={fieldError(createProductError, 'product_master_name')}
                         label={`${t('foundation.barcode.masterName')} *`}
                         value={productMasterName}
                         onChange={(value) => setProductMasterName(value)}
                         placeholder={t('foundation.barcode.masterExample')}
                       />
                       <Input
+                        error={fieldError(createProductError, 'brand')}
                         label={t('products.brand')}
                         value={brand}
                         onChange={(value) => setBrand(value)}
                         placeholder={t('foundation.barcode.brandExample')}
-                      />
-                      <Input
-                        label={t('foundation.barcode.categoryName')}
-                        value={categoryName}
-                        onChange={(value) => setCategoryName(value)}
-                        placeholder={t('foundation.barcode.categoryExample')}
                       />
                     </div>
 
@@ -455,6 +463,7 @@ export const AddProductBarcodePage: React.FC = () => {
                     <div className="border-b pb-4">
                       <h3 className="font-semibold mb-3">{t('products.productInfo')}</h3>
                       <Input
+                        error={fieldError(createProductError, 'product_name', 'name')}
                         label={`${t('products.productName')} *`}
                         value={productName}
                         onChange={(value) => setProductName(value)}
@@ -463,6 +472,7 @@ export const AddProductBarcodePage: React.FC = () => {
 
                       <div className="space-y-2">
                         <SearchableSelect
+                          error={fieldError(createProductError, 'category_id')}
                           onSearch={setCategorySearch}
                           label={`${t('products.category')} *`}
                           onCreate={() => setShowCategoryModal(true)}
@@ -508,43 +518,38 @@ export const AddProductBarcodePage: React.FC = () => {
                     <div className="border-b pb-4">
                       <h3 className="font-semibold mb-3">{t('products.variantDetailsHeading')}</h3>
                       <Input
+                        error={fieldError(createProductError, 'sku')}
                         label={t('products.sku')}
                         value={sku}
                         onChange={(value) => setSku(value)}
                         placeholder={t('foundation.barcode.skuExample')}
                       />
+                      <ProductPriceFields
+                        errors={{
+                          mrp: fieldError(createProductError, 'mrp_price'),
+                          selling: fieldError(createProductError, 'selling_price', 'price'),
+                          purchase: fieldError(createProductError, 'purchase_price'),
+                          extra: fieldError(createProductError, 'additional_cost_per_unit'),
+                        }}
+                        mrp={mrp}
+                        selling={sellingPrice}
+                        purchase={purchasePrice}
+                        extra={extraCost}
+                        onMrp={setMrp}
+                        onSelling={setSellingPrice}
+                        onPurchase={setPurchasePrice}
+                        onExtra={setExtraCost}
+                      />
                       <div className="grid grid-cols-2 gap-2">
                         <Input
-                          label={`${t('foundation.barcode.mrp')} *`}
-                          value={mrp}
-                          onChange={(value) => setMrp(value)}
-                          placeholder="0.00"
-                          type="number"
-                        />
-                        <Input
-                          label={t('products.purchaseCostLabel')}
-                          value={purchasePrice}
-                          onChange={setPurchasePrice}
-                          type="number"
-                          min={0}
-                          step="0.01"
-                        />
-                        <Input
-                          label={`${t('products.sellingPrice')} *`}
-                          value={sellingPrice}
-                          onChange={(value) => setSellingPrice(value)}
-                          placeholder="0.00"
-                          type="number"
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <Input
+                          error={fieldError(createProductError, 'unit')}
                           label={t('foundation.barcode.unit')}
                           value={unit}
                           onChange={(value) => setUnit(value)}
                           placeholder={t('foundation.barcode.unitExample')}
                         />
                         <Input
+                          error={fieldError(createProductError, 'unit_value')}
                           label={t('foundation.barcode.unitValue')}
                           value={unitValue}
                           onChange={(value) => setUnitValue(value)}
@@ -556,6 +561,7 @@ export const AddProductBarcodePage: React.FC = () => {
                         <summary>{t('taxFields.productDetails')}</summary>
                         <p>{t('taxFields.productDetailsHint')}</p>
                         <Input
+                          error={fieldError(createProductError, 'hsn_code')}
                           label={t('taxFields.hsnCode')}
                           value={hsnCode}
                           onChange={setHsnCode}
@@ -563,6 +569,7 @@ export const AddProductBarcodePage: React.FC = () => {
                           inputMode="numeric"
                         />
                         <Input
+                          error={fieldError(createProductError, 'gst_percent')}
                           label={t('products.gstLabel')}
                           value={gstPercent}
                           onChange={setGstPercent}
@@ -573,6 +580,7 @@ export const AddProductBarcodePage: React.FC = () => {
                           inputMode="decimal"
                         />
                         <Select
+                          error={fieldError(createProductError, 'uqc_code')}
                           label={t('taxFields.uqcCode')}
                           value={uqcCode}
                           onChange={setUqcCode}
@@ -599,6 +607,7 @@ export const AddProductBarcodePage: React.FC = () => {
                           ]}
                         />
                         <Input
+                          error={fieldError(createProductError, 'unit_label')}
                           label={t('taxFields.unitLabel')}
                           value={unitLabel}
                           onChange={setUnitLabel}
@@ -614,10 +623,15 @@ export const AddProductBarcodePage: React.FC = () => {
                           max={1_000_000}
                           step="0.001"
                           error={
-                            uqcQuantityFactor &&
-                            !parseOptionalUqcQuantityFactor(uqcQuantityFactor).valid
-                              ? t('taxFields.uqcQuantityFactorInvalid')
-                              : undefined
+                            [
+                              uqcQuantityFactor &&
+                              !parseOptionalUqcQuantityFactor(uqcQuantityFactor).valid
+                                ? t('taxFields.uqcQuantityFactorInvalid')
+                                : undefined,
+                              fieldError(createProductError, 'uqc_quantity_factor'),
+                            ]
+                              .filter(Boolean)
+                              .join('\n') || undefined
                           }
                         />
                         <p className="product-tax-field-hint">
@@ -630,6 +644,7 @@ export const AddProductBarcodePage: React.FC = () => {
                     <div>
                       <h3 className="font-semibold mb-3">{t('inventory.title')}</h3>
                       <Input
+                        error={fieldError(createProductError, 'quantity', 'initial_quantity')}
                         label={`${t('foundation.barcode.initialQuantity')} *`}
                         value={quantity}
                         onChange={(value) => setQuantity(value)}

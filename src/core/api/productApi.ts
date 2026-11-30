@@ -35,7 +35,7 @@ export interface BillingSearchVariant {
 export type Packaging = 'POUCH' | 'BOTTLE' | 'CAN' | 'BOX' | 'PACKET' | 'JAR' | 'LOOSE';
 
 interface CreateProductRequest {
-  initial_variant?: CreateVariantRequest & { opening_quantity?: number };
+  initial_variant?: CreateVariantRequest & { opening_quantity?: number; barcode?: string };
   name: string;
   image_url?: string | null;
   category_id?: number | null;
@@ -51,6 +51,7 @@ interface UpdateProductRequest {
 
 interface CreateVariantRequest {
   purchase_price?: number;
+  additional_cost_per_unit?: number;
   brand?: string | null;
   size?: string | null;
   packaging?: Packaging | null;
@@ -158,6 +159,7 @@ export const productApi = apiSlice.injectEndpoints({
       {
         id: string;
         purchase_price: number;
+        additional_cost_per_unit?: number;
         source: 'OPENING_STOCK' | 'MANUAL_CORRECTION';
         reason: string;
       }

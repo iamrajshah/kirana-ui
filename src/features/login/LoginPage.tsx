@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import { MobileSignup } from './MobileSignup';
 import React, { useCallback, useRef, useState } from 'react';
@@ -31,7 +32,7 @@ export const LoginPage: React.FC = () => {
   const { t, i18n } = useTranslation();
   const dispatch = useAppDispatch();
   const history = useHistory();
-  const [login, { isLoading }] = useLoginMutation();
+  const [login, { isLoading, error: loginError }] = useLoginMutation();
   const [googleExchange, { isLoading: isGoogleLoading }] = useGoogleExchangeMutation();
   const [linkGoogle] = useLinkGoogleMutation();
   const [selectMembership] = useSelectMembershipMutation();
@@ -309,6 +310,7 @@ export const LoginPage: React.FC = () => {
               </h2>
 
               <Input
+                error={fieldError(loginError, 'email', 'phone')}
                 label={t('auth.emailOrPhone')}
                 value={emailOrPhone}
                 onChange={setEmailOrPhone}
@@ -318,6 +320,7 @@ export const LoginPage: React.FC = () => {
               />
 
               <Input
+                error={fieldError(loginError, 'password')}
                 label={t('auth.password')}
                 value={password}
                 onChange={setPassword}

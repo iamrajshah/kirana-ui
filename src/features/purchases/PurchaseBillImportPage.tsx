@@ -1,3 +1,5 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import { FoodLicenceSelector } from '../food-licences/FoodLicenceSelector';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -140,7 +142,8 @@ const PurchaseBillImportPage: React.FC = () => {
   const ocrController = useRef<AbortController | null>(null);
   const manualLineSequence = useRef(0);
   const [extractBill, { isLoading: isExtracting }] = useExtractPurchaseBillMutation();
-  const [confirmImport, { isLoading: isConfirming }] = useConfirmPurchaseImportMutation();
+  const [confirmImport, { isLoading: isConfirming, error: confirmImportError }] =
+    useConfirmPurchaseImportMutation();
   const [recoveryDraftId, setRecoveryDraftId] = useState(initialRecoveryDraftId);
   const [shouldHydrateRecovery, setShouldHydrateRecovery] = useState(
     Boolean(initialRecoveryDraftId)
@@ -646,6 +649,7 @@ const PurchaseBillImportPage: React.FC = () => {
                 <label>
                   <span>{t('purchases.selectSupplierTitle')}</span>
                   <SelectionControl
+                    error={fieldError(confirmImportError, 'supplier_id')}
                     value={selectedSupplierId}
                     interface="popover"
                     onIonChange={(event) => {
@@ -665,6 +669,7 @@ const PurchaseBillImportPage: React.FC = () => {
                 <label>
                   <span>{t('purchases.purchaseFirm')}</span>
                   <SelectionControl
+                    error={fieldError(confirmImportError, 'firm_id')}
                     value={selectedFirmId}
                     interface="popover"
                     onIonChange={(event) => {
@@ -683,22 +688,27 @@ const PurchaseBillImportPage: React.FC = () => {
                 </label>
                 <label>
                   <span>{t('purchases.invoiceNumberLabel')}</span>
-                  <input
-                    value={draft.invoiceNumber ?? ''}
-                    onChange={(event) => updateDraft({ invoiceNumber: event.target.value })}
-                  />
+                  <FieldFeedback error={fieldError(confirmImportError, 'invoice_number')}>
+                    <input
+                      value={draft.invoiceNumber ?? ''}
+                      onChange={(event) => updateDraft({ invoiceNumber: event.target.value })}
+                    />
+                  </FieldFeedback>
                 </label>
                 <label>
                   <span>{t('purchases.invoiceDateLabel')}</span>
-                  <input
-                    type="date"
-                    value={draft.invoiceDate ?? ''}
-                    onChange={(event) => updateDraft({ invoiceDate: event.target.value })}
-                  />
+                  <FieldFeedback error={fieldError(confirmImportError, 'invoice_date')}>
+                    <input
+                      type="date"
+                      value={draft.invoiceDate ?? ''}
+                      onChange={(event) => updateDraft({ invoiceDate: event.target.value })}
+                    />
+                  </FieldFeedback>
                 </label>
                 <label>
                   <span>{t('purchaseImport.taxTreatment')}</span>
                   <SelectionControl
+                    error={fieldError(confirmImportError, 'prices_include_tax')}
                     value={pricesIncludeTax ? 'INCLUSIVE' : 'EXCLUSIVE'}
                     interface="popover"
                     onIonChange={(event) => {
@@ -718,6 +728,7 @@ const PurchaseBillImportPage: React.FC = () => {
               </section>
 
               <FoodLicenceSelector
+                error={fieldError(confirmImportError, 'food_licence_id')}
                 firmId={selectedFirmId}
                 invoiceDate={draft.invoiceDate ?? ''}
                 value={foodLicenceId}
@@ -828,15 +839,19 @@ const PurchaseBillImportPage: React.FC = () => {
                     <div className="purchase-import-line__fields">
                       <label>
                         <span>{t('expiry.quantity')}</span>
-                        <input
-                          type="number"
-                          min="1"
-                          step="1"
-                          value={item.quantity}
-                          onChange={(event) =>
-                            updateLine(item.lineId, { quantity: Number(event.target.value) })
-                          }
-                        />
+                        <FieldFeedback
+                          error={fieldError(confirmImportError, `items.${index}.quantity`)}
+                        >
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={item.quantity}
+                            onChange={(event) =>
+                              updateLine(item.lineId, { quantity: Number(event.target.value) })
+                            }
+                          />
+                        </FieldFeedback>
                       </label>
                       <label>
                         <span>{t('purchaseImport.purchaseMode')}</span>
@@ -861,29 +876,43 @@ const PurchaseBillImportPage: React.FC = () => {
                         <>
                           <label>
                             <span>{t('purchaseImport.packLabel')}</span>
-                            <input
-                              value={item.purchaseUnitLabel ?? ''}
-                              maxLength={30}
-                              onChange={(event) =>
-                                updateLine(item.lineId, {
-                                  purchaseUnitLabel: event.target.value,
-                                })
-                              }
-                            />
+                            <FieldFeedback
+                              error={fieldError(
+                                confirmImportError,
+                                `items.${index}.purchase_unit_label`
+                              )}
+                            >
+                              <input
+                                value={item.purchaseUnitLabel ?? ''}
+                                maxLength={30}
+                                onChange={(event) =>
+                                  updateLine(item.lineId, {
+                                    purchaseUnitLabel: event.target.value,
+                                  })
+                                }
+                              />
+                            </FieldFeedback>
                           </label>
                           <label>
                             <span>{t('purchaseImport.unitsPerPack')}</span>
-                            <input
-                              type="number"
-                              min="2"
-                              step="1"
-                              value={item.unitsPerPurchaseUnit ?? 20}
-                              onChange={(event) =>
-                                updateLine(item.lineId, {
-                                  unitsPerPurchaseUnit: Number(event.target.value),
-                                })
-                              }
-                            />
+                            <FieldFeedback
+                              error={fieldError(
+                                confirmImportError,
+                                `items.${index}.units_per_purchase_unit`
+                              )}
+                            >
+                              <input
+                                type="number"
+                                min="2"
+                                step="1"
+                                value={item.unitsPerPurchaseUnit ?? 20}
+                                onChange={(event) =>
+                                  updateLine(item.lineId, {
+                                    unitsPerPurchaseUnit: Number(event.target.value),
+                                  })
+                                }
+                              />
+                            </FieldFeedback>
                             <small>
                               {t('purchaseImport.stockUnits', {
                                 count:
@@ -895,32 +924,40 @@ const PurchaseBillImportPage: React.FC = () => {
                       )}
                       <label>
                         <span>{t('purchases.unitPrice')}</span>
-                        <input
-                          type="number"
-                          min="0.01"
-                          step="0.01"
-                          value={item.unitPrice}
-                          onChange={(event) =>
-                            updateLine(item.lineId, { unitPrice: Number(event.target.value) })
-                          }
-                        />
+                        <FieldFeedback
+                          error={fieldError(confirmImportError, `items.${index}.unit_price`)}
+                        >
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="0.01"
+                            value={item.unitPrice}
+                            onChange={(event) =>
+                              updateLine(item.lineId, { unitPrice: Number(event.target.value) })
+                            }
+                          />
+                        </FieldFeedback>
                       </label>
                       <label>
                         <span>{t('purchaseImport.taxRate')}</span>
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          step="0.01"
-                          list={`gst-rate-options-import-${index}`}
-                          aria-label={`${item.productName} ${t('purchaseImport.taxRate')}`}
-                          value={item.gstRate ?? ''}
-                          onChange={(event) =>
-                            updateLine(item.lineId, {
-                              gstRate: event.target.value ? Number(event.target.value) : null,
-                            })
-                          }
-                        />
+                        <FieldFeedback
+                          error={fieldError(confirmImportError, `items.${index}.gst_rate`)}
+                        >
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.01"
+                            list={`gst-rate-options-import-${index}`}
+                            aria-label={`${item.productName} ${t('purchaseImport.taxRate')}`}
+                            value={item.gstRate ?? ''}
+                            onChange={(event) =>
+                              updateLine(item.lineId, {
+                                gstRate: event.target.value ? Number(event.target.value) : null,
+                              })
+                            }
+                          />
+                        </FieldFeedback>
                         <datalist id={`gst-rate-options-import-${index}`}>
                           {GST_RATE_QUICK_PICKS.map((rate) => (
                             <option key={rate} value={rate} />
@@ -929,54 +966,73 @@ const PurchaseBillImportPage: React.FC = () => {
                       </label>
                       <label>
                         <span>{t('purchaseImport.hsnCode')}</span>
-                        <input
-                          value={item.hsnCode ?? ''}
-                          onChange={(event) =>
-                            updateLine(item.lineId, { hsnCode: event.target.value })
-                          }
-                        />
+                        <FieldFeedback
+                          error={fieldError(confirmImportError, `items.${index}.hsn_code`)}
+                        >
+                          <input
+                            value={item.hsnCode ?? ''}
+                            onChange={(event) =>
+                              updateLine(item.lineId, { hsnCode: event.target.value })
+                            }
+                          />
+                        </FieldFeedback>
                       </label>
                       {canTrackExpiry && (
                         <>
                           <label>
                             <span>{t('expiry.batch')}</span>
-                            <input
-                              value={item.batchNumber ?? ''}
-                              onChange={(event) =>
-                                updateLine(item.lineId, { batchNumber: event.target.value })
-                              }
-                            />
+                            <FieldFeedback
+                              error={fieldError(confirmImportError, `items.${index}.batch_number`)}
+                            >
+                              <input
+                                value={item.batchNumber ?? ''}
+                                onChange={(event) =>
+                                  updateLine(item.lineId, { batchNumber: event.target.value })
+                                }
+                              />
+                            </FieldFeedback>
                           </label>
                           <label>
                             <span>{t('expiry.manufacturingDate')}</span>
-                            <input
-                              type="date"
-                              value={item.manufacturingDate ?? ''}
-                              max={item.expiryDate ?? undefined}
-                              onChange={(event) =>
-                                updateLine(item.lineId, {
-                                  manufacturingDate: event.target.value || null,
-                                })
-                              }
-                            />
+                            <FieldFeedback
+                              error={fieldError(
+                                confirmImportError,
+                                `items.${index}.manufacturing_date`
+                              )}
+                            >
+                              <input
+                                type="date"
+                                value={item.manufacturingDate ?? ''}
+                                max={item.expiryDate ?? undefined}
+                                onChange={(event) =>
+                                  updateLine(item.lineId, {
+                                    manufacturingDate: event.target.value || null,
+                                  })
+                                }
+                              />
+                            </FieldFeedback>
                           </label>
                           <label>
                             <span>{t('expiry.expiryDate')}</span>
-                            <input
-                              type="date"
-                              value={item.expiryDate ?? ''}
-                              min={
-                                item.manufacturingDate &&
-                                item.manufacturingDate > addCalendarDays(kolkataCalendarDate(), 1)
-                                  ? item.manufacturingDate
-                                  : addCalendarDays(kolkataCalendarDate(), 1)
-                              }
-                              onChange={(event) =>
-                                updateLine(item.lineId, {
-                                  expiryDate: event.target.value || null,
-                                })
-                              }
-                            />
+                            <FieldFeedback
+                              error={fieldError(confirmImportError, `items.${index}.expiry_date`)}
+                            >
+                              <input
+                                type="date"
+                                value={item.expiryDate ?? ''}
+                                min={
+                                  item.manufacturingDate &&
+                                  item.manufacturingDate > addCalendarDays(kolkataCalendarDate(), 1)
+                                    ? item.manufacturingDate
+                                    : addCalendarDays(kolkataCalendarDate(), 1)
+                                }
+                                onChange={(event) =>
+                                  updateLine(item.lineId, {
+                                    expiryDate: event.target.value || null,
+                                  })
+                                }
+                              />
+                            </FieldFeedback>
                           </label>
                         </>
                       )}
@@ -1027,11 +1083,15 @@ const PurchaseBillImportPage: React.FC = () => {
                       })}
                     </p>
                     <label>
-                      <input
-                        type="checkbox"
-                        checked={confirmedMismatch}
-                        onChange={(event) => setConfirmedMismatch(event.target.checked)}
-                      />
+                      <FieldFeedback
+                        error={fieldError(confirmImportError, 'acknowledge_total_mismatch')}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={confirmedMismatch}
+                          onChange={(event) => setConfirmedMismatch(event.target.checked)}
+                        />
+                      </FieldFeedback>
                       <span>{t('purchaseImport.confirmMismatch')}</span>
                     </label>
                   </div>
@@ -1039,21 +1099,26 @@ const PurchaseBillImportPage: React.FC = () => {
                 <div className="purchase-import-payment">
                   <label>
                     <span>{t('purchases.paymentAmountLabel')}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      max={amount}
-                      step="0.01"
-                      value={paymentAmount}
-                      onChange={(event) => setPaymentAmount(event.target.value)}
-                    />
+                    <FieldFeedback error={fieldError(confirmImportError, 'payment_amount')}>
+                      <input
+                        type="number"
+                        min="0"
+                        max={amount}
+                        step="0.01"
+                        value={paymentAmount}
+                        onChange={(event) => setPaymentAmount(event.target.value)}
+                      />
+                    </FieldFeedback>
                   </label>
                   <label>
                     <span>{t('purchases.paymentModeLabel')}</span>
                     <SelectionControl
+                      error={fieldError(confirmImportError, 'payment_mode')}
                       value={paymentMode}
                       interface="popover"
-                      onIonChange={(event) => setPaymentMode(event.detail.value as 'CASH' | 'UPI' | 'CARD' | 'BANK')}
+                      onIonChange={(event) =>
+                        setPaymentMode(event.detail.value as 'CASH' | 'UPI' | 'CARD' | 'BANK')
+                      }
                     >
                       {(['CASH', 'UPI', 'CARD', 'BANK'] as const).map((mode) => (
                         <SelectionOption key={mode} value={mode}>

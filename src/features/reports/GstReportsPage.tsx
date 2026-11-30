@@ -1,3 +1,5 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import React, { useEffect, useMemo, useState } from 'react';
 import { IonButton, IonContent, IonIcon, IonPage, IonSpinner } from '@ionic/react';
@@ -60,7 +62,8 @@ const GstReportsPage: React.FC = () => {
     skip: skip || view !== 'PURCHASES',
   });
   const hsn = useGetGstHsnSummaryQuery(params, { skip: skip || view !== 'HSN' });
-  const [downloadReport, { isLoading: isDownloading }] = useDownloadGstReportMutation();
+  const [downloadReport, { isLoading: isDownloading, error: downloadReportError }] =
+    useDownloadGstReportMutation();
 
   const activeQuery =
     view === 'SUMMARY'
@@ -103,6 +106,8 @@ const GstReportsPage: React.FC = () => {
         t('gstReports.exportTitle', { report: t(`gstReports.tabs.${view}`) })
       );
     } catch (cause) {
+      if (cause && typeof cause === 'object' && 'name' in cause && cause.name === 'AbortError')
+        return;
       setDownloadError(apiErrorMessage(cause, t('gstReports.downloadFailed'), true));
     }
   };
@@ -247,26 +252,31 @@ const GstReportsPage: React.FC = () => {
           <section className="workspace-record gst-filters">
             <label>
               <span>{t('gstReports.from')}</span>
-              <input
-                type="date"
-                value={from}
-                max={to}
-                onChange={(event) => setFrom(event.target.value)}
-              />
+              <FieldFeedback error={fieldError(downloadReportError, 'from')}>
+                <input
+                  type="date"
+                  value={from}
+                  max={to}
+                  onChange={(event) => setFrom(event.target.value)}
+                />
+              </FieldFeedback>
             </label>
             <label>
               <span>{t('gstReports.to')}</span>
-              <input
-                type="date"
-                value={to}
-                min={from}
-                max={currentLocalDate()}
-                onChange={(event) => setTo(event.target.value)}
-              />
+              <FieldFeedback error={fieldError(downloadReportError, 'to')}>
+                <input
+                  type="date"
+                  value={to}
+                  min={from}
+                  max={currentLocalDate()}
+                  onChange={(event) => setTo(event.target.value)}
+                />
+              </FieldFeedback>
             </label>
             <label>
               <span>{t('gstReports.firm')}</span>
               <SelectionControl
+                error={fieldError(downloadReportError, 'firmId', 'firm_id')}
                 value={firmId}
                 interface="popover"
                 onIonChange={(event) => setFirmId(event.detail.value)}

@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import { focusFirstEditable } from '@components/keyboardNavigation';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
 import React, { useState } from 'react';
@@ -53,7 +54,7 @@ export const UsersPage: React.FC = () => {
     isError,
     refetch,
   } = useGetUsersQuery({ includeInactive: true });
-  const [createUser, { isLoading: creating }] = useCreateUserMutation();
+  const [createUser, { isLoading: creating, error: createUserError }] = useCreateUserMutation();
   const [updateUserStatus] = useUpdateUserStatusMutation();
 
   const users = usersResponse?.data || [];
@@ -229,6 +230,7 @@ export const UsersPage: React.FC = () => {
               </IonHeader>
               <IonContent className="ion-padding">
                 <Input
+                  error={fieldError(createUserError, 'name')}
                   label={t('users.userName')}
                   value={name}
                   onChange={setName}
@@ -236,6 +238,7 @@ export const UsersPage: React.FC = () => {
                   required
                 />
                 <Input
+                  error={fieldError(createUserError, 'phone')}
                   label={t('users.userPhone')}
                   value={phone}
                   onChange={setPhone}
@@ -244,6 +247,7 @@ export const UsersPage: React.FC = () => {
                   required
                 />
                 <Input
+                  error={fieldError(createUserError, 'email')}
                   label={t('users.userEmail')}
                   value={email}
                   onChange={setEmail}
@@ -251,6 +255,7 @@ export const UsersPage: React.FC = () => {
                   placeholder={t('users.emailPlaceholder')}
                 />
                 <Input
+                  error={fieldError(createUserError, 'password')}
                   label={t('users.password')}
                   value={password}
                   onChange={setPassword}
@@ -259,6 +264,7 @@ export const UsersPage: React.FC = () => {
                   required
                 />
                 <Select
+                  error={fieldError(createUserError, 'role', 'roles')}
                   label={t('users.role')}
                   value={role}
                   onChange={(value) => setRole(value as 'MANAGER' | 'CASHIER')}

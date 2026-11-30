@@ -28,21 +28,15 @@ export const Select: React.FC<SelectProps> = ({
   error,
 }) => {
   return (
-    <>
-      <SearchableSelect
-        label={label}
-        value={value}
-        onChange={onChange}
-        options={options}
-        placeholder={placeholder}
-        required={required}
-        disabled={disabled}
-      />
-      {error && (
-        <div role="alert" className="text-danger text-sm mt-1">
-          {error}
-        </div>
-      )}
-    </>
+    <SearchableSelect
+      label={label}
+      value={value}
+      onChange={onChange}
+      options={options}
+      placeholder={placeholder}
+      required={required}
+      disabled={disabled}
+      error={error}
+    />
   );
 };

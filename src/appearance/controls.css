@@ -1,0 +1,75 @@
+/* Shared control measurements across Kirana applications. */
+:root {
+  --kirana-control-radius: 8px;
+  --kirana-panel-radius: 16px;
+  --kirana-control-height: 40px;
+  --kirana-panel-space: 24px;
+  --kirana-action-gap: 8px;
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  :root {
+    --kirana-control-height: 44px;
+    --kirana-panel-space: 16px;
+  }
+}
+
+.appearance-picker select {
+  border-radius: var(--kirana-control-radius);
+  min-height: var(--kirana-control-height);
+}
+
+.appearance-picker select:focus-visible {
+  outline-offset: 2px;
+}
+
+ion-modal {
+  --border-radius: var(--kirana-panel-radius);
+  --backdrop-opacity: 0.48;
+}
+
+ion-popover, ion-alert {
+  --backdrop-opacity: 0.32;
+}
+
+ion-popover::part(content) {
+  border-radius: var(--kirana-control-radius);
+}
+
+ion-alert .alert-wrapper {
+  border-radius: var(--kirana-panel-radius);
+}
+
+ion-alert .alert-title,
+ion-alert .alert-sub-title,
+ion-alert .alert-message,
+ion-alert .alert-radio-label,
+ion-alert .alert-checkbox-label {
+  color: var(--ion-text-color);
+}
+
+ion-alert .alert-input {
+  color: var(--ion-text-color);
+  border-color: var(--ion-border-color);
+}
+
+ion-input, ion-textarea, ion-select, ion-searchbar {
+  --border-radius: var(--kirana-control-radius);
+  --placeholder-color: var(--ion-placeholder-color);
+}
+
+ion-searchbar .searchbar-input {
+  border-radius: var(--kirana-control-radius);
+  box-shadow: inset 0 0 0 1px var(--ion-border-color, #b3c4bf);
+  min-height: var(--kirana-control-height);
+}
+
+ion-searchbar:focus-within .searchbar-input {
+  box-shadow: inset 0 0 0 2px var(--ion-color-primary);
+}
+
+ion-button::part(native):focus-visible,
+ion-select::part(container):focus-visible {
+  outline: 2px solid var(--ion-color-primary);
+  outline-offset: -2px;
+}

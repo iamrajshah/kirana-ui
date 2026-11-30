@@ -1,6 +1,8 @@
+import { FieldFeedback } from '@components/FieldFeedback';
 import { SelectionControl } from '@components/SelectionControl';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Capacitor } from '@capacitor/core';
 import {
   IonButton,
   IonButtons,
@@ -127,23 +129,7 @@ const createDefaultLabelOptions = (useSaved = true): BarcodeLabelOptions => {
   return defaults;
 };
 
-const getDateValidationKey = ({
-  showPackedOn,
-  showExpiry,
-  packedOnDate,
-  expiryDate,
-}: BarcodeLabelOptions) => {
-  if (showExpiry && !parseLabelDate(expiryDate)) return 'products.expiryDateRequired';
-  if (showPackedOn && !parseLabelDate(packedOnDate)) {
-    return 'products.packedOnDateRequired';
-  }
-  if (showPackedOn && showExpiry && expiryDate < packedOnDate) {
-    return 'products.expiryBeforePackedOn';
-  }
-  return '';
-};
-
-interface BarcodeLabelProps {
+export interface BarcodeLabelProps {
   barcode: string;
   productName: string;
   shopName: string;
@@ -320,11 +306,21 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
       }),
     [locale]
   );
-  const dateValidationKey = getDateValidationKey(labelOptions);
-  const datesAreValid = !dateValidationKey;
-  const dateError = dateValidationKey ? t(dateValidationKey) : '';
   const packedOnDateValue = parseLabelDate(packedOnDate);
   const expiryDateValue = parseLabelDate(expiryDate);
+  const packedOnError =
+    showPackedOn && !packedOnDateValue ? t('products.packedOnDateRequired') : undefined;
+  const expiryError =
+    showExpiry && !expiryDateValue
+      ? t('products.expiryDateRequired')
+      : showPackedOn &&
+          showExpiry &&
+          packedOnDateValue &&
+          expiryDateValue &&
+          expiryDate < packedOnDate
+        ? t('products.expiryBeforePackedOn')
+        : undefined;
+  const datesAreValid = !packedOnError && !expiryError;
   const details = [
     showSku && variant?.sku ? t('products.barcodeSkuDetail', { value: variant.sku }) : '',
     showPackedOn && packedOnDateValue
@@ -384,15 +380,33 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
   useEffect(() => {
     if (!printJob) return;
 
+    let disposed = false;
     const clearPrintJob = () => setPrintJob(null);
-    const frame = window.requestAnimationFrame(() => window.print());
+    const frame = window.requestAnimationFrame(() => {
+      if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios') {
+        void (async () => {
+          try {
+            const { renderBarcodeLabelPdf } = await import('./barcodeLabelPdf');
+            const blob = await renderBarcodeLabelPdf(printJob.labelProps, printJob.copies);
+            if (disposed) return;
+            const { printNativePdf } = await import('../invoices/receipt/nativePrintAdapter');
+            await printNativePdf(blob, t('products.barcodeLabelTitle'));
+          } catch {
+            if (!disposed) setError(t('products.barcodePrintFailed'));
+          } finally {
+            if (!disposed) clearPrintJob();
+          }
+        })();
+      } else window.print();
+    });
     window.addEventListener('afterprint', clearPrintJob, { once: true });
 
     return () => {
+      disposed = true;
       window.cancelAnimationFrame(frame);
       window.removeEventListener('afterprint', clearPrintJob);
     };
-  }, [printJob]);
+  }, [printJob, t]);
 
   const handleGenerate = async () => {
     if (!variant) return;
@@ -445,20 +459,25 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
 
             <IonItem lines="full">
               <IonLabel position="stacked">{t('products.labelCopies')}</IonLabel>
-              <IonInput
-                aria-label={t('products.labelCopies')}
-                type="number"
-                min="1"
-                max={String(MAX_LABEL_COPIES)}
-                value={copiesInput}
-                onIonInput={(event) => setCopiesInput(event.detail.value ?? '')}
-              />
+              <div className="w-full">
+                <FieldFeedback
+                  error={
+                    !copiesAreValid
+                      ? t('products.barcodeCopiesRange', { max: MAX_LABEL_COPIES })
+                      : undefined
+                  }
+                >
+                  <IonInput
+                    aria-label={t('products.labelCopies')}
+                    type="number"
+                    min="1"
+                    max={String(MAX_LABEL_COPIES)}
+                    value={copiesInput}
+                    onIonInput={(event) => setCopiesInput(event.detail.value ?? '')}
+                  />
+                </FieldFeedback>
+              </div>
             </IonItem>
-            {!copiesAreValid && (
-              <p className="barcode-label-error" role="alert">
-                {t('products.barcodeCopiesRange', { max: MAX_LABEL_COPIES })}
-              </p>
-            )}
             {copiesAreValid && (
               <IonNote>{t('products.barcodePageEstimate', { count: pageCount })}</IonNote>
             )}
@@ -530,15 +549,19 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
             {showPackedOn && (
               <IonItem lines="full">
                 <IonLabel position="stacked">{t('products.packedOnDate')}</IonLabel>
-                <IonInput
-                  aria-label={t('products.packedOnDate')}
-                  type="date"
-                  max={MAX_LABEL_DATE}
-                  value={packedOnDate}
-                  onIonInput={(event) =>
-                    updateLabelOption('packedOnDate', event.detail.value ?? '')
-                  }
-                />
+                <div className="w-full">
+                  <FieldFeedback error={packedOnError}>
+                    <IonInput
+                      aria-label={t('products.packedOnDate')}
+                      type="date"
+                      max={MAX_LABEL_DATE}
+                      value={packedOnDate}
+                      onIonInput={(event) =>
+                        updateLabelOption('packedOnDate', event.detail.value ?? '')
+                      }
+                    />
+                  </FieldFeedback>
+                </div>
               </IonItem>
             )}
             <IonItem lines="full">
@@ -552,20 +575,21 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
             {showExpiry && (
               <IonItem lines="full">
                 <IonLabel position="stacked">{t('products.expiryDate')}</IonLabel>
-                <IonInput
-                  aria-label={t('products.expiryDate')}
-                  type="date"
-                  min={showPackedOn ? packedOnDate : undefined}
-                  max={MAX_LABEL_DATE}
-                  value={expiryDate}
-                  onIonInput={(event) => updateLabelOption('expiryDate', event.detail.value ?? '')}
-                />
+                <div className="w-full">
+                  <FieldFeedback error={expiryError}>
+                    <IonInput
+                      aria-label={t('products.expiryDate')}
+                      type="date"
+                      min={showPackedOn ? packedOnDate : undefined}
+                      max={MAX_LABEL_DATE}
+                      value={expiryDate}
+                      onIonInput={(event) =>
+                        updateLabelOption('expiryDate', event.detail.value ?? '')
+                      }
+                    />
+                  </FieldFeedback>
+                </div>
               </IonItem>
-            )}
-            {dateError && (
-              <p className="barcode-label-error" role="alert">
-                {dateError}
-              </p>
             )}
             <div className="barcode-extra-fields">
               <label>
@@ -603,12 +627,14 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
               </label>
               <label>
                 {t('products.labelQrLink')}
-                <input
-                  type="url"
-                  maxLength={180}
-                  value={labelOptions.qrUrl}
-                  onChange={(event) => updateLabelOption('qrUrl', event.target.value)}
-                />
+                <FieldFeedback error={qrInvalid ? t('products.labelQrInvalid') : undefined}>
+                  <input
+                    type="url"
+                    maxLength={180}
+                    value={labelOptions.qrUrl}
+                    onChange={(event) => updateLabelOption('qrUrl', event.target.value)}
+                  />
+                </FieldFeedback>
               </label>
               <button
                 type="button"
@@ -637,7 +663,6 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
                   count: labelsPerPage,
                 })}
               </p>
-              {qrInvalid && <p role="alert">{t('products.labelQrInvalid')}</p>}
             </div>
             <IonNote>{t('products.barcodePriceNote')}</IonNote>
 
