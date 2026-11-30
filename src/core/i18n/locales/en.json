@@ -20,6 +20,7 @@
     "noDevices": "No active devices",
     "lastSeen": "Last seen {{date}}",
     "platform": {
+      "ios": "iOS",
       "web": "Web",
       "android": "Android"
     },
@@ -811,6 +812,7 @@
     "createProductTitle": "Create Product",
     "createProductButton": "Create Product",
     "basePriceCostPrice": "Base Price (Cost Price)",
+    "barcodePrintFailed": "The labels could not be printed. Please try again.",
     "barcodeLabelTitle": "Product barcode label",
     "manageBarcodeLabel": "Generate or print barcode label",
     "latestPurchaseCost": "Latest purchase cost",

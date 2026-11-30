@@ -1056,117 +1056,116 @@ const CreatePurchasePage: React.FC = () => {
         {cart.length === 0 && (
           <EmptyState message={t('purchases.addProductsMessage')} icon="cart" />
         )}
-
-        {/* Supplier Selection Modal */}
-        <IonModal
-          onDidPresent={(event) => focusFirstEditable(event.target as HTMLElement)}
-          isOpen={showSupplierModal}
-          onDidDismiss={() => {
-            setShowSupplierModal(false);
-            setSupplierSearch('');
-            setSupplierHighlight(0);
-            setQuickSupplier(false);
-            void productSearchRef.current?.setFocus?.();
-          }}
-        >
-          <IonHeader>
-            <IonToolbar>
-              <IonTitle>{t('purchases.selectSupplierTitle')}</IonTitle>
-              <IonButtons slot="end">
-                <IonButton onClick={() => setShowSupplierModal(false)}>
-                  {t('purchases.close')}
-                </IonButton>
-              </IonButtons>
-            </IonToolbar>
-          </IonHeader>
-          <IonContent>
-            <div className="ion-padding-horizontal ion-padding-top">
-              <SearchBar
-                value={supplierSearch}
-                onChange={(value) => {
-                  setSupplierSearch(value);
-                  setSupplierHighlight(0);
-                }}
-                debounce={0}
-                onKeyDown={(event) => {
-                  if (event.nativeEvent.isComposing) return;
-                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                    event.preventDefault();
-                    setSupplierHighlight((index) =>
-                      Math.max(
-                        0,
-                        Math.min(
-                          filteredSuppliers.length - 1,
-                          index + (event.key === 'ArrowDown' ? 1 : -1)
-                        )
+      </IonContent>
+      {/* Supplier Selection Modal */}
+      <IonModal
+        onDidPresent={(event) => focusFirstEditable(event.target as HTMLElement)}
+        isOpen={showSupplierModal}
+        onDidDismiss={() => {
+          setShowSupplierModal(false);
+          setSupplierSearch('');
+          setSupplierHighlight(0);
+          setQuickSupplier(false);
+          void productSearchRef.current?.setFocus?.();
+        }}
+      >
+        <IonHeader>
+          <IonToolbar>
+            <IonTitle>{t('purchases.selectSupplierTitle')}</IonTitle>
+            <IonButtons slot="end">
+              <IonButton onClick={() => setShowSupplierModal(false)}>
+                {t('purchases.close')}
+              </IonButton>
+            </IonButtons>
+          </IonToolbar>
+        </IonHeader>
+        <IonContent>
+          <div className="ion-padding-horizontal ion-padding-top">
+            <SearchBar
+              value={supplierSearch}
+              onChange={(value) => {
+                setSupplierSearch(value);
+                setSupplierHighlight(0);
+              }}
+              debounce={0}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  setSupplierHighlight((index) =>
+                    Math.max(
+                      0,
+                      Math.min(
+                        filteredSuppliers.length - 1,
+                        index + (event.key === 'ArrowDown' ? 1 : -1)
                       )
-                    );
-                  }
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    const supplier = filteredSuppliers[supplierHighlight];
-                    if (supplier) {
-                      setSelectedSupplierId(supplier.id);
-                      setFirmWasOverridden(false);
-                      setSelectedFirmId(resolvePurchaseFirmId(supplier, firms));
-                      setShowSupplierModal(false);
-                    }
-                  }
-                }}
-                placeholder={t('suppliers.searchSuppliers')}
-              />
-            </div>
-            <button
-              type="button"
-              className="min-h-touch px-4"
-              disabled={!supplierWrite}
-              onClick={() => setQuickSupplier(true)}
-            >
-              {t('suppliers.addSupplier')}
-            </button>
-            {quickSupplier && supplierWrite && (
-              <QuickPartyCreate
-                kind="supplier"
-                onCreated={(supplier) => {
-                  setSelectedSupplierId(supplier.id);
-                  setFirmWasOverridden(false);
-                  setSelectedFirmId(resolvePurchaseFirmId(supplier, firms));
-                  setQuickSupplier(false);
-                  setShowSupplierModal(false);
-                }}
-              />
-            )}
-            <IonList>
-              {filteredSuppliers.map((supplier, index) => (
-                <IonItem
-                  key={supplier.id}
-                  button
-                  onClick={() => {
+                    )
+                  );
+                }
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  const supplier = filteredSuppliers[supplierHighlight];
+                  if (supplier) {
                     setSelectedSupplierId(supplier.id);
                     setFirmWasOverridden(false);
-                    const defaultFirmId = resolvePurchaseFirmId(supplier, firms);
-                    setSelectedFirmId(defaultFirmId);
+                    setSelectedFirmId(resolvePurchaseFirmId(supplier, firms));
                     setShowSupplierModal(false);
-                  }}
-                  color={
-                    selectedSupplierId === supplier.id || index === supplierHighlight
-                      ? 'light'
-                      : undefined
                   }
-                >
-                  <IonLabel>
-                    <h2>{supplier.name}</h2>
-                    <p>{supplier.phone}</p>
-                  </IonLabel>
-                  {selectedSupplierId === supplier.id && (
-                    <IonIcon icon={checkmarkCircle} slot="end" color="success" />
-                  )}
-                </IonItem>
-              ))}
-            </IonList>
-          </IonContent>
-        </IonModal>
-      </IonContent>
+                }
+              }}
+              placeholder={t('suppliers.searchSuppliers')}
+            />
+          </div>
+          <button
+            type="button"
+            className="min-h-touch px-4"
+            disabled={!supplierWrite}
+            onClick={() => setQuickSupplier(true)}
+          >
+            {t('suppliers.addSupplier')}
+          </button>
+          {quickSupplier && supplierWrite && (
+            <QuickPartyCreate
+              kind="supplier"
+              onCreated={(supplier) => {
+                setSelectedSupplierId(supplier.id);
+                setFirmWasOverridden(false);
+                setSelectedFirmId(resolvePurchaseFirmId(supplier, firms));
+                setQuickSupplier(false);
+                setShowSupplierModal(false);
+              }}
+            />
+          )}
+          <IonList>
+            {filteredSuppliers.map((supplier, index) => (
+              <IonItem
+                key={supplier.id}
+                button
+                onClick={() => {
+                  setSelectedSupplierId(supplier.id);
+                  setFirmWasOverridden(false);
+                  const defaultFirmId = resolvePurchaseFirmId(supplier, firms);
+                  setSelectedFirmId(defaultFirmId);
+                  setShowSupplierModal(false);
+                }}
+                color={
+                  selectedSupplierId === supplier.id || index === supplierHighlight
+                    ? 'light'
+                    : undefined
+                }
+              >
+                <IonLabel>
+                  <h2>{supplier.name}</h2>
+                  <p>{supplier.phone}</p>
+                </IonLabel>
+                {selectedSupplierId === supplier.id && (
+                  <IonIcon icon={checkmarkCircle} slot="end" color="success" />
+                )}
+              </IonItem>
+            ))}
+          </IonList>
+        </IonContent>
+      </IonModal>
     </IonPage>
   );
 };

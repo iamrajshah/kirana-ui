@@ -418,189 +418,185 @@ export const CustomersPage: React.FC = () => {
             </IonFabButton>
           </IonFab>
         )}
-
-        {/* Add Customer Modal */}
-        <IonModal
-          onDidPresent={(event) => focusFirstEditable(event.target as HTMLElement)}
-          isOpen={showModal}
-          onDidDismiss={() => {
-            setShowModal(false);
-            resetForm();
-          }}
-        >
-          <IonHeader>
-            <IonToolbar>
-              <IonTitle>
-                {editingCustomer ? t('customers.editCustomer') : t('customers.addCustomer')}
-              </IonTitle>
-              <IonButtons slot="end">
-                <IonButton
-                  onClick={() => {
-                    setShowModal(false);
-                    resetForm();
-                  }}
-                >
-                  <IonIcon icon={close} />
-                </IonButton>
-              </IonButtons>
-            </IonToolbar>
-          </IonHeader>
-          <IonContent className="ion-padding">
-            <Input
-              label={t('customers.customerName')}
-              value={name}
-              onChange={setName}
-              error={
-                [
-                  formErrors.name,
-                  fieldError(createCustomerError, 'name') ??
-                    fieldError(updateCustomerError, 'name'),
-                ]
-                  .filter(Boolean)
-                  .join('\n') || undefined
-              }
-              maxLength={150}
-              required
-            />
-            <Input
-              label={t('customers.customerPhone')}
-              value={phone}
-              onChange={setPhone}
-              type="tel"
-              error={
-                [
-                  formErrors.phone,
-                  fieldError(createCustomerError, 'phone') ??
-                    fieldError(updateCustomerError, 'phone'),
-                ]
-                  .filter(Boolean)
-                  .join('\n') || undefined
-              }
-              maxLength={10}
-              inputMode="numeric"
-              required
-            />
-            <Input
-              label={t('customers.customerEmail')}
-              value={email}
-              onChange={setEmail}
-              type="email"
-              error={
-                [
-                  formErrors.email,
-                  fieldError(createCustomerError, 'email') ??
-                    fieldError(updateCustomerError, 'email'),
-                ]
-                  .filter(Boolean)
-                  .join('\n') || undefined
-              }
-              maxLength={254}
-            />
-            {!editingCustomer && (
-              <Input
-                label={t('customers.creditBalance')}
-                value={creditBalance}
-                onChange={setCreditBalance}
-                type="number"
-                error={
-                  [
-                    formErrors.openingBalance,
-                    fieldError(createCustomerError, 'opening_balance') ??
-                      fieldError(updateCustomerError, 'opening_balance'),
-                  ]
-                    .filter(Boolean)
-                    .join('\n') || undefined
-                }
-                min={0}
-                inputMode="decimal"
-              />
-            )}
-            <details
-              className="customer-tax-details"
-              open={showTaxDetails}
-              onToggle={(event) => setShowTaxDetails(event.currentTarget.open)}
-            >
-              <summary>{t('taxFields.customerDetails')}</summary>
-              <p>{t('taxFields.customerDetailsHint')}</p>
-              <Input
-                error={
-                  fieldError(createCustomerError, 'gstin') ??
-                  fieldError(updateCustomerError, 'gstin')
-                }
-                label={t('taxFields.gstin')}
-                value={gstin}
-                onChange={(value) => setGstin(value.toUpperCase())}
-                maxLength={15}
-              />
-              <Input
-                error={
-                  fieldError(createCustomerError, 'address_line1') ??
-                  fieldError(updateCustomerError, 'address_line1')
-                }
-                label={t('taxFields.addressLine1')}
-                value={addressLine1}
-                onChange={setAddressLine1}
-              />
-              <Input
-                error={
-                  fieldError(createCustomerError, 'address_line2') ??
-                  fieldError(updateCustomerError, 'address_line2')
-                }
-                label={t('taxFields.addressLine2')}
-                value={addressLine2}
-                onChange={setAddressLine2}
-              />
-              <Input
-                error={
-                  fieldError(createCustomerError, 'city') ?? fieldError(updateCustomerError, 'city')
-                }
-                label={t('taxFields.city')}
-                value={city}
-                onChange={setCity}
-              />
-              <Input
-                error={
-                  fieldError(createCustomerError, 'state') ??
-                  fieldError(updateCustomerError, 'state')
-                }
-                label={t('taxFields.state')}
-                value={stateName}
-                onChange={setStateName}
-              />
-              <Input
-                error={
-                  fieldError(createCustomerError, 'state_code') ??
-                  fieldError(updateCustomerError, 'state_code')
-                }
-                label={t('taxFields.stateCode')}
-                value={stateCode}
-                onChange={setStateCode}
-                maxLength={2}
-                inputMode="numeric"
-              />
-              <Input
-                error={
-                  fieldError(createCustomerError, 'postal_code') ??
-                  fieldError(updateCustomerError, 'postal_code')
-                }
-                label={t('taxFields.postalCode')}
-                value={postalCode}
-                onChange={setPostalCode}
-                maxLength={6}
-                inputMode="numeric"
-              />
-            </details>
-            <Button
-              onClick={handleCreateCustomer}
-              loading={creating || updating}
-              fullWidth
-              size="large"
-            >
-              {t('common.save')}
-            </Button>
-          </IonContent>
-        </IonModal>
       </IonContent>
+      {/* Add Customer Modal */}
+      <IonModal
+        onDidPresent={(event) => focusFirstEditable(event.target as HTMLElement)}
+        isOpen={showModal}
+        onDidDismiss={() => {
+          setShowModal(false);
+          resetForm();
+        }}
+      >
+        <IonHeader>
+          <IonToolbar>
+            <IonTitle>
+              {editingCustomer ? t('customers.editCustomer') : t('customers.addCustomer')}
+            </IonTitle>
+            <IonButtons slot="end">
+              <IonButton
+                onClick={() => {
+                  setShowModal(false);
+                  resetForm();
+                }}
+              >
+                <IonIcon icon={close} />
+              </IonButton>
+            </IonButtons>
+          </IonToolbar>
+        </IonHeader>
+        <IonContent className="ion-padding">
+          <Input
+            label={t('customers.customerName')}
+            value={name}
+            onChange={setName}
+            error={
+              [
+                formErrors.name,
+                fieldError(createCustomerError, 'name') ?? fieldError(updateCustomerError, 'name'),
+              ]
+                .filter(Boolean)
+                .join('\n') || undefined
+            }
+            maxLength={150}
+            required
+          />
+          <Input
+            label={t('customers.customerPhone')}
+            value={phone}
+            onChange={setPhone}
+            type="tel"
+            error={
+              [
+                formErrors.phone,
+                fieldError(createCustomerError, 'phone') ??
+                  fieldError(updateCustomerError, 'phone'),
+              ]
+                .filter(Boolean)
+                .join('\n') || undefined
+            }
+            maxLength={10}
+            inputMode="numeric"
+            required
+          />
+          <Input
+            label={t('customers.customerEmail')}
+            value={email}
+            onChange={setEmail}
+            type="email"
+            error={
+              [
+                formErrors.email,
+                fieldError(createCustomerError, 'email') ??
+                  fieldError(updateCustomerError, 'email'),
+              ]
+                .filter(Boolean)
+                .join('\n') || undefined
+            }
+            maxLength={254}
+          />
+          {!editingCustomer && (
+            <Input
+              label={t('customers.creditBalance')}
+              value={creditBalance}
+              onChange={setCreditBalance}
+              type="number"
+              error={
+                [
+                  formErrors.openingBalance,
+                  fieldError(createCustomerError, 'opening_balance') ??
+                    fieldError(updateCustomerError, 'opening_balance'),
+                ]
+                  .filter(Boolean)
+                  .join('\n') || undefined
+              }
+              min={0}
+              inputMode="decimal"
+            />
+          )}
+          <details
+            className="customer-tax-details"
+            open={showTaxDetails}
+            onToggle={(event) => setShowTaxDetails(event.currentTarget.open)}
+          >
+            <summary>{t('taxFields.customerDetails')}</summary>
+            <p>{t('taxFields.customerDetailsHint')}</p>
+            <Input
+              error={
+                fieldError(createCustomerError, 'gstin') ?? fieldError(updateCustomerError, 'gstin')
+              }
+              label={t('taxFields.gstin')}
+              value={gstin}
+              onChange={(value) => setGstin(value.toUpperCase())}
+              maxLength={15}
+            />
+            <Input
+              error={
+                fieldError(createCustomerError, 'address_line1') ??
+                fieldError(updateCustomerError, 'address_line1')
+              }
+              label={t('taxFields.addressLine1')}
+              value={addressLine1}
+              onChange={setAddressLine1}
+            />
+            <Input
+              error={
+                fieldError(createCustomerError, 'address_line2') ??
+                fieldError(updateCustomerError, 'address_line2')
+              }
+              label={t('taxFields.addressLine2')}
+              value={addressLine2}
+              onChange={setAddressLine2}
+            />
+            <Input
+              error={
+                fieldError(createCustomerError, 'city') ?? fieldError(updateCustomerError, 'city')
+              }
+              label={t('taxFields.city')}
+              value={city}
+              onChange={setCity}
+            />
+            <Input
+              error={
+                fieldError(createCustomerError, 'state') ?? fieldError(updateCustomerError, 'state')
+              }
+              label={t('taxFields.state')}
+              value={stateName}
+              onChange={setStateName}
+            />
+            <Input
+              error={
+                fieldError(createCustomerError, 'state_code') ??
+                fieldError(updateCustomerError, 'state_code')
+              }
+              label={t('taxFields.stateCode')}
+              value={stateCode}
+              onChange={setStateCode}
+              maxLength={2}
+              inputMode="numeric"
+            />
+            <Input
+              error={
+                fieldError(createCustomerError, 'postal_code') ??
+                fieldError(updateCustomerError, 'postal_code')
+              }
+              label={t('taxFields.postalCode')}
+              value={postalCode}
+              onChange={setPostalCode}
+              maxLength={6}
+              inputMode="numeric"
+            />
+          </details>
+          <Button
+            onClick={handleCreateCustomer}
+            loading={creating || updating}
+            fullWidth
+            size="large"
+          >
+            {t('common.save')}
+          </Button>
+        </IonContent>
+      </IonModal>
     </IonPage>
   );
 };
