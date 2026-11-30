@@ -1,3 +1,5 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -11,7 +13,6 @@ import {
   IonIcon,
   IonInput,
   IonItem,
-  IonLabel,
   IonNote,
   IonSpinner,
   IonToast,
@@ -45,12 +46,18 @@ const PRIMARY_COUNTS = [
   'payments',
 ];
 
-export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ shopName, disabled = false, disabledReason }) => {
+export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
+  shopName,
+  disabled = false,
+  disabledReason,
+}) => {
   const { t } = useTranslation();
   const fileInput = useRef<HTMLInputElement>(null);
   const selectedFileRequest = useRef(0);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<TenantBackupPreview | null>(null);
+  const [fileError, setFileError] = useState<string>();
+  const [attempted, setAttempted] = useState(false);
   const [confirmation, setConfirmation] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
   const [message, setMessage] = useState<{ text: string; color: 'success' | 'danger' } | null>(
@@ -58,7 +65,8 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ shopName
   );
   const [downloadBackup, { isLoading: downloading }] = useDownloadTenantBackupMutation();
   const [previewBackup, { isLoading: previewing }] = usePreviewTenantBackupMutation();
-  const [restoreBackup, { isLoading: restoring }] = useRestoreTenantBackupMutation();
+  const [restoreBackup, { isLoading: restoring, error: restoreError, reset: resetRestore }] =
+    useRestoreTenantBackupMutation();
 
   const download = async () => {
     try {
@@ -80,6 +88,8 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ shopName
   const selectFile = async (selected: File | undefined) => {
     const requestId = ++selectedFileRequest.current;
     setPreview(null);
+    setAttempted(false);
+    setFileError(undefined);
     setConfirmation('');
     setAcknowledged(false);
     if (!selected) {
@@ -88,17 +98,17 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ shopName
     }
     if (!selected.name.toLowerCase().endsWith('.json')) {
       setFile(null);
-      setMessage({ text: t('importExport.backupJsonOnly'), color: 'danger' });
+      setFileError(t('importExport.backupJsonOnly'));
+      if (fileInput.current) fileInput.current.value = '';
       return;
     }
     if (!isSupportedBackupFile(selected)) {
       setFile(null);
-      setMessage({
-        text: t('importExport.backupTooLarge', {
+      setFileError(
+        t('importExport.backupTooLarge', {
           size: Math.round(TENANT_BACKUP_MAX_BYTES / 1024 / 1024),
-        }),
-        color: 'danger',
-      });
+        })
+      );
       if (fileInput.current) fileInput.current.value = '';
       return;
     }
@@ -110,15 +120,14 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ shopName
       if (requestId !== selectedFileRequest.current) return;
       setFile(null);
       if (fileInput.current) fileInput.current.value = '';
-      setMessage({
-        text: apiErrorMessage(error, t('importExport.previewFailed')),
-        color: 'danger',
-      });
+      setFileError(apiErrorMessage(error, t('importExport.previewFailed')));
     }
   };
 
   const restore = async () => {
-    if (!file || !canRestoreBackup(shopName, confirmation, acknowledged)) return;
+    setAttempted(true);
+    if (disabled || restoring || !file || !canRestoreBackup(shopName, confirmation, acknowledged))
+      return;
     try {
       const response = await restoreBackup({ file, confirmation: confirmation.trim() }).unwrap();
       setMessage({
@@ -140,7 +149,11 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ shopName
 
   return (
     <div className="backup-section">
-      {disabled && <IonNote color="warning" role="status">{disabledReason}</IonNote>}
+      {disabled && (
+        <IonNote color="warning" role="status">
+          {disabledReason}
+        </IonNote>
+      )}
       <div className="backup-grid">
         <IonCard className="backup-card backup-card--safe">
           <IonCardHeader>
@@ -169,14 +182,16 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ shopName
           </IonCardHeader>
           <IonCardContent>
             <p>{t('importExport.restoreDescription')}</p>
-            <input
-              ref={fileInput}
-              className="backup-file-input"
-              type="file"
-              accept=".json,application/json"
-              onChange={(event) => void selectFile(event.target.files?.[0])}
-              disabled={disabled}
-            />
+            <FieldFeedback error={fileError}>
+              <input
+                ref={fileInput}
+                className="backup-file-input"
+                type="file"
+                accept=".json,application/json"
+                onChange={(event) => void selectFile(event.target.files?.[0])}
+                disabled={disabled}
+              />
+            </FieldFeedback>
             {previewing && (
               <div className="backup-loading">
                 <IonSpinner name="crescent" /> {t('importExport.checkingBackup')}
@@ -223,28 +238,45 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({ shopName
               </div>
             </div>
             <IonItem className="backup-confirmation" lines="none">
-              <IonInput
-                label={t('importExport.confirmShopName')}
-                labelPlacement="stacked"
-                value={confirmation}
-                placeholder={shopName}
-                onIonInput={(event) => setConfirmation(event.detail.value ?? '')}
-              />
+              <div className="w-full">
+                <FieldFeedback
+                  error={
+                    (attempted && !canRestoreBackup(shopName, confirmation, true)
+                      ? t('importExport.confirmShopName')
+                      : undefined) ?? fieldError(restoreError, 'confirmation')
+                  }
+                >
+                  <IonInput
+                    label={t('importExport.confirmShopName')}
+                    labelPlacement="stacked"
+                    value={confirmation}
+                    placeholder={shopName}
+                    onIonInput={(event) => {
+                      setConfirmation(event.detail.value ?? '');
+                      if (restoreError) resetRestore();
+                    }}
+                  />
+                </FieldFeedback>
+              </div>
             </IonItem>
             <IonItem className="backup-acknowledgement" lines="none">
-              <IonCheckbox
-                slot="start"
-                checked={acknowledged}
-                onIonChange={(event) => setAcknowledged(event.detail.checked)}
-              />
-              <IonLabel className="ion-text-wrap">
-                {t('importExport.restoreAcknowledgement')}
-              </IonLabel>
+              <div className="w-full">
+                <FieldFeedback
+                  error={attempted && !acknowledged ? t('validation.confirmRequired') : undefined}
+                >
+                  <IonCheckbox
+                    checked={acknowledged}
+                    onIonChange={(event) => setAcknowledged(event.detail.checked)}
+                  >
+                    {t('importExport.restoreAcknowledgement')}
+                  </IonCheckbox>
+                </FieldFeedback>
+              </div>
             </IonItem>
             <IonButton
               expand="block"
               color="danger"
-              disabled={restoring || !canRestoreBackup(shopName, confirmation, acknowledged)}
+              disabled={disabled || restoring}
               onClick={() => void restore()}
             >
               {restoring ? <IonSpinner name="crescent" /> : t('importExport.replaceAndRestore')}

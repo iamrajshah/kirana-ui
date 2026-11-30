@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { isNativeMobile } from '@core/auth/deviceIdentity';
 import i18n from '@core/i18n';
+import './appearance/controls.css';
 
 const WorkspaceGate = lazy(() =>
   import('@core/workspace/WorkspaceGate').then((module) => ({ default: module.WorkspaceGate }))

@@ -74,7 +74,12 @@
   margin-bottom: 0;
 }
 
-.storefront-settings-control {
+.storefront-settings-card .storefront-settings-content {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.storefront-settings-card .storefront-settings-row {
   align-items: center;
   background: color-mix(in srgb, var(--ion-color-primary) 7%, var(--ion-card-background));
   border: 1px solid color-mix(in srgb, var(--ion-color-primary) 20%, transparent);
@@ -82,7 +87,31 @@
   display: flex;
   gap: 1rem;
   justify-content: space-between;
-  padding: 1rem;
+  padding: 0.85rem 1rem;
+  color: var(--ion-text-color);
+}
+
+.storefront-settings-row ion-toggle,
+.storefront-settings-appearance .appearance-picker__control {
+  flex: 0 0 auto;
+}
+
+.storefront-settings-row strong {
+  overflow-wrap: anywhere;
+}
+
+.storefront-settings-card .storefront-settings-appearance {
+  font-size: inherit;
+  white-space: normal;
+}
+
+.storefront-settings-appearance select {
+  min-width: min(36vw, 10rem);
+}
+
+.storefront-settings-card .storefront-settings-save {
+  justify-self: end;
+  margin: 0;
 }
 
 .storefront-settings-impact {
@@ -90,8 +119,7 @@
   border-left: 4px solid var(--ion-color-primary);
   border-radius: 8px;
   color: var(--ion-color-medium-shade);
-  margin: 0.8rem 0 1rem;
-  padding: 0.8rem 1rem;
+  padding: 0.65rem 1rem;
 }
 
 .storefront-settings-notice {
@@ -193,8 +221,8 @@
   .document-settings-template-grid {
     grid-template-columns: 1fr;
   }
-  .storefront-settings-control {
-    align-items: flex-start;
+  .storefront-settings-card .storefront-settings-save {
+    justify-self: stretch;
   }
 }
 
@@ -221,18 +249,35 @@
   padding: 1rem 0;
   border-top: 1px solid var(--ion-color-step-200);
 }
-.receipt-settings-preview > label {
-  display: inline-flex;
-  gap: 0.4rem;
+.receipt-preview-toolbar {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  min-height: 44px;
-  margin-right: 1rem;
+  gap: 0.5rem 0.75rem;
+  margin-block: 0.5rem 1rem;
 }
-.receipt-settings-preview > button {
-  padding: 0.5rem 0.75rem;
+.receipt-preview-toolbar label { display: inline-flex; align-items: center; gap: 0.4rem; }
+.receipt-preview-toolbar button {
+  padding: 0.45rem 0.7rem;
   border: 1px solid var(--ion-color-primary);
   color: var(--ion-color-primary-shade);
   border-radius: 0.4rem;
+}
+.receipt-preview-frame {
+  max-width: 46rem;
+  max-height: 32rem;
+  margin-inline: auto;
+  overflow: auto;
+  border: 1px solid var(--ion-border-color, #d6e4dd);
+  border-radius: 0.65rem;
+}
+.receipt-preview-frame .sale-receipt { width: 100%; padding: clamp(10px, 2vw, 20px); border: 0; }
+.receipt-preview-frame .sale-receipt__header h1 { font-size: clamp(17px, 2vw, 23px); }
+.receipt-preview-frame iframe {
+  display: block;
+  width: 100%;
+  height: clamp(18rem, 60vh, 32rem);
+  border: 0;
 }
 
 .shop-settings-tabs {

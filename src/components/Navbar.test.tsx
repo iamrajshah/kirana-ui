@@ -145,3 +145,5 @@ describe('Navbar navigation', () => {
     expect(mocks.replace).not.toHaveBeenCalled();
   });
 });
+
+vi.mock('@core/api/tenantSettingsApi', () => ({ useGetShopAppearanceQuery: () => ({}) }));

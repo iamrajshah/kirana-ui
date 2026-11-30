@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import { focusFirstEditable } from '@components/keyboardNavigation';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
@@ -94,9 +95,12 @@ const SuppliersPage: React.FC = () => {
   const [paymentFirmId, setPaymentFirmId] = useState('');
 
   const { data, isLoading, isFetching, isError, refetch } = useGetSuppliersQuery({ page, limit });
-  const [createSupplier, { isLoading: creating }] = useCreateSupplierMutation();
-  const [updateSupplier, { isLoading: updating }] = useUpdateSupplierMutation();
-  const [makePayment, { isLoading: processingPayment }] = useMakeSupplierPaymentMutation();
+  const [createSupplier, { isLoading: creating, error: createSupplierError }] =
+    useCreateSupplierMutation();
+  const [updateSupplier, { isLoading: updating, error: updateSupplierError }] =
+    useUpdateSupplierMutation();
+  const [makePayment, { isLoading: processingPayment, error: makePaymentError }] =
+    useMakeSupplierPaymentMutation();
   const paymentAttempt = useRef(createIdempotentAttempt());
   const { data: firmsData } = useGetFirmsQuery({ active: true });
   const firms = firmsData?.data.firms || [];
@@ -499,7 +503,15 @@ const SuppliersPage: React.FC = () => {
               label={t('suppliers.supplierName')}
               value={name}
               onChange={setName}
-              error={formErrors.name}
+              error={
+                [
+                  formErrors.name,
+                  fieldError(createSupplierError, 'name') ??
+                    fieldError(updateSupplierError, 'name'),
+                ]
+                  .filter(Boolean)
+                  .join('\n') || undefined
+              }
               maxLength={150}
               required
             />
@@ -508,7 +520,15 @@ const SuppliersPage: React.FC = () => {
               value={phone}
               onChange={setPhone}
               type="tel"
-              error={formErrors.phone}
+              error={
+                [
+                  formErrors.phone,
+                  fieldError(createSupplierError, 'phone') ??
+                    fieldError(updateSupplierError, 'phone'),
+                ]
+                  .filter(Boolean)
+                  .join('\n') || undefined
+              }
               maxLength={10}
               inputMode="numeric"
               required
@@ -518,16 +538,31 @@ const SuppliersPage: React.FC = () => {
               value={email}
               onChange={setEmail}
               type="email"
-              error={formErrors.email}
+              error={
+                [
+                  formErrors.email,
+                  fieldError(createSupplierError, 'email') ??
+                    fieldError(updateSupplierError, 'email'),
+                ]
+                  .filter(Boolean)
+                  .join('\n') || undefined
+              }
               maxLength={254}
             />
             <Input
+              error={
+                fieldError(createSupplierError, 'address') ??
+                fieldError(updateSupplierError, 'address')
+              }
               label={t('suppliers.supplierAddress')}
               value={address}
               onChange={setAddress}
               maxLength={500}
             />
             <Input
+              error={
+                fieldError(createSupplierError, 'gstin') ?? fieldError(updateSupplierError, 'gstin')
+              }
               label={t('suppliers.gstin')}
               value={gstin}
               onChange={(value) => {
@@ -540,6 +575,9 @@ const SuppliersPage: React.FC = () => {
               placeholder={t('suppliers.gstinPlaceholder')}
             />
             <Input
+              error={
+                fieldError(createSupplierError, 'state') ?? fieldError(updateSupplierError, 'state')
+              }
               label={t('suppliers.supplierState')}
               value={stateName}
               onChange={setStateName}
@@ -547,6 +585,10 @@ const SuppliersPage: React.FC = () => {
               placeholder={t('suppliers.statePlaceholder')}
             />
             <Input
+              error={
+                fieldError(createSupplierError, 'state_code') ??
+                fieldError(updateSupplierError, 'state_code')
+              }
               label={t('suppliers.stateCode')}
               value={stateCode}
               onChange={(value) => {
@@ -567,6 +609,7 @@ const SuppliersPage: React.FC = () => {
                 {t('suppliers.defaultPurchaseFirm')}
               </label>
               <SelectionControl
+                error={fieldError(createSupplierError, 'default_purchase_firm_id')}
                 aria-label={t('suppliers.defaultPurchaseFirm')}
                 value={defaultFirmId}
                 placeholder={t('suppliers.noDefaultFirm')}
@@ -647,6 +690,7 @@ const SuppliersPage: React.FC = () => {
                   {t('suppliers.paymentFirm')}
                 </label>
                 <SelectionControl
+                  error={fieldError(makePaymentError, 'firm_id')}
                   aria-label={t('suppliers.paymentFirm')}
                   value={paymentFirmId}
                   placeholder={t('suppliers.selectPaymentFirm')}
@@ -674,6 +718,7 @@ const SuppliersPage: React.FC = () => {
               >
                 <div style={{ flex: 1 }}>
                   <Input
+                    error={fieldError(makePaymentError, 'amount')}
                     label={t('suppliers.amountLabel')}
                     value={paymentAmount}
                     onChange={setPaymentAmount}
@@ -697,6 +742,7 @@ const SuppliersPage: React.FC = () => {
                   {t('common.labels.paymentMode')}
                 </label>
                 <SelectionControl
+                  error={fieldError(makePaymentError, 'payment_mode')}
                   value={paymentMode}
                   onIonChange={(e) => setPaymentMode(e.detail.value as SupplierPaymentMode)}
                   interface="popover"
@@ -716,6 +762,7 @@ const SuppliersPage: React.FC = () => {
               </div>
 
               <Input
+                error={fieldError(makePaymentError, 'notes')}
                 label={t('suppliers.notesOptional')}
                 value={paymentNotes}
                 onChange={setPaymentNotes}

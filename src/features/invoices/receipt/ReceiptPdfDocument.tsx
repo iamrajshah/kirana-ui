@@ -462,12 +462,17 @@ export const ReceiptPdfDocument: React.FC<{
             <Text>{labels.total}</Text>
             <Text>{money(receipt.totals.total)}</Text>
           </View>
-          {receipt.totals.mrpSavings && Number(receipt.totals.mrpSavings) > 0 && (
+          {
             <View style={[styles.totalRow, styles.savings]}>
-              <Text>{labels.savings}</Text>
-              <Text>{money(receipt.totals.mrpSavings)}</Text>
+              <Text>
+                {labels.savings}
+                {receipt.totals.mrpSavings == null ? ` (${labels.savingsUnavailable})` : ''}
+              </Text>
+              <Text>
+                {receipt.totals.mrpSavings == null ? '—' : money(receipt.totals.mrpSavings)}
+              </Text>
             </View>
-          )}
+          }
         </View>
 
         <View style={[styles.payment, thermal ? styles.thermalPayment : {}]} wrap={false}>

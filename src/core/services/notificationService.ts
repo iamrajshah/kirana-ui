@@ -1,3 +1,4 @@
+import { apiFieldErrors, formatFieldErrors } from './fieldErrors';
 // Notification Service using custom event system for Ionic Toast
 // This service emits events that are caught by the ToastContainer component
 
@@ -10,7 +11,13 @@ export interface ToastMessage {
   duration?: number;
 }
 
-export const apiErrorMessage = (error: unknown, fallback: string, includeDirectMessage = false): string => {
+export const apiErrorMessage = (
+  error: unknown,
+  fallback: string,
+  includeDirectMessage = false
+): string => {
+  const validation = formatFieldErrors(apiFieldErrors(error));
+  if (validation) return validation;
   if (includeDirectMessage && typeof error === 'string') return error;
   if (error && typeof error === 'object') {
     const value = error as { data?: unknown; message?: unknown };
@@ -18,7 +25,8 @@ export const apiErrorMessage = (error: unknown, fallback: string, includeDirectM
       const message = (value.data as { message?: unknown }).message;
       if (typeof message === 'string' && message) return message;
     }
-    if (includeDirectMessage && typeof value.message === 'string' && value.message) return value.message;
+    if (includeDirectMessage && typeof value.message === 'string' && value.message)
+      return value.message;
   }
   return fallback;
 };

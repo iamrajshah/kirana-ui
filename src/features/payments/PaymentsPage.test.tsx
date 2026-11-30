@@ -1,3 +1,4 @@
+import { FieldFeedback } from '@components/FieldFeedback';
 import React, { type PropsWithChildren } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -43,18 +44,22 @@ vi.mock('@components/Navbar', () => ({ Navbar: () => null }));
 vi.mock('@components', () => ({
   Input: ({
     label,
+    error,
     value,
     onChange,
   }: {
     label: string;
+    error?: string;
     value?: string;
     onChange?: (value: string) => void;
   }) => (
-    <input
-      aria-label={label}
-      value={value || ''}
-      onChange={(event) => onChange?.(event.target.value)}
-    />
+    <FieldFeedback error={error}>
+      <input
+        aria-label={label}
+        value={value || ''}
+        onChange={(event) => onChange?.(event.target.value)}
+      />
+    </FieldFeedback>
   ),
   SearchBar: ({ onChange }: { onChange: (value: string) => void }) => (
     <input aria-label="payment-search" onChange={(event) => onChange(event.target.value)} />
@@ -220,6 +225,7 @@ it('keeps manual collection tied to a selected customer', () => {
   expect(screen.queryByLabelText('billing.selectCustomer')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
   expect(screen.getByText('payments.selectCustomerError')).toBeTruthy();
+  expect(screen.getByText('payments.invalidAmount')).toBeTruthy();
   expect(createPayment).not.toHaveBeenCalled();
 });
 

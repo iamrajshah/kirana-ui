@@ -1,0 +1,44 @@
+.field-validation-message {
+  margin: 0.25rem 0 0;
+  color: var(--ion-color-danger);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+.selection-input[aria-invalid='true'] {
+  border-color: var(--ion-color-danger);
+  outline: 1px solid var(--ion-color-danger);
+}
+input:user-invalid,
+select:user-invalid,
+textarea:user-invalid {
+  border-color: var(--ion-color-danger);
+  outline: 1px solid var(--ion-color-danger);
+}
+ion-input[aria-invalid='true'] {
+  --highlight-color-focused: var(--ion-color-danger);
+}
+.validation-toast::part(message) {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.document-settings-notice {
+  white-space: pre-line;
+}
+
+.field-validation-message {
+  display: block;
+}
+input[aria-invalid='true'],
+select[aria-invalid='true'],
+textarea[aria-invalid='true'] {
+  border-color: var(--ion-color-danger, #b42318);
+  outline: 1px solid var(--ion-color-danger, #b42318);
+}
+
+ion-button[aria-invalid='true']::part(native),
+.purchase-quantity-controls[aria-invalid='true'] {
+  outline: 1px solid var(--ion-color-danger);
+}

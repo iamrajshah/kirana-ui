@@ -281,17 +281,18 @@ it('saves selling price and MRP when creating a product variant', async () => {
   });
   fireEvent.click(screen.getByRole('button', { name: 'products.createProductButton' }));
 
-  await waitFor(() => expect(state.createVariant).toHaveBeenCalledOnce());
-  expect(state.createVariant).toHaveBeenCalledWith({
-    productId: 'product-2',
-    variant: expect.objectContaining({
-      purchase_price: 30,
-      price: 40,
-      selling_price: 40,
-      mrp_price: 50,
-      uqc_quantity_factor: 1,
-    }),
-  });
+  await waitFor(() => expect(state.createProduct).toHaveBeenCalledOnce());
+  expect(state.createProduct).toHaveBeenCalledWith(
+    expect.objectContaining({
+      initial_variant: expect.objectContaining({
+        purchase_price: 30,
+        price: 40,
+        selling_price: 40,
+        mrp_price: 50,
+        uqc_quantity_factor: 1,
+      }),
+    })
+  );
 });
 
 it('blocks product creation when the optional UQC quantity factor is not positive', () => {
@@ -341,3 +342,22 @@ it('starts a clean product draft after cancelling the previous create dialog', (
   fireEvent.click(screen.getByText('products.addManually'));
   expect((screen.getByLabelText('products.productNameLabel') as HTMLInputElement).value).toBe('');
 });
+
+vi.mock('@components/Input', () => ({
+  Input: ({
+    label,
+    value,
+    onChange,
+    disabled,
+  }: {
+    label: string;
+    value: string;
+    onChange: (v: string) => void;
+    disabled?: boolean;
+  }) => (
+    <label>
+      {label}
+      <input value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
+    </label>
+  ),
+}));

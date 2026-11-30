@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -67,8 +68,8 @@ export const FirmSettingsCard: React.FC = () => {
   const currentUser = useAppSelector(selectCurrentUser);
   const commercialAccess = useAppSelector(selectCommercialAccess);
   const { data, isLoading, isError, refetch } = useGetFirmsQuery();
-  const [createFirm, { isLoading: isCreating }] = useCreateFirmMutation();
-  const [updateFirm, { isLoading: isUpdating }] = useUpdateFirmMutation();
+  const [createFirm, { isLoading: isCreating, error: createFirmError }] = useCreateFirmMutation();
+  const [updateFirm, { isLoading: isUpdating, error: updateFirmError }] = useUpdateFirmMutation();
   const [setDefaultSales, { isLoading: isSettingDefault }] = useSetDefaultSalesFirmMutation();
   const [loadFirm, { isFetching: isLoadingFirm }] = useLazyGetFirmQuery();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -290,18 +291,27 @@ export const FirmSettingsCard: React.FC = () => {
           <form onSubmit={saveFirm}>
             <div className="document-settings-grid">
               <Input
+                error={
+                  fieldError(createFirmError, 'display_name') ??
+                  fieldError(updateFirmError, 'display_name')
+                }
                 label={t('firms.displayName')}
                 value={form.display_name}
                 onChange={(value) => setField('display_name', value)}
                 required
               />
               <Input
+                error={
+                  fieldError(createFirmError, 'legal_name') ??
+                  fieldError(updateFirmError, 'legal_name')
+                }
                 label={t('firms.legalName')}
                 value={form.legal_name}
                 onChange={(value) => setField('legal_name', value)}
                 required
               />
               <Input
+                error={fieldError(createFirmError, 'code') ?? fieldError(updateFirmError, 'code')}
                 label={t('firms.code')}
                 value={form.code}
                 onChange={(value) => setField('code', value)}
@@ -309,6 +319,10 @@ export const FirmSettingsCard: React.FC = () => {
                 required
               />
               <Input
+                error={
+                  fieldError(createFirmError, 'invoice_prefix') ??
+                  fieldError(updateFirmError, 'invoice_prefix')
+                }
                 label={t('firms.invoicePrefix')}
                 value={form.invoice_prefix}
                 onChange={(value) => setField('invoice_prefix', value)}
@@ -316,50 +330,71 @@ export const FirmSettingsCard: React.FC = () => {
                 required
               />
               <Input
+                error={fieldError(createFirmError, 'gstin') ?? fieldError(updateFirmError, 'gstin')}
                 label={t('firms.gstin')}
                 value={form.gstin || ''}
                 onChange={(value) => setField('gstin', value)}
                 maxLength={15}
               />
               <Input
+                error={fieldError(createFirmError, 'pan') ?? fieldError(updateFirmError, 'pan')}
                 label={t('firms.pan')}
                 value={form.pan || ''}
                 onChange={(value) => setField('pan', value)}
                 maxLength={10}
               />
               <Input
+                error={
+                  fieldError(createFirmError, 'address_line1') ??
+                  fieldError(updateFirmError, 'address_line1')
+                }
                 label={t('firms.addressLine1')}
                 value={form.address_line1 || ''}
                 onChange={(value) => setField('address_line1', value)}
               />
               <Input
+                error={
+                  fieldError(createFirmError, 'address_line2') ??
+                  fieldError(updateFirmError, 'address_line2')
+                }
                 label={t('firms.addressLine2')}
                 value={form.address_line2 || ''}
                 onChange={(value) => setField('address_line2', value)}
               />
               <Input
+                error={fieldError(createFirmError, 'city') ?? fieldError(updateFirmError, 'city')}
                 label={t('firms.city')}
                 value={form.city || ''}
                 onChange={(value) => setField('city', value)}
               />
               <Input
+                error={fieldError(createFirmError, 'state') ?? fieldError(updateFirmError, 'state')}
                 label={t('firms.state')}
                 value={form.state || ''}
                 onChange={(value) => setField('state', value)}
               />
               <Input
+                error={
+                  fieldError(createFirmError, 'state_code') ??
+                  fieldError(updateFirmError, 'state_code')
+                }
                 label={t('firms.stateCode')}
                 value={form.state_code || ''}
                 onChange={(value) => setField('state_code', value)}
                 maxLength={2}
               />
               <Input
+                error={
+                  fieldError(createFirmError, 'postal_code') ??
+                  fieldError(updateFirmError, 'postal_code')
+                }
                 label={t('firms.postalCode')}
                 value={form.postal_code || ''}
                 onChange={(value) => setField('postal_code', value)}
                 maxLength={6}
               />
               <Input
+                error={fieldError(createFirmError, 'phone') ?? fieldError(updateFirmError, 'phone')}
                 label={t('firms.phone')}
                 value={form.phone || ''}
                 onChange={(value) => setField('phone', value)}
@@ -383,35 +418,59 @@ export const FirmSettingsCard: React.FC = () => {
                 <legend>{t('firms.bankAccountNumber', { number: index + 1 })}</legend>
                 <div className="document-settings-grid">
                   <Input
+                    error={fieldError(
+                      updateFirmError ?? createFirmError,
+                      `bank_accounts.${index}.account_holder_name`
+                    )}
                     label={t('firms.accountHolder')}
                     value={account.account_holder_name}
                     onChange={(value) => setBankField(index, 'account_holder_name', value)}
                     required
                   />
                   <Input
+                    error={fieldError(
+                      updateFirmError ?? createFirmError,
+                      `bank_accounts.${index}.bank_name`
+                    )}
                     label={t('firms.bankName')}
                     value={account.bank_name}
                     onChange={(value) => setBankField(index, 'bank_name', value)}
                     required
                   />
                   <Input
+                    error={fieldError(
+                      updateFirmError ?? createFirmError,
+                      `bank_accounts.${index}.account_number`
+                    )}
                     label={t('firms.accountNumber')}
                     value={account.account_number}
                     onChange={(value) => setBankField(index, 'account_number', value)}
                     required
                   />
                   <Input
+                    error={fieldError(
+                      updateFirmError ?? createFirmError,
+                      `bank_accounts.${index}.ifsc_code`
+                    )}
                     label={t('firms.ifsc')}
                     value={account.ifsc_code}
                     onChange={(value) => setBankField(index, 'ifsc_code', value)}
                     required
                   />
                   <Input
+                    error={fieldError(
+                      updateFirmError ?? createFirmError,
+                      `bank_accounts.${index}.branch_name`
+                    )}
                     label={t('firms.branch')}
                     value={account.branch_name || ''}
                     onChange={(value) => setBankField(index, 'branch_name', value)}
                   />
                   <Input
+                    error={fieldError(
+                      updateFirmError ?? createFirmError,
+                      `bank_accounts.${index}.account_type`
+                    )}
                     label={t('firms.accountType')}
                     value={account.account_type || ''}
                     onChange={(value) => setBankField(index, 'account_type', value)}

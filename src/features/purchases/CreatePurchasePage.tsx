@@ -1,3 +1,5 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import { focusFirstEditable } from '@components/keyboardNavigation';
 import { useDebouncedValue } from '@hooks/useDebouncedValue';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
@@ -102,7 +104,10 @@ const CreatePurchasePage: React.FC = () => {
   const [loadPurchaseCosts] = useLazyGetProductPurchaseCostsQuery();
   const { data: suppliersData } = useGetSuppliersQuery({});
   const { data: firmsData, isLoading: firmsLoading } = useGetFirmsQuery({ active: true });
-  const [createPurchase, { isLoading: creating }] = useCreatePurchaseMutation();
+  const [
+    createPurchase,
+    { isLoading: creating, error: createPurchaseError, reset: resetPurchaseError },
+  ] = useCreatePurchaseMutation();
 
   const suppliers = useMemo(() => suppliersData?.data || [], [suppliersData]);
   const variants = (variantsData?.data || []).slice(0, 20);
@@ -323,6 +328,7 @@ const CreatePurchasePage: React.FC = () => {
   };
 
   const removeFromCart = (variantId: string) => {
+    resetPurchaseError?.();
     setCart(cart.filter((item) => item.variant_id !== variantId));
   };
 
@@ -340,58 +346,62 @@ const CreatePurchasePage: React.FC = () => {
     return calculatedTotals.total - paid;
   };
 
+  const [attempted, setAttempted] = useState(false);
+  const purchaseFieldErrors: Record<string, string> = {};
+  if (!selectedSupplierId) purchaseFieldErrors.supplier_id = t('purchases.selectSupplier');
+  if (!invoiceNumber.trim()) purchaseFieldErrors.invoice_number = t('purchases.enterInvoiceNumber');
+  if (!selectedFirmId) purchaseFieldErrors.firm_id = t('purchases.selectFirm');
+  if (!invoiceDate) purchaseFieldErrors.invoice_date = t('purchases.invoiceDateLabel');
+  const paid = Number(paymentAmount);
+  if (!Number.isFinite(paid) || paid < 0)
+    purchaseFieldErrors.payment_amount = t('payments.invalidAmount');
+
+  cart.forEach((item, index) => {
+    const row = `items.${index}`;
+    if (item.purchase_mode === 'PACK') {
+      if (!item.purchase_unit_label.trim()) {
+        purchaseFieldErrors[`${row}.purchase_unit_label`] = t('purchases.invalidPackConversion');
+      }
+      if (!Number.isInteger(item.units_per_purchase_unit) || item.units_per_purchase_unit < 2) {
+        purchaseFieldErrors[`${row}.units_per_purchase_unit`] = t(
+          'purchases.invalidPackConversion'
+        );
+      }
+    }
+    if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
+      purchaseFieldErrors[`${row}.quantity`] = t('inventory.validQuantityRequired');
+    }
+    if (!Number.isFinite(item.unit_price) || item.unit_price <= 0) {
+      purchaseFieldErrors[`${row}.unit_price`] = t('products.validPriceRequired');
+    }
+    if (!isValidGstRate(item.gst_rate))
+      purchaseFieldErrors[`${row}.gst_rate`] = t('taxWorkspace.invalid');
+    if (!optionalHsnCodeIsSupported(item.hsn_code)) {
+      purchaseFieldErrors[`${row}.hsn_code`] = t('taxFields.hsnCodeInvalid');
+    }
+    if (item.expiry_date && item.manufacturing_date && item.manufacturing_date > item.expiry_date) {
+      purchaseFieldErrors[`${row}.manufacturing_date`] = t('expiry.manufacturingAfterExpiry', {
+        product: item.product_name,
+      });
+    }
+    if (!canReceiveExpiryDate(item.expiry_date)) {
+      purchaseFieldErrors[`${row}.expiry_date`] = t('expiry.cannotReceiveExpired', {
+        product: item.product_name,
+      });
+    }
+  });
+  const purchaseError = (path: string) =>
+    (attempted ? purchaseFieldErrors[path] : undefined) ?? fieldError(createPurchaseError, path);
+
   const handleCreatePurchase = async () => {
-    // Validation
-    if (!selectedSupplierId) {
-      notificationService.warning(t('purchases.selectSupplier'));
-      setShowSupplierModal(true);
-      return;
-    }
-
-    if (!invoiceNumber.trim()) {
-      notificationService.warning(t('purchases.enterInvoiceNumber'));
-      return;
-    }
-
-    if (!selectedFirmId) {
-      notificationService.warning(t('purchases.selectFirm'));
-      return;
-    }
-
-    if (cart.length === 0) {
-      notificationService.warning(t('purchases.addProducts'));
-      return;
-    }
-
+    setAttempted(true);
     if (
-      cart.some(
-        (item) =>
-          item.purchase_mode === 'PACK' &&
-          (!item.purchase_unit_label.trim() || item.units_per_purchase_unit < 2)
-      )
-    ) {
-      notificationService.warning(t('purchases.invalidPackConversion'));
+      creating ||
+      pendingAdditionCount > 0 ||
+      !cart.length ||
+      Object.keys(purchaseFieldErrors).length
+    )
       return;
-    }
-
-    const invalidDateItem = cart.find(
-      (item) =>
-        item.expiry_date && item.manufacturing_date && item.manufacturing_date > item.expiry_date
-    );
-    if (invalidDateItem) {
-      notificationService.warning(
-        t('expiry.manufacturingAfterExpiry', { product: invalidDateItem.product_name })
-      );
-      return;
-    }
-
-    const expiredItem = cart.find((item) => !canReceiveExpiryDate(item.expiry_date));
-    if (expiredItem) {
-      notificationService.warning(
-        t('expiry.cannotReceiveExpired', { product: expiredItem.product_name })
-      );
-      return;
-    }
 
     try {
       const items = cart.map((item) => ({
@@ -451,29 +461,6 @@ const CreatePurchasePage: React.FC = () => {
     }
   };
 
-  // Check if form is valid
-  const hasValidPurchaseUnits = cart.every(
-    (item) =>
-      item.purchase_mode === 'UNIT' ||
-      (item.purchase_unit_label.trim() && item.units_per_purchase_unit >= 2)
-  );
-  const hasValidTaxFields = cart.every(
-    (item) =>
-      Number.isInteger(item.quantity) &&
-      item.quantity > 0 &&
-      item.unit_price > 0 &&
-      isValidGstRate(item.gst_rate) &&
-      optionalHsnCodeIsSupported(item.hsn_code)
-  );
-  const isFormValid =
-    selectedSupplierId &&
-    selectedFirmId &&
-    invoiceNumber.trim() &&
-    cart.length > 0 &&
-    pendingAdditionCount === 0 &&
-    hasValidPurchaseUnits &&
-    hasValidTaxFields;
-
   const subtotal = calculatedTotals.subtotal;
   const total = calculatedTotals.total;
   const pending = calculatePending();
@@ -486,14 +473,17 @@ const CreatePurchasePage: React.FC = () => {
         <IonCard>
           <IonCardContent>
             <div style={{ marginBottom: '16px' }}>
-              <Button onClick={() => setShowSupplierModal(true)} fullWidth>
-                {selectedSupplierId
-                  ? `${t('purchases.selectSupplierSelected')} ${suppliers.find((s) => s.id === selectedSupplierId)?.name}`
-                  : t('purchases.selectSupplierButton')}
-              </Button>
+              <FieldFeedback error={purchaseError('supplier_id')}>
+                <Button onClick={() => setShowSupplierModal(true)} fullWidth>
+                  {selectedSupplierId
+                    ? `${t('purchases.selectSupplierSelected')} ${suppliers.find((s) => s.id === selectedSupplierId)?.name}`
+                    : t('purchases.selectSupplierButton')}
+                </Button>
+              </FieldFeedback>
             </div>
 
             <Input
+              error={purchaseError('invoice_number')}
               label={t('purchases.invoiceNumberLabel')}
               value={invoiceNumber}
               onChange={setInvoiceNumber}
@@ -524,6 +514,7 @@ const CreatePurchasePage: React.FC = () => {
             )}
 
             <SelectionControl
+              error={purchaseError('prices_include_tax')}
               aria-label={t('purchases.taxTreatment')}
               value={pricesIncludeTax ? 'INCLUSIVE' : 'EXCLUSIVE'}
               onChange={(event) => setPricesIncludeTax(event.target.value === 'INCLUSIVE')}
@@ -537,6 +528,7 @@ const CreatePurchasePage: React.FC = () => {
                 {t('purchases.purchaseFirm')}
               </label>
               <SelectionControl
+                error={purchaseError('firm_id')}
                 aria-label={t('purchases.purchaseFirm')}
                 value={selectedFirmId}
                 disabled={firmsLoading}
@@ -563,12 +555,14 @@ const CreatePurchasePage: React.FC = () => {
             </div>
 
             <FoodLicenceSelector
+              error={purchaseError('food_licence_id')}
               firmId={selectedFirmId}
               invoiceDate={invoiceDate}
               value={foodLicenceId}
               onChange={setFoodLicenceId}
             />
             <Input
+              error={purchaseError('invoice_date')}
               label={t('purchases.invoiceDateLabel')}
               value={invoiceDate}
               onChange={setInvoiceDate}
@@ -665,7 +659,7 @@ const CreatePurchasePage: React.FC = () => {
             </IonCardHeader>
             <IonCardContent>
               <IonList>
-                {cart.map((item) => (
+                {cart.map((item, index) => (
                   <IonItem key={item.variant_id}>
                     <IonLabel>
                       <h3>{item.product_name}</h3>
@@ -692,30 +686,38 @@ const CreatePurchasePage: React.FC = () => {
                           <div className="purchase-unit-conversion">
                             <label>
                               {t('purchases.packLabel')}
-                              <input
-                                aria-label={`${item.product_name} ${t('purchases.packLabel')}`}
-                                value={item.purchase_unit_label}
-                                maxLength={30}
-                                onChange={(event) =>
-                                  updatePurchaseUnitLabel(item.variant_id, event.target.value)
-                                }
-                              />
+                              <FieldFeedback
+                                error={purchaseError(`items.${index}.purchase_unit_label`)}
+                              >
+                                <input
+                                  aria-label={`${item.product_name} ${t('purchases.packLabel')}`}
+                                  value={item.purchase_unit_label}
+                                  maxLength={30}
+                                  onChange={(event) =>
+                                    updatePurchaseUnitLabel(item.variant_id, event.target.value)
+                                  }
+                                />
+                              </FieldFeedback>
                             </label>
                             <label>
                               {t('purchases.unitsPerPack')}
-                              <input
-                                aria-label={`${item.product_name} ${t('purchases.unitsPerPack')}`}
-                                type="number"
-                                min="2"
-                                max="10000"
-                                value={item.units_per_purchase_unit}
-                                onChange={(event) =>
-                                  updateUnitsPerPurchaseUnit(
-                                    item.variant_id,
-                                    Number(event.target.value)
-                                  )
-                                }
-                              />
+                              <FieldFeedback
+                                error={purchaseError(`items.${index}.units_per_purchase_unit`)}
+                              >
+                                <input
+                                  aria-label={`${item.product_name} ${t('purchases.unitsPerPack')}`}
+                                  type="number"
+                                  min="2"
+                                  max="10000"
+                                  value={item.units_per_purchase_unit}
+                                  onChange={(event) =>
+                                    updateUnitsPerPurchaseUnit(
+                                      item.variant_id,
+                                      Number(event.target.value)
+                                    )
+                                  }
+                                />
+                              </FieldFeedback>
                             </label>
                             <p className="purchase-unit-preview">
                               {t('purchases.stockConversionPreview', {
@@ -743,49 +745,62 @@ const CreatePurchasePage: React.FC = () => {
                           <legend>{t('expiry.batchDetails')}</legend>
                           <label>
                             <span>{t('expiry.batch')}</span>
-                            <input
-                              value={item.batch_number}
-                              maxLength={80}
-                              onChange={(event) =>
-                                updateBatchField(
-                                  item.variant_id,
-                                  'batch_number',
-                                  event.target.value
-                                )
-                              }
-                              placeholder={t('expiry.batchPlaceholder')}
-                            />
+                            <FieldFeedback error={purchaseError(`items.${index}.batch_number`)}>
+                              <input
+                                value={item.batch_number}
+                                maxLength={80}
+                                onChange={(event) =>
+                                  updateBatchField(
+                                    item.variant_id,
+                                    'batch_number',
+                                    event.target.value
+                                  )
+                                }
+                                placeholder={t('expiry.batchPlaceholder')}
+                              />
+                            </FieldFeedback>
                           </label>
                           <label>
                             <span>{t('expiry.manufacturingDate')}</span>
-                            <input
-                              type="date"
-                              value={item.manufacturing_date}
-                              max={item.expiry_date || undefined}
-                              onChange={(event) =>
-                                updateBatchField(
-                                  item.variant_id,
-                                  'manufacturing_date',
-                                  event.target.value
-                                )
-                              }
-                            />
+                            <FieldFeedback
+                              error={purchaseError(`items.${index}.manufacturing_date`)}
+                            >
+                              <input
+                                type="date"
+                                value={item.manufacturing_date}
+                                max={item.expiry_date || undefined}
+                                onChange={(event) =>
+                                  updateBatchField(
+                                    item.variant_id,
+                                    'manufacturing_date',
+                                    event.target.value
+                                  )
+                                }
+                              />
+                            </FieldFeedback>
                           </label>
                           <label>
                             <span>{t('expiry.expiryDate')}</span>
-                            <input
-                              type="date"
-                              value={item.expiry_date}
-                              min={
-                                item.manufacturing_date &&
-                                item.manufacturing_date > addCalendarDays(kolkataCalendarDate(), 1)
-                                  ? item.manufacturing_date
-                                  : addCalendarDays(kolkataCalendarDate(), 1)
-                              }
-                              onChange={(event) =>
-                                updateBatchField(item.variant_id, 'expiry_date', event.target.value)
-                              }
-                            />
+                            <FieldFeedback error={purchaseError(`items.${index}.expiry_date`)}>
+                              <input
+                                type="date"
+                                value={item.expiry_date}
+                                min={
+                                  item.manufacturing_date &&
+                                  item.manufacturing_date >
+                                    addCalendarDays(kolkataCalendarDate(), 1)
+                                    ? item.manufacturing_date
+                                    : addCalendarDays(kolkataCalendarDate(), 1)
+                                }
+                                onChange={(event) =>
+                                  updateBatchField(
+                                    item.variant_id,
+                                    'expiry_date',
+                                    event.target.value
+                                  )
+                                }
+                              />
+                            </FieldFeedback>
                           </label>
                           {item.expiry_date &&
                             item.expiry_date <= addCalendarDays(kolkataCalendarDate(), 30) && (
@@ -799,22 +814,24 @@ const CreatePurchasePage: React.FC = () => {
                       <div className="purchase-tax-line-editor">
                         <label>
                           <span>{t('purchases.gstRate')}</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            step="0.01"
-                            list={`gst-rate-options-${item.variant_id}`}
-                            aria-label={`${item.product_name} ${t('purchases.gstRate')}`}
-                            value={item.gst_rate}
-                            onChange={(event) =>
-                              updateTaxField(
-                                item.variant_id,
-                                'gst_rate',
-                                Number(event.target.value)
-                              )
-                            }
-                          />
+                          <FieldFeedback error={purchaseError(`items.${index}.gst_rate`)}>
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              step="0.01"
+                              list={`gst-rate-options-${item.variant_id}`}
+                              aria-label={`${item.product_name} ${t('purchases.gstRate')}`}
+                              value={item.gst_rate}
+                              onChange={(event) =>
+                                updateTaxField(
+                                  item.variant_id,
+                                  'gst_rate',
+                                  Number(event.target.value)
+                                )
+                              }
+                            />
+                          </FieldFeedback>
                           <datalist id={`gst-rate-options-${item.variant_id}`}>
                             {GST_RATE_QUICK_PICKS.map((rate) => (
                               <option key={rate} value={rate} />
@@ -823,48 +840,52 @@ const CreatePurchasePage: React.FC = () => {
                         </label>
                         <label>
                           <span>{t('purchases.hsnCode')}</span>
-                          <input
-                            aria-label={`${item.product_name} ${t('purchases.hsnCode')}`}
-                            value={item.hsn_code}
-                            inputMode="numeric"
-                            maxLength={8}
-                            onChange={(event) =>
-                              updateTaxField(
-                                item.variant_id,
-                                'hsn_code',
-                                event.target.value.replace(/\D/g, '').slice(0, 8)
-                              )
-                            }
-                            placeholder={t('purchases.hsnPlaceholder')}
-                          />
+                          <FieldFeedback error={purchaseError(`items.${index}.hsn_code`)}>
+                            <input
+                              aria-label={`${item.product_name} ${t('purchases.hsnCode')}`}
+                              value={item.hsn_code}
+                              inputMode="numeric"
+                              maxLength={8}
+                              onChange={(event) =>
+                                updateTaxField(
+                                  item.variant_id,
+                                  'hsn_code',
+                                  event.target.value.replace(/\D/g, '').slice(0, 8)
+                                )
+                              }
+                              placeholder={t('purchases.hsnPlaceholder')}
+                            />
+                          </FieldFeedback>
                         </label>
                       </div>
 
                       <div className="purchase-line-controls">
-                        <div className="purchase-quantity-controls">
-                          <span className="purchase-quantity-label">
-                            {item.purchase_mode === 'PACK'
-                              ? t('purchases.packQuantity')
-                              : t('purchases.unitQuantity')}
-                          </span>
-                          <IonButton
-                            size="small"
-                            fill="clear"
-                            onClick={() => updateQuantity(item.variant_id, item.quantity - 1)}
-                          >
-                            <IonIcon icon={remove} />
-                          </IonButton>
-                          <IonText>
-                            <strong>{item.quantity}</strong>
-                          </IonText>
-                          <IonButton
-                            size="small"
-                            fill="clear"
-                            onClick={() => updateQuantity(item.variant_id, item.quantity + 1)}
-                          >
-                            <IonIcon icon={add} />
-                          </IonButton>
-                        </div>
+                        <FieldFeedback error={purchaseError(`items.${index}.quantity`)}>
+                          <div className="purchase-quantity-controls">
+                            <span className="purchase-quantity-label">
+                              {item.purchase_mode === 'PACK'
+                                ? t('purchases.packQuantity')
+                                : t('purchases.unitQuantity')}
+                            </span>
+                            <IonButton
+                              size="small"
+                              fill="clear"
+                              onClick={() => updateQuantity(item.variant_id, item.quantity - 1)}
+                            >
+                              <IonIcon icon={remove} />
+                            </IonButton>
+                            <IonText>
+                              <strong>{item.quantity}</strong>
+                            </IonText>
+                            <IonButton
+                              size="small"
+                              fill="clear"
+                              onClick={() => updateQuantity(item.variant_id, item.quantity + 1)}
+                            >
+                              <IonIcon icon={add} />
+                            </IonButton>
+                          </div>
+                        </FieldFeedback>
 
                         <label className="purchase-price-field" style={{ flex: 1 }}>
                           <span>
@@ -872,25 +893,27 @@ const CreatePurchasePage: React.FC = () => {
                               ? t('purchases.pricePerPack')
                               : t('purchases.unitPrice')}
                           </span>
-                          <input
-                            type="number"
-                            value={item.unit_price}
-                            onChange={(e) =>
-                              updatePrice(item.variant_id, parseFloat(e.target.value) || 0)
-                            }
-                            style={{
-                              width: '100%',
-                              padding: '8px',
-                              border: '1px solid var(--ion-color-medium)',
-                              borderRadius: '4px',
-                            }}
-                            placeholder={t('purchases.unitPrice')}
-                            aria-label={
-                              item.purchase_mode === 'PACK'
-                                ? `${item.product_name} ${t('purchases.pricePerPack')}`
-                                : `${item.product_name} ${t('purchases.unitPrice')}`
-                            }
-                          />
+                          <FieldFeedback error={purchaseError(`items.${index}.unit_price`)}>
+                            <input
+                              type="number"
+                              value={item.unit_price}
+                              onChange={(e) =>
+                                updatePrice(item.variant_id, parseFloat(e.target.value) || 0)
+                              }
+                              style={{
+                                width: '100%',
+                                padding: '8px',
+                                border: '1px solid var(--ion-color-medium)',
+                                borderRadius: '4px',
+                              }}
+                              placeholder={t('purchases.unitPrice')}
+                              aria-label={
+                                item.purchase_mode === 'PACK'
+                                  ? `${item.product_name} ${t('purchases.pricePerPack')}`
+                                  : `${item.product_name} ${t('purchases.unitPrice')}`
+                              }
+                            />
+                          </FieldFeedback>
                         </label>
                       </div>
 
@@ -975,6 +998,7 @@ const CreatePurchasePage: React.FC = () => {
                   </IonButton>
                 </div>
                 <Input
+                  error={purchaseError('payment_amount')}
                   label=""
                   value={paymentAmount}
                   onChange={setPaymentAmount}
@@ -988,6 +1012,7 @@ const CreatePurchasePage: React.FC = () => {
                   {t('purchases.paymentModeLabel')}
                 </label>
                 <SelectionControl
+                  error={purchaseError('payment_mode')}
                   value={paymentMode}
                   onIonChange={(e) => setPaymentMode(e.detail.value)}
                   interface="popover"
@@ -1017,7 +1042,7 @@ const CreatePurchasePage: React.FC = () => {
               <Button
                 onClick={handleCreatePurchase}
                 loading={creating}
-                disabled={!isFormValid}
+                disabled={creating || pendingAdditionCount > 0}
                 fullWidth
                 size="large"
               >

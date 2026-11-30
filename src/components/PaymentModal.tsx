@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   IonModal,
@@ -22,6 +23,8 @@ import { useTranslation } from 'react-i18next';
 interface PaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
+  validationError?: unknown;
+  splitValidationError?: unknown;
   onPayment: (amount: number, mode: PaymentMode, reference?: string) => void | Promise<void>;
   onSplitPayment?: (
     tenders: SplitPaymentTender[]
@@ -40,6 +43,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   isOpen,
   onClose,
   onPayment,
+  validationError,
+  splitValidationError,
   onSplitPayment,
   initialSplitTenders,
   invoiceAmount,
@@ -75,6 +80,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
           { payment_mode: 'UPI', amount: '', reference_note: '' },
         ]
   );
+  const [validateAmounts, setValidateAmounts] = useState(false);
   const [splitLocked, setSplitLocked] = useState(Boolean(initialSplitTenders?.length));
 
   useEffect(() => {
@@ -84,6 +90,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     }
     // Cancelled, unsubmitted entry is a new draft next time. Never erase an uncertain payment intent.
     if (isOpen || attempted.current || initialSplitTenders?.length) return;
+    setValidateAmounts(false);
     setPaymentMode('CASH');
     setAmount('');
     setReference('');
@@ -114,7 +121,15 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     splitModesAreUnique &&
     splitRemainingPaise === 0;
 
+  const amountError =
+    Number(amount) > balanceAmount
+      ? t('payment.amountExceedsBalance')
+      : validateAmounts && !(Number(amount) > 0)
+        ? t('payments.invalidAmount')
+        : undefined;
+
   const handleSubmit = async () => {
+    setValidateAmounts(true);
     if (effectivePaymentType === 'split') {
       if (!onSplitPayment || !splitIsValid) return;
       const tenders = splitTenders.map((tender) => ({
@@ -338,15 +353,11 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
               label={t('payment.partialAmount')}
               type="number"
               value={amount}
+              error={amountError ?? fieldError(validationError, 'amount')}
               onChange={setAmount}
               placeholder="0.00"
               required
             />
-            {parseFloat(amount) > balanceAmount && (
-              <p className="text-sm mt-1" style={{ color: 'var(--ion-color-danger)' }}>
-                {t('payment.amountExceedsBalance')}
-              </p>
-            )}
           </div>
         ) : null}
 
@@ -356,6 +367,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
             <Select
               label={t('payment.paymentMode')}
               value={paymentMode}
+              error={fieldError(validationError, 'payment_mode')}
               onChange={(val) => setPaymentMode(val as PaymentMode)}
               options={paymentModeOptions}
             />
@@ -369,6 +381,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
               <Input
                 label={t('payment.referenceNumber')}
                 value={reference}
+                error={fieldError(validationError, 'reference_note')}
                 onChange={setReference}
                 placeholder={
                   paymentMode === 'UPI'
@@ -419,6 +432,13 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                   <Select
                     label={t('payment.paymentMode')}
                     value={tender.payment_mode}
+                    error={
+                      (splitTenders.filter((other) => other.payment_mode === tender.payment_mode)
+                        .length > 1
+                        ? t('payment.splitModesUnique')
+                        : undefined) ??
+                      fieldError(splitValidationError, `tenders.${index}.payment_mode`)
+                    }
                     onChange={(value) => updateSplitTender(index, 'payment_mode', value)}
                     options={paymentModeOptions}
                     disabled={splitLocked}
@@ -429,6 +449,11 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                     inputMode="decimal"
                     min={0}
                     value={tender.amount}
+                    error={
+                      (validateAmounts && !(Math.round(Number(tender.amount) * 100) > 0)
+                        ? t('payments.invalidAmount')
+                        : undefined) ?? fieldError(splitValidationError, `tenders.${index}.amount`)
+                    }
                     onChange={(value) => updateSplitTender(index, 'amount', value)}
                     placeholder="0.00"
                     disabled={splitLocked}
@@ -438,6 +463,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                     <Input
                       label={t('payment.referenceNumber')}
                       value={tender.reference_note}
+                      error={fieldError(splitValidationError, `tenders.${index}.reference_note`)}
                       onChange={(value) => updateSplitTender(index, 'reference_note', value)}
                       placeholder={t('payment.referenceNumber')}
                       disabled={splitLocked}
@@ -446,11 +472,6 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 </div>
               );
             })}
-            {!splitModesAreUnique && (
-              <p role="alert" className="text-sm" style={{ color: 'var(--ion-color-danger)' }}>
-                {t('payment.splitModesUnique')}
-              </p>
-            )}
             <div
               role="status"
               className="flex items-center justify-between rounded-lg p-3 font-semibold"
@@ -493,17 +514,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
           <Button fullWidth variant="outline" onClick={onClose} disabled={isLoading}>
             {t('common.cancel')}
           </Button>
-          <Button
-            fullWidth
-            onClick={handleSubmit}
-            disabled={
-              isLoading ||
-              (effectivePaymentType === 'partial' && (!amount || parseFloat(amount) <= 0)) ||
-              (effectivePaymentType === 'partial' && parseFloat(amount) > balanceAmount) ||
-              (effectivePaymentType === 'split' && !splitIsValid)
-            }
-            loading={isLoading}
-          >
+          <Button fullWidth onClick={handleSubmit} disabled={isLoading} loading={isLoading}>
             {t('payment.collectPayment')}
           </Button>
         </div>

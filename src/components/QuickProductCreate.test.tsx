@@ -19,7 +19,7 @@ it('creates product, rate, cost and opening quantity in one request and returns 
   const created = vi.fn();
   const close = vi.fn();
   render(<QuickProductCreate initialName="Tea" onCreated={created} onClose={close} />);
-  fireEvent.change(screen.getByLabelText('billing.unknownBarcode.sellingPrice'), {
+  fireEvent.change(screen.getByLabelText('products.sellingPriceLabel'), {
     target: { value: '100' },
   });
   fireEvent.change(screen.getByLabelText('products.purchaseCostLabel'), {
@@ -47,7 +47,7 @@ it('does not add a product to the bill when saving fails', async () => {
   const created = vi.fn();
   const close = vi.fn();
   render(<QuickProductCreate initialName="Tea" onCreated={created} onClose={close} />);
-  fireEvent.change(screen.getByLabelText('billing.unknownBarcode.sellingPrice'), {
+  fireEvent.change(screen.getByLabelText('products.sellingPriceLabel'), {
     target: { value: '100' },
   });
   fireEvent.click(screen.getByText('common.save'));
@@ -55,3 +55,22 @@ it('does not add a product to the bill when saving fails', async () => {
   expect(created).not.toHaveBeenCalled();
   expect(close).not.toHaveBeenCalled();
 });
+
+vi.mock('@components/Input', () => ({
+  Input: ({
+    label,
+    value,
+    onChange,
+    disabled,
+  }: {
+    label: string;
+    value: string;
+    onChange: (v: string) => void;
+    disabled?: boolean;
+  }) => (
+    <label>
+      {label}
+      <input value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
+    </label>
+  ),
+}));

@@ -1,3 +1,5 @@
+import { fieldError } from '@core/services/fieldErrors';
+import { FieldHelp } from '@components/FieldHelp';
 import { CategoryPicker } from '@components/CategoryPicker';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
 import React, { useState } from 'react';
@@ -73,10 +75,14 @@ export const ProductDetailPage: React.FC = () => {
     { windowDays: 90 },
     { skip: !canTrackExpiry }
   );
-  const [updateProduct, { isLoading: updating }] = useUpdateProductMutation();
-  const [updateVariant, { isLoading: updatingVariant }] = useUpdateVariantMutation();
-  const [updateVariantPurchaseCost, { isLoading: updatingPurchaseCost }] =
-    useUpdateVariantPurchaseCostMutation();
+  const [updateProduct, { isLoading: updating, error: updateProductError }] =
+    useUpdateProductMutation();
+  const [updateVariant, { isLoading: updatingVariant, error: updateVariantError }] =
+    useUpdateVariantMutation();
+  const [
+    updateVariantPurchaseCost,
+    { isLoading: updatingPurchaseCost, error: updatePurchaseCostError },
+  ] = useUpdateVariantPurchaseCostMutation();
 
   const [showEditModal, setShowEditModal] = useState(false);
   const [showVariantEditModal, setShowVariantEditModal] = useState(false);
@@ -99,6 +105,7 @@ export const ProductDetailPage: React.FC = () => {
   const [barcodeVariant, setBarcodeVariant] = useState<ProductVariant | null>(null);
   const [costVariant, setCostVariant] = useState<ProductVariant | null>(null);
   const [purchaseCost, setPurchaseCost] = useState('');
+  const [extraCost, setExtraCost] = useState('0');
   const [purchaseCostSource, setPurchaseCostSource] = useState<
     'OPENING_STOCK' | 'MANUAL_CORRECTION'
   >('OPENING_STOCK');
@@ -226,6 +233,7 @@ export const ProductDetailPage: React.FC = () => {
     );
     setCostVariant(variant);
     setPurchaseCost(currentCost?.purchase_price?.toString() ?? '');
+    setExtraCost(String(currentCost?.additional_cost_per_unit ?? 0));
     setPurchaseCostSource(
       currentCost?.purchase_price == null ? 'OPENING_STOCK' : 'MANUAL_CORRECTION'
     );
@@ -235,7 +243,12 @@ export const ProductDetailPage: React.FC = () => {
   const handleUpdatePurchaseCost = async () => {
     if (!costVariant) return;
     const value = Number(purchaseCost);
-    if (!Number.isFinite(value) || value < 0) {
+    if (
+      !Number.isFinite(value) ||
+      value < 0 ||
+      !Number.isFinite(Number(extraCost || 0)) ||
+      Number(extraCost || 0) < 0
+    ) {
       setErrorMessage(t('products.purchaseCostInvalid'));
       setShowError(true);
       return;
@@ -250,6 +263,7 @@ export const ProductDetailPage: React.FC = () => {
       await updateVariantPurchaseCost({
         id: costVariant.id,
         purchase_price: value,
+        additional_cost_per_unit: Number(extraCost || 0),
         source: purchaseCostSource,
         reason: purchaseCostReason.trim(),
       }).unwrap();
@@ -445,60 +459,54 @@ export const ProductDetailPage: React.FC = () => {
                             </IonLabel>
                           </IonItem>
                         )}
-                        <IonItem>
-                          <IonLabel style={{ color: 'var(--ion-text-color)' }}>
-                            {t('products.price')}
-                          </IonLabel>
-                          <IonLabel
-                            slot="end"
-                            style={{ fontWeight: 'bold', color: 'var(--ion-text-color)' }}
-                          >
-                            {formatCurrency(Number(variant.price))}
-                          </IonLabel>
-                        </IonItem>
-                        {variant.selling_price && (
-                          <IonItem>
-                            <IonLabel style={{ color: 'var(--ion-text-color)' }}>
-                              {t('products.sellingPrice')}
-                            </IonLabel>
-                            <IonLabel
-                              slot="end"
-                              style={{ fontWeight: 'bold', color: 'var(--ion-color-success)' }}
-                            >
-                              {formatCurrency(Number(variant.selling_price))}
-                            </IonLabel>
-                          </IonItem>
-                        )}
-                        {variant.mrp_price && (
-                          <IonItem>
-                            <IonLabel style={{ color: 'var(--ion-text-color)' }}>
-                              {t('products.mrpShort')}
-                            </IonLabel>
-                            <IonLabel slot="end" style={{ color: 'var(--ion-text-color)' }}>
-                              {formatCurrency(Number(variant.mrp_price))}
-                            </IonLabel>
-                          </IonItem>
-                        )}
-                        {canManagePurchaseCost && (
-                          <IonItem>
-                            <IonLabel style={{ color: 'var(--ion-text-color)' }}>
-                              <h3>{t('products.latestPurchaseCost')}</h3>
-                              <p>
-                                {cost?.source
-                                  ? purchaseCostSourceLabel(cost.source)
-                                  : t('products.purchaseCostNotRecorded')}
-                                {cost?.updated_at
-                                  ? ` · ${new Intl.DateTimeFormat(undefined, {
-                                      dateStyle: 'medium',
-                                    }).format(new Date(cost.updated_at))}`
-                                  : ''}
-                              </p>
+                        {[
+                          {
+                            label: t('products.mrpPriceLabel'),
+                            help: 'mrp',
+                            value: variant.mrp_price,
+                          },
+                          {
+                            label: t('products.sellingPriceLabel'),
+                            help: 'selling',
+                            value: variant.selling_price ?? variant.price,
+                          },
+                          ...(canManagePurchaseCost
+                            ? [
+                                {
+                                  label: t('products.purchaseCostLabel'),
+                                  help: 'purchase',
+                                  value: cost?.purchase_price,
+                                },
+                                {
+                                  label: t('products.totalCostLabel'),
+                                  help: 'total',
+                                  value:
+                                    cost?.cost_price ??
+                                    (cost?.purchase_price == null
+                                      ? null
+                                      : cost.purchase_price + (cost.additional_cost_per_unit ?? 0)),
+                                },
+                              ]
+                            : []),
+                        ].map((field) => (
+                          <IonItem key={field.label}>
+                            <IonLabel>
+                              {field.label}{' '}
+                              <FieldHelp
+                                label={field.label}
+                                text={t('products.priceHelp.' + field.help)}
+                              />
                             </IonLabel>
                             <IonLabel slot="end" style={{ fontWeight: 'bold' }}>
-                              {cost?.purchase_price == null
+                              {field.value == null
                                 ? t('common.notAvailable')
-                                : formatCurrency(cost.purchase_price)}
+                                : formatCurrency(field.value)}
                             </IonLabel>
+                          </IonItem>
+                        ))}
+                        {canManagePurchaseCost && cost?.source && (
+                          <IonItem>
+                            <IonLabel>{purchaseCostSourceLabel(cost.source)}</IonLabel>
                           </IonItem>
                         )}
                         {
@@ -637,6 +645,7 @@ export const ProductDetailPage: React.FC = () => {
             <IonContent>
               <div style={{ padding: '16px' }}>
                 <Input
+                  error={fieldError(updateProductError, 'name')}
                   label={t('products.productNameLabel')}
                   value={editName}
                   onChange={setEditName}
@@ -644,6 +653,7 @@ export const ProductDetailPage: React.FC = () => {
                 />
 
                 <Input
+                  error={fieldError(updateProductError, 'image_url')}
                   label={t('products.imageUrlLabel')}
                   value={editImageUrl}
                   onChange={setEditImageUrl}
@@ -665,6 +675,7 @@ export const ProductDetailPage: React.FC = () => {
                 />
 
                 <Input
+                  error={fieldError(updateProductError, 'hsn_code')}
                   label={t('taxFields.hsnCode')}
                   value={editHsnCode}
                   onChange={setEditHsnCode}
@@ -744,6 +755,7 @@ export const ProductDetailPage: React.FC = () => {
                 </div>
 
                 <Input
+                  error={fieldError(updateVariantError, 'price', 'selling_price')}
                   label={t('products.sellingPriceLabel')}
                   type="number"
                   value={editSellingPrice}
@@ -752,6 +764,7 @@ export const ProductDetailPage: React.FC = () => {
                 />
 
                 <Input
+                  error={fieldError(updateVariantError, 'mrp_price')}
                   label={t('products.mrpPriceLabel')}
                   type="number"
                   value={editMrpPrice}
@@ -760,6 +773,7 @@ export const ProductDetailPage: React.FC = () => {
                 />
 
                 <Input
+                  error={fieldError(updateVariantError, 'gst_percent')}
                   label={t('products.gstLabel')}
                   type="number"
                   min={0}
@@ -770,6 +784,7 @@ export const ProductDetailPage: React.FC = () => {
                   onChange={setEditGstPercent}
                 />
                 <Select
+                  error={fieldError(updateVariantError, 'uqc_code')}
                   label={t('taxFields.uqcCode')}
                   value={editUqcCode}
                   onChange={setEditUqcCode}
@@ -796,6 +811,7 @@ export const ProductDetailPage: React.FC = () => {
                   ]}
                 />
                 <Input
+                  error={fieldError(updateVariantError, 'unit_label')}
                   label={t('taxFields.unitLabel')}
                   value={editUnitLabel}
                   onChange={setEditUnitLabel}
@@ -811,10 +827,15 @@ export const ProductDetailPage: React.FC = () => {
                   max={1_000_000}
                   step="0.001"
                   error={
-                    editUqcQuantityFactor &&
-                    !parseOptionalUqcQuantityFactor(editUqcQuantityFactor).valid
-                      ? t('taxFields.uqcQuantityFactorInvalid')
-                      : undefined
+                    [
+                      editUqcQuantityFactor &&
+                      !parseOptionalUqcQuantityFactor(editUqcQuantityFactor).valid
+                        ? t('taxFields.uqcQuantityFactorInvalid')
+                        : undefined,
+                      fieldError(updateVariantError, 'uqc_quantity_factor'),
+                    ]
+                      .filter(Boolean)
+                      .join('\n') || undefined
                   }
                 />
                 <p className="product-tax-field-hint">{t('taxFields.uqcQuantityFactorHint')}</p>
@@ -850,13 +871,42 @@ export const ProductDetailPage: React.FC = () => {
             <div style={{ padding: '16px' }}>
               <p style={{ color: 'var(--ion-color-medium)' }}>{t('products.purchaseCostHelp')}</p>
               <Input
+                error={fieldError(updatePurchaseCostError, 'purchase_price')}
                 label={t('products.purchaseCostLabel')}
-                type="number"
+                help={t('products.priceHelp.purchase')}
                 value={purchaseCost}
                 onChange={setPurchaseCost}
-                placeholder={t('products.purchaseCostPlaceholder')}
+                type="number"
+                min={0}
+                step="0.01"
+              />
+              <Input
+                label={t('products.totalCostLabel')}
+                help={t('products.priceHelp.total')}
+                value={
+                  purchaseCost === ''
+                    ? ''
+                    : (
+                        (Math.round(Number(purchaseCost) * 100) +
+                          Math.round(Number(extraCost || 0) * 100)) /
+                        100
+                      ).toFixed(2)
+                }
+                onChange={() => undefined}
+                disabled
+              />
+              <Input
+                error={fieldError(updatePurchaseCostError, 'additional_cost_per_unit')}
+                label={t('products.extraCostLabel')}
+                help={t('products.priceHelp.extra')}
+                value={extraCost}
+                onChange={setExtraCost}
+                type="number"
+                min={0}
+                step="0.01"
               />
               <Select
+                error={fieldError(updatePurchaseCostError, 'source')}
                 label={t('products.purchaseCostSource')}
                 value={purchaseCostSource}
                 onChange={(value) =>
@@ -871,6 +921,7 @@ export const ProductDetailPage: React.FC = () => {
                 ]}
               />
               <Input
+                error={fieldError(updatePurchaseCostError, 'reason')}
                 label={t('products.purchaseCostReason')}
                 value={purchaseCostReason}
                 onChange={setPurchaseCostReason}

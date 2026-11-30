@@ -1,5 +1,5 @@
 import React, { type PropsWithChildren } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ReportsPage } from './ReportsPage';
 
@@ -133,28 +133,6 @@ vi.mock('@ionic/react', () => {
         {children}
       </button>
     ),
-    IonSelectOption: Container,
-    IonSelect: ({
-      onIonChange,
-      'aria-label': ariaLabel,
-    }: {
-      onIonChange: (event: { detail: { value: string } }) => void;
-      'aria-label'?: string;
-    }) =>
-      ariaLabel === 'reports.accountingFirm' ? (
-        <button onClick={() => onIonChange({ detail: { value: 'firm-2' } })}>
-          select firm two
-        </button>
-      ) : (
-        <>
-          <button onClick={() => onIonChange({ detail: { value: 'inventory' } })}>
-            inventory report
-          </button>
-          <button onClick={() => onIonChange({ detail: { value: 'purchaseRegister' } })}>
-            purchase register
-          </button>
-        </>
-      ),
   };
 });
 
@@ -214,7 +192,7 @@ afterEach(cleanup);
 it('renders an inventory array using its computed summary', () => {
   inventoryPayload.value = [item];
   render(<ReportsPage />);
-  fireEvent.click(screen.getByText('inventory report'));
+  fireEvent.click(screen.getByRole('button', { name: 'reports.inventorySummaryReport' }));
 
   expect(screen.getByText('Rice')).toBeTruthy();
   expect(screen.getByText('reports.totalItems').nextElementSibling?.textContent).toBe('1');
@@ -226,7 +204,7 @@ it('only activates the query for the selected report', () => {
   expect(querySkips.sales[querySkips.sales.length - 1]).toBe(false);
   expect(querySkips.inventory[querySkips.inventory.length - 1]).toBe(true);
 
-  fireEvent.click(screen.getByText('inventory report'));
+  fireEvent.click(screen.getByRole('button', { name: 'reports.inventorySummaryReport' }));
   expect(querySkips.sales[querySkips.sales.length - 1]).toBe(true);
   expect(querySkips.inventory[querySkips.inventory.length - 1]).toBe(false);
 });
@@ -253,7 +231,10 @@ it('lets a demo shop select a seeded firm for firm-scoped reports', () => {
   expect(firmState.calls.at(-1)?.options).toEqual({ skip: false });
   expect(reportArgs.sales.at(-1)).toEqual({ groupBy: 'day', firmId: 'firm-1', scope: 'FIRM' });
 
-  fireEvent.click(screen.getByText('select firm two'));
+  fireEvent.click(screen.getByRole('combobox', { name: 'reports.accountingFirm' }));
+  fireEvent.click(
+    within(screen.getByRole('option', { name: 'Demo Second Firm' })).getByRole('button')
+  );
   expect(reportArgs.sales.at(-1)).toEqual({ groupBy: 'day', firmId: 'firm-2', scope: 'FIRM' });
 });
 
@@ -266,8 +247,12 @@ it('keeps the accounting-firm control independent from the mobile-only report ch
 
   render(<ReportsPage />);
 
-  expect(screen.getByText('inventory report').closest('.report-mobile-select-card')).toBeTruthy();
-  const firmControl = screen.getByText('select firm two').closest('.report-firm-select-card');
+  const mobileControl = document.querySelector('.report-mobile-select-card');
+  expect(mobileControl).toBeTruthy();
+  expect(within(mobileControl as HTMLElement).getByRole('combobox')).toBeTruthy();
+  const firmControl = screen
+    .getByRole('combobox', { name: 'reports.accountingFirm' })
+    .closest('.report-firm-select-card');
   expect(firmControl).toBeTruthy();
   expect(firmControl?.classList.contains('report-mobile-select-card')).toBe(false);
 });
@@ -294,7 +279,7 @@ it('uses a supplied summary for an inventory object response', () => {
     },
   };
   render(<ReportsPage />);
-  fireEvent.click(screen.getByText('inventory report'));
+  fireEvent.click(screen.getByRole('button', { name: 'reports.inventorySummaryReport' }));
 
   expect(screen.getByText('Rice')).toBeTruthy();
   expect(screen.getByText('reports.totalItems').nextElementSibling?.textContent).toBe('12');
@@ -316,7 +301,7 @@ it('opens the registered purchase detail route from the purchase register', asyn
     },
   ];
   render(<ReportsPage />);
-  fireEvent.click(screen.getByText('purchase register'));
+  fireEvent.click(screen.getByRole('button', { name: 'reports.purchaseRegisterReport' }));
   expect(
     (await screen.findByText('P-100'))
       .closest('[data-router-link]')
@@ -346,7 +331,7 @@ it('renders the canonical purchase register summary fields returned by the API',
   };
 
   render(<ReportsPage />);
-  fireEvent.click(screen.getByText('purchase register'));
+  fireEvent.click(screen.getByRole('button', { name: 'reports.purchaseRegisterReport' }));
 
   expect(screen.getByText('reports.totalPurchasesCount').nextElementSibling?.textContent).toBe('4');
   expect(screen.getByText('reports.totalAmountLabel').nextElementSibling?.textContent).toContain(
@@ -387,9 +372,4 @@ it.each([
   Object.entries(reportRequests)
     .filter(([requestId]) => requestId !== id)
     .forEach(([, request]) => expect(request.refetch).not.toHaveBeenCalled());
-});
-
-vi.mock('@components/SelectionControl', async () => {
-  const ionic = await import('@ionic/react');
-  return { SelectionControl: ionic.IonSelect, SelectionOption: ionic.IonSelectOption };
 });

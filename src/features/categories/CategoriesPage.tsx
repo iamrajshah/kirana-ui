@@ -1,3 +1,5 @@
+import { categoryFieldErrors } from './categoryFieldErrors';
+import { fieldError } from '@core/services/fieldErrors';
 import { focusFirstEditable } from '@components/keyboardNavigation';
 import React, { useState } from 'react';
 import { apiErrorMessage } from '@core/services/notificationService';
@@ -12,6 +14,7 @@ import {
   IonIcon,
   IonModal,
   IonHeader,
+  IonFooter,
   IonToolbar,
   IonTitle,
   IonButtons,
@@ -37,8 +40,10 @@ export const CategoriesPage: React.FC = () => {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [hsn, setHsn] = useState('');
   const [gst, setGst] = useState('');
-  const [updateCategory, { isLoading: updating }] = useUpdateCategoryMutation();
+  const [updateCategory, { isLoading: updating, error: updateCategoryError }] =
+    useUpdateCategoryMutation();
   const [showModal, setShowModal] = useState(false);
+  const [attempted, setAttempted] = useState(false);
   const [categoryName, setCategoryName] = useState('');
   const [categoryDescription, setCategoryDescription] = useState('');
 
@@ -52,12 +57,14 @@ export const CategoriesPage: React.FC = () => {
     isError,
     refetch,
   } = useGetCategoriesQuery({ includeInactive: true });
-  const [createCategory, { isLoading: creating }] = useCreateCategoryMutation();
+  const [createCategory, { isLoading: creating, error: createCategoryError }] =
+    useCreateCategoryMutation();
   const [updateCategoryStatus] = useUpdateCategoryStatusMutation();
 
   const categories = categoriesResponse?.data || [];
 
   const resetForm = () => {
+    setAttempted(false);
     setShowError(false);
     setErrorMessage('');
     setCategoryName('');
@@ -67,12 +74,10 @@ export const CategoriesPage: React.FC = () => {
     setCategoryDescription('');
   };
 
+  const errors = categoryFieldErrors(t, categoryName, hsn, gst);
   const handleCreateCategory = async () => {
-    if (!categoryName.trim()) {
-      setErrorMessage(t('categories.nameRequired'));
-      setShowError(true);
-      return;
-    }
+    setAttempted(true);
+    if (Object.values(errors).some(Boolean)) return;
 
     try {
       const payload = {
@@ -210,6 +215,11 @@ export const CategoriesPage: React.FC = () => {
               </IonHeader>
               <IonContent className="ion-padding">
                 <Input
+                  error={
+                    (attempted ? errors.name : undefined) ??
+                    fieldError(createCategoryError, 'name') ??
+                    fieldError(updateCategoryError, 'name')
+                  }
                   label={t('categories.name')}
                   value={categoryName}
                   onChange={setCategoryName}
@@ -217,6 +227,11 @@ export const CategoriesPage: React.FC = () => {
                   required
                 />
                 <Input
+                  error={
+                    (attempted ? errors.hsn : undefined) ??
+                    fieldError(createCategoryError, 'default_hsn_code') ??
+                    fieldError(updateCategoryError, 'default_hsn_code')
+                  }
                   label={t('taxFields.hsnCode')}
                   value={hsn}
                   onChange={setHsn}
@@ -224,6 +239,11 @@ export const CategoriesPage: React.FC = () => {
                   inputMode="numeric"
                 />
                 <Input
+                  error={
+                    (attempted ? errors.gst : undefined) ??
+                    fieldError(createCategoryError, 'default_gst_percent') ??
+                    fieldError(updateCategoryError, 'default_gst_percent')
+                  }
                   label={t('products.gstLabel')}
                   value={gst}
                   onChange={setGst}
@@ -232,20 +252,27 @@ export const CategoriesPage: React.FC = () => {
                   max={100}
                 />
                 <Input
+                  error={
+                    fieldError(createCategoryError, 'description') ??
+                    fieldError(updateCategoryError, 'description')
+                  }
                   label={t('categories.optionalDescription')}
                   value={categoryDescription}
                   onChange={setCategoryDescription}
                   placeholder={t('categories.descriptionPlaceholder')}
                 />
-                <IonButton
-                  expand="block"
-                  onClick={handleCreateCategory}
-                  disabled={creating || updating || !categoryName.trim()}
-                  className="ion-margin-top"
-                >
-                  {creating ? t('common.creating') : t('categories.create')}
-                </IonButton>
               </IonContent>
+              <IonFooter>
+                <IonToolbar className="ion-padding-horizontal">
+                  <IonButton
+                    expand="block"
+                    onClick={handleCreateCategory}
+                    disabled={creating || updating}
+                  >
+                    {creating ? t('common.creating') : t('categories.create')}
+                  </IonButton>
+                </IonToolbar>
+              </IonFooter>
             </div>
           </IonModal>
 

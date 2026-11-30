@@ -229,6 +229,12 @@ export const DashboardPage: React.FC = () => {
                 <span>{decision.sku || t('dashboard.decisionInbox.stock.noSku')}</span>
               </p>
               <p>{t('dashboard.decisionInbox.stock.reason')}</p>
+              {user?.roles.includes('OWNER') &&
+                decision.reason.low_stock_threshold > decision.reason.quantity && (
+                  <p>{t('dashboard.decisionInbox.stock.suggestedUnits', {
+                    quantity: formatNumber(decision.reason.low_stock_threshold - decision.reason.quantity),
+                  })}</p>
+                )}
               <button
                 type="button"
                 onClick={() => history.push(`/products/${decision.destination.product_id}`)}

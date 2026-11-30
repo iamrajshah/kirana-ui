@@ -53,7 +53,8 @@ const InvoiceDetailPage: React.FC = () => {
   const { data: settingsData } = useGetTenantSettingsQuery();
   const [finalizeInvoice, { isLoading: finalizing }] = useFinalizeInvoiceMutation();
   const [cancelInvoice, { isLoading: cancelling }] = useCancelInvoiceMutation();
-  const [createPayment, { isLoading: creatingPayment }] = useCreatePaymentMutation();
+  const [createPayment, { isLoading: creatingPayment, error: paymentValidationError }] =
+    useCreatePaymentMutation();
   const receiptOutput = useReceiptOutput();
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showCancelAlert, setShowCancelAlert] = useState(false);
@@ -68,8 +69,14 @@ const InvoiceDetailPage: React.FC = () => {
   const finalizedDocument =
     documentQuery.data?.data.kind === 'FINALIZED_DOCUMENT' ? documentQuery.data.data : null;
   const receipt = useMemo(
-    () => (finalizedDocument ? mapReceiptDocument(finalizedDocument) : null),
-    [finalizedDocument]
+    () =>
+      finalizedDocument
+        ? mapReceiptDocument(finalizedDocument, {
+            savings: t('invoiceDetail.mrpSavings'),
+            savingsUnavailable: t('invoiceDetail.mrpSavingsUnavailable'),
+          })
+        : null,
+    [finalizedDocument, t]
   );
   const invoice = nonDocument ? invoiceQuery.data?.data : null;
   const paperWidth = settingsData?.data.default_paper_width === 'MM58' ? '58mm' : '80mm';
@@ -362,6 +369,7 @@ const InvoiceDetailPage: React.FC = () => {
 
             {mayCollect && (
               <PaymentModal
+                validationError={paymentValidationError}
                 isOpen={showPaymentModal}
                 onClose={() => setShowPaymentModal(false)}
                 onPayment={handlePayment}
@@ -438,6 +446,7 @@ const InvoiceDetailPage: React.FC = () => {
         </main>
 
         <PaymentModal
+          validationError={paymentValidationError}
           isOpen={showPaymentModal}
           onClose={() => setShowPaymentModal(false)}
           onPayment={handlePayment}

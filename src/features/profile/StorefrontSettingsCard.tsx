@@ -1,4 +1,5 @@
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
+import { ShopAppearanceSettings } from '../../appearance/ShopAppearanceSettings';
 import React, { useEffect, useState } from 'react';
 import {
   IonButton,
@@ -63,7 +64,7 @@ export const StorefrontSettingsCard: React.FC = () => {
         </IonCardTitle>
         <p>{t('storefrontSettings.description')}</p>
       </IonCardHeader>
-      <IonCardContent>
+      <IonCardContent className="storefront-settings-content">
         {isLoading && <IonSpinner aria-label={t('common.loading')} />}
         {isError && (
           <div role="alert" className="storefront-settings-notice storefront-settings-error">
@@ -75,7 +76,7 @@ export const StorefrontSettingsCard: React.FC = () => {
         )}
         {data?.data && (
           <>
-            <div className="storefront-settings-control">
+            <div className="storefront-settings-control storefront-settings-row">
               <div>
                 <strong>{t('storefrontSettings.showExactStock')}</strong>
                 <p>{t('storefrontSettings.showExactStockHelp')}</p>
@@ -104,7 +105,7 @@ export const StorefrontSettingsCard: React.FC = () => {
               </p>
             )}
             <IonButton
-              expand="block"
+              className="storefront-settings-save"
               disabled={!deviceWrite || isSaving || showStockQuantity === persistedValue}
               onClick={() => void handleSave()}
             >
@@ -113,6 +114,7 @@ export const StorefrontSettingsCard: React.FC = () => {
             </IonButton>
           </>
         )}
+        <ShopAppearanceSettings />
       </IonCardContent>
     </IonCard>
   );

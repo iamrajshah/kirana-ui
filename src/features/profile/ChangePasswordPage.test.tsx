@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@core/api/userApi', () => ({
-  useChangePasswordMutation: () => [mocks.changePassword],
+  useChangePasswordMutation: () => [mocks.changePassword, {}],
 }));
 vi.mock('@hooks/useAppDispatch', () => ({ useAppDispatch: () => mocks.dispatch }));
 vi.mock('@core/auth/authSlice', () => ({ logout: () => ({ type: 'auth/logout' }) }));
@@ -21,7 +21,15 @@ vi.mock('react-router', () => ({
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@core/services/notificationService', () => ({ apiErrorMessage: () => 'error' }));
 vi.mock('@components/Input', () => ({
-  Input: ({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) => (
+  Input: ({
+    label,
+    value,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+  }) => (
     <label>
       {label}
       <input aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} />
@@ -30,16 +38,33 @@ vi.mock('@components/Input', () => ({
 }));
 vi.mock('@ionic/react', () => {
   const Container = ({ children }: PropsWithChildren) => <div>{children}</div>;
-  const Button = ({ children, onClick, disabled }: PropsWithChildren & React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button onClick={onClick} disabled={disabled}>{children}</button>
+  const Button = ({
+    children,
+    onClick,
+    disabled,
+  }: PropsWithChildren & React.ButtonHTMLAttributes<HTMLButtonElement>) => (
+    <button onClick={onClick} disabled={disabled}>
+      {children}
+    </button>
   );
   return {
-    IonPage: Container, IonContent: Container, IonCard: Container,
-    IonCardHeader: Container, IonCardTitle: Container, IonCardContent: Container,
-    IonHeader: Container, IonToolbar: Container, IonTitle: Container,
-    IonButtons: Container, IonList: Container, IonItem: Container,
-    IonLabel: Container, IonIcon: Container, IonToast: Container,
-    IonButton: Button, IonBackButton: Container,
+    IonPage: Container,
+    IonContent: Container,
+    IonCard: Container,
+    IonCardHeader: Container,
+    IonCardTitle: Container,
+    IonCardContent: Container,
+    IonHeader: Container,
+    IonToolbar: Container,
+    IonTitle: Container,
+    IonButtons: Container,
+    IonList: Container,
+    IonItem: Container,
+    IonLabel: Container,
+    IonIcon: Container,
+    IonToast: Container,
+    IonButton: Button,
+    IonBackButton: Container,
   };
 });
 
@@ -74,7 +99,8 @@ describe('ChangePasswordPage', () => {
       await Promise.resolve();
     });
     expect(mocks.changePassword).toHaveBeenCalledWith({
-      currentPassword: 'Oldpass1', newPassword: 'Newpass2',
+      currentPassword: 'Oldpass1',
+      newPassword: 'Newpass2',
     });
     await act(async () => vi.advanceTimersByTime(1500));
 

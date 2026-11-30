@@ -1,3 +1,5 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import React, { useEffect, useRef, useState } from 'react';
 import { apiErrorMessage } from '@core/services/notificationService';
 import { useTranslation } from 'react-i18next';
@@ -101,7 +103,8 @@ export const ImportExportPage: React.FC = () => {
       skip: selectedTab !== 'import',
     }
   );
-  const [uploadFile, { isLoading: uploading }] = useUploadImportFileMutation();
+  const [uploadFile, { isLoading: uploading, error: uploadFileError }] =
+    useUploadImportFileMutation();
   const [commitJob, { isLoading: committing }] = useCommitImportJobMutation();
   const [exportData, { isLoading: exporting }] = useExportDataMutation();
   const [downloadTemplate, { isLoading: downloadingTemplate }] =
@@ -195,11 +198,11 @@ export const ImportExportPage: React.FC = () => {
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const handleTemplate = async (profile: 'KIRANA' | 'MARGBOOKS', format: ExportFormat) => {
+  const handleTemplate = async (format: ExportFormat) => {
     try {
       saveDownload(
-        await downloadTemplate({ type: selectedImportType, profile, format }).unwrap(),
-        `${profile.toLowerCase()}_${selectedImportType.toLowerCase()}_sample.${format === 'EXCEL' ? 'xlsx' : 'csv'}`
+        await downloadTemplate({ type: selectedImportType, profile: 'KIRANA', format }).unwrap(),
+        `kirana_${selectedImportType.toLowerCase()}_sample.${format === 'EXCEL' ? 'xlsx' : 'csv'}`
       );
     } catch (error: unknown) {
       setErrorMessage(apiErrorMessage(error, t('importExport.templateFailed'), true));
@@ -367,30 +370,26 @@ export const ImportExportPage: React.FC = () => {
                       <IonButton
                         fill="outline"
                         disabled={downloadingTemplate}
-                        onClick={() => handleTemplate('KIRANA', 'CSV')}
+                        onClick={() => handleTemplate('CSV')}
                       >
                         {t('importExport.kiranaCsvSample')}
                       </IonButton>
                       <IonButton
                         fill="outline"
                         disabled={downloadingTemplate}
-                        onClick={() => handleTemplate('KIRANA', 'EXCEL')}
+                        onClick={() => handleTemplate('EXCEL')}
                       >
                         {t('importExport.kiranaExcelSample')}
                       </IonButton>
-                      {['CUSTOMER', 'PRODUCT'].includes(selectedImportType) && (
-                        <IonButton
-                          fill="outline"
-                          disabled={downloadingTemplate}
-                          onClick={() => handleTemplate('MARGBOOKS', 'EXCEL')}
-                        >
-                          {t('importExport.margExcelSample')}
-                        </IonButton>
-                      )}
                     </div>
                     {selectedImportType === 'PRODUCT' && (
                       <div className="import-price-basis">
                         <SearchableSelect
+                          error={fieldError(
+                            uploadFileError,
+                            'sellingPriceBasis',
+                            'selling_price_basis'
+                          )}
                           label={t('importExport.priceBasis')}
                           value={sellingPriceBasis}
                           onChange={(value) => setSellingPriceBasis(value as SellingPriceBasis)}
@@ -416,13 +415,15 @@ export const ImportExportPage: React.FC = () => {
                   </div>
 
                   <div style={{ marginTop: '20px' }}>
-                    <input
-                      type="file"
-                      id="file-upload"
-                      accept=".csv,.xlsx"
-                      onChange={handleFileSelect}
-                      style={{ display: 'block', marginBottom: '10px' }}
-                    />
+                    <FieldFeedback error={fieldError(uploadFileError, 'file')}>
+                      <input
+                        type="file"
+                        id="file-upload"
+                        accept=".csv,.xlsx"
+                        onChange={handleFileSelect}
+                        style={{ display: 'block', marginBottom: '10px' }}
+                      />
+                    </FieldFeedback>
                     <p style={{ fontSize: '13px', color: 'var(--ion-color-medium)' }}>
                       {t('importExport.supportedFormats')}
                     </p>
@@ -547,6 +548,13 @@ export const ImportExportPage: React.FC = () => {
                           valid: review.row_counts.valid,
                           invalid: review.row_counts.invalid,
                           imported: review.row_counts.imported,
+                        })}
+                      </p>
+                      <p>
+                        {t('importExport.reconciliation', {
+                          total: review.row_counts.total,
+                          pending: review.row_counts.pending,
+                          unresolved: review.row_counts.invalid,
                         })}
                       </p>
                       <p>

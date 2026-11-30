@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import React, { useState } from 'react';
 import { apiErrorMessage } from '@core/services/notificationService';
 import {
@@ -33,16 +34,18 @@ export const ChangePasswordPage: React.FC = () => {
   const history = useHistory();
   const dispatch = useAppDispatch();
   const { t } = useTranslation();
-  
+
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  
+
   const [showSuccess, setShowSuccess] = useState(false);
   const [showError, setShowError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  const [changePassword] = useChangePasswordMutation();
+  const [localErrors, setLocalErrors] = useState<Record<string, string>>({});
+  const [changePassword, { error: changePasswordError, isLoading: changingPassword }] =
+    useChangePasswordMutation();
 
   const validatePassword = (password: string) => {
     const hasUpperCase = /[A-Z]/.test(password);
@@ -68,35 +71,18 @@ export const ChangePasswordPage: React.FC = () => {
   };
 
   const handleChangePassword = async () => {
-    if (!currentPassword.trim()) {
-      setErrorMessage(t('foundation.password.currentRequired'));
-      setShowError(true);
-      return;
-    }
-
-    if (!newPassword.trim()) {
-      setErrorMessage(t('foundation.password.newRequired'));
-      setShowError(true);
-      return;
-    }
-
-    if (!passwordValidation.isValid) {
-      setErrorMessage(t('foundation.password.requirementsFailed'));
-      setShowError(true);
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setErrorMessage(t('foundation.password.mismatch'));
-      setShowError(true);
-      return;
-    }
-
-    if (currentPassword === newPassword) {
-      setErrorMessage(t('foundation.password.different'));
-      setShowError(true);
-      return;
-    }
+    const errors: Record<string, string> = {};
+    if (!currentPassword.trim()) errors.currentPassword = t('foundation.password.currentRequired');
+    if (!newPassword.trim()) errors.newPassword = t('foundation.password.newRequired');
+    else if (!passwordValidation.isValid)
+      errors.newPassword = t('foundation.password.requirementsFailed');
+    else if (currentPassword === newPassword)
+      errors.newPassword = t('foundation.password.different');
+    if (!confirmPassword) errors.confirmPassword = t('validation.confirmRequired');
+    else if (newPassword !== confirmPassword)
+      errors.confirmPassword = t('foundation.password.mismatch');
+    setLocalErrors(errors);
+    if (changingPassword || Object.keys(errors).length) return;
 
     try {
       await changePassword({
@@ -106,7 +92,7 @@ export const ChangePasswordPage: React.FC = () => {
 
       setShowSuccess(true);
       resetForm();
-      
+
       // The server revokes every existing session after a password change.
       // Clear the now-invalid local session and require a fresh sign-in.
       setTimeout(() => {
@@ -140,6 +126,10 @@ export const ChangePasswordPage: React.FC = () => {
           </IonCardHeader>
           <IonCardContent>
             <Input
+              error={
+                localErrors.currentPassword ??
+                fieldError(changePasswordError, 'currentPassword', 'current_password')
+              }
               label={t('profile.currentPasswordLabel')}
               value={currentPassword}
               onChange={setCurrentPassword}
@@ -148,6 +138,10 @@ export const ChangePasswordPage: React.FC = () => {
               required
             />
             <Input
+              error={
+                localErrors.newPassword ??
+                fieldError(changePasswordError, 'newPassword', 'new_password')
+              }
               label={t('profile.newPasswordLabel')}
               value={newPassword}
               onChange={setNewPassword}
@@ -156,6 +150,10 @@ export const ChangePasswordPage: React.FC = () => {
               required
             />
             <Input
+              error={
+                localErrors.confirmPassword ??
+                fieldError(changePasswordError, 'confirmPassword', 'confirm_password')
+              }
               label={t('profile.confirmPasswordLabel')}
               value={confirmPassword}
               onChange={setConfirmPassword}
@@ -163,13 +161,12 @@ export const ChangePasswordPage: React.FC = () => {
               placeholder={t('profile.confirmPasswordPlaceholder')}
               required
             />
-            
+
             <IonButton
               onClick={handleChangePassword}
-
               expand="block"
               style={{ marginTop: '20px' }}
-              disabled={!passwordValidation.isValid || newPassword !== confirmPassword}
+              disabled={changingPassword}
             >
               <IonIcon icon={save} slot="start" />
               {t('profile.changePassword')}

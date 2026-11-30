@@ -61,32 +61,43 @@ export const ReceiptSettingsPreview: React.FC<{ form: UpdateTenantDocumentSettin
     <section className="receipt-settings-preview" aria-label={t('documentSettings.previewTitle')}>
       <h3>{t('documentSettings.previewTitle')}</h3>
       <p>{t('documentSettings.previewOnly')}</p>
-      <label>
-        <input type="checkbox" checked={long} onChange={(e) => setLong(e.target.checked)} />{' '}
-        {t('documentSettings.longSample')}
-      </label>
-      <label>
-        <input type="checkbox" checked={a4} onChange={(e) => setA4(e.target.checked)} />{' '}
-        {t('documentSettings.previewA4')}
-      </label>
-      <button
-        type="button"
-        className="min-h-touch"
-        disabled={busy}
-        onClick={() => void previewPdf()}
-      >
-        {busy ? t('common.loading') : t('documentSettings.previewPdf')}
-      </button>
+      <div className="receipt-preview-toolbar">
+        <label>
+          <input type="checkbox" checked={long} onChange={(e) => setLong(e.target.checked)} />{' '}
+          {t('documentSettings.longSample')}
+        </label>
+        <label>
+          <input type="checkbox" checked={a4} onChange={(e) => setA4(e.target.checked)} />{' '}
+          {t('documentSettings.previewA4')}
+        </label>
+        <button
+          type="button"
+          className="min-h-touch"
+          disabled={busy || !!pdfUrl}
+          onClick={() => void previewPdf()}
+        >
+          {busy ? t('common.loading') : t('documentSettings.previewPdf')}
+        </button>
+        {pdfUrl && (
+          <button
+            type="button"
+            className="min-h-touch"
+            onClick={() => {
+              generation.current += 1;
+              setPdfUrl(null);
+            }}
+          >
+            {t('documentSettings.closePreview')}
+          </button>
+        )}
+      </div>
       {error && <p role="alert">{t('documentSettings.previewFailed')}</p>}
-      {pdfUrl && (
-        <iframe
-          title={t('documentSettings.previewPdf')}
-          src={pdfUrl}
-          style={{ width: '100%', height: 500, border: 0 }}
-        />
-      )}
-      <div style={{ maxHeight: 480, overflow: 'auto' }}>
-        <ReceiptDocument receipt={receipt} />
+      <div className="receipt-preview-frame">
+        {pdfUrl ? (
+          <iframe title={t('documentSettings.previewPdf')} src={`${pdfUrl}#view=FitH&navpanes=0`} />
+        ) : (
+          <ReceiptDocument receipt={receipt} />
+        )}
       </div>
     </section>
   );

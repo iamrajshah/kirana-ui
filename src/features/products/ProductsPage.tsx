@@ -1,3 +1,6 @@
+import { fieldError } from '@core/services/fieldErrors';
+import { ProductPriceFields } from '@components/ProductPriceFields';
+import { useProductBarcodeCapture } from './useProductBarcodeCapture';
 import { focusFirstEditable } from '@components/keyboardNavigation';
 import { applyCategoryTaxDefaults, categoryTaxDefaults } from './categoryDefaults';
 import { SearchableSelect } from '@components/SearchableSelect';
@@ -29,11 +32,7 @@ import {
 } from '@ionic/react';
 import { add, close, barcodeOutline } from 'ionicons/icons';
 import { useTranslation } from 'react-i18next';
-import {
-  useGetProductsQuery,
-  useCreateProductMutation,
-  useCreateVariantMutation,
-} from '@core/api/productApi';
+import { useGetProductsQuery, useCreateProductMutation } from '@core/api/productApi';
 import { useGetCategoriesQuery } from '@core/api/categoryApi';
 import {
   SearchBar,
@@ -82,8 +81,9 @@ export const ProductsPage: React.FC = () => {
   const [categorySearch, setCategorySearch] = useState('');
   const categoryQuery = useDebouncedValue(categorySearch, 200);
   const { data: categoriesData } = useGetCategoriesQuery({ search: categoryQuery });
-  const [createProduct, { isLoading: creating }] = useCreateProductMutation();
-  const [createVariant, { isLoading: creatingVariant }] = useCreateVariantMutation();
+  const [createProduct, { isLoading: creating, error: createProductError }] =
+    useCreateProductMutation();
+
   const beginLoadMore = useRequestSettledInfiniteScroll({
     currentData: pageData,
     isError,
@@ -126,6 +126,7 @@ export const ProductsPage: React.FC = () => {
   }, [pageData, skip]);
 
   const [showModal, setShowModal] = useState(false);
+  const taxDetails = useRef<HTMLDetailsElement>(null);
   const [showTaxWorkspace, setShowTaxWorkspace] = useState(false);
   const taxModal = useRef<HTMLIonModalElement>(null);
   const [showSuccess, setShowSuccess] = useState(false);
@@ -140,6 +141,10 @@ export const ProductsPage: React.FC = () => {
   const [size, setSize] = useState('');
   const [packaging, setPackaging] = useState<string | null>(null);
   const [purchasePrice, setPurchasePrice] = useState('');
+  const [extraCost, setExtraCost] = useState('0');
+  const [barcode, setBarcode] = useState('');
+  const barcodeForm = useRef<HTMLDivElement>(null);
+  useProductBarcodeCapture(showModal && !showCategoryModal, setBarcode, barcodeForm);
   const [price, setPrice] = useState('');
   const [mrpPrice, setMrpPrice] = useState('');
   const [gstPercent, setGstPercent] = useState('');
@@ -202,6 +207,8 @@ export const ProductsPage: React.FC = () => {
     setPackaging(null);
     setPrice('');
     setPurchasePrice('');
+    setExtraCost('0');
+    setBarcode('');
     setMrpPrice('');
     setGstPercent('');
     setSku('');
@@ -256,17 +263,17 @@ export const ProductsPage: React.FC = () => {
         setShowError(true);
         return;
       }
-      const productResult = await createProduct({
+      if (!Number.isFinite(Number(extraCost || 0)) || Number(extraCost || 0) < 0)
+        throw new Error(t('products.purchaseCostInvalid'));
+      await createProduct({
         name: productName,
         image_url: imageUrl.trim() || null,
         category_id: categoryId,
         hsn_code: hsnCode.trim() || null,
-      }).unwrap();
-
-      await createVariant({
-        productId: productResult.data.id,
-        variant: {
+        initial_variant: {
           purchase_price: purchasePrice === '' ? undefined : Number(purchasePrice),
+          additional_cost_per_unit: Number(extraCost || 0),
+          barcode: barcode.trim() || undefined,
           brand: brand || null,
           size: size || null,
           packaging: (packaging as Packaging | null) || null,
@@ -290,6 +297,18 @@ export const ProductsPage: React.FC = () => {
       setAllProducts([]);
       setTotalProducts(0);
     } catch (error: unknown) {
+      if (
+        fieldError(
+          error,
+          'hsn_code',
+          'initial_variant.gst_percent',
+          'initial_variant.uqc_code',
+          'initial_variant.unit_label',
+          'initial_variant.uqc_quantity_factor'
+        )
+      ) {
+        if (taxDetails.current) taxDetails.current.open = true;
+      }
       setErrorMessage(apiErrorMessage(error, t('products.failedToCreateProduct')));
       setShowError(true);
     }
@@ -490,8 +509,9 @@ export const ProductsPage: React.FC = () => {
             </IonToolbar>
           </IonHeader>
           <IonContent>
-            <div style={{ padding: '16px' }}>
+            <div ref={barcodeForm} style={{ padding: '16px' }}>
               <Input
+                error={fieldError(createProductError, 'name')}
                 label={t('products.productNameLabel')}
                 value={productName}
                 onChange={setProductName}
@@ -499,6 +519,7 @@ export const ProductsPage: React.FC = () => {
               />
 
               <Input
+                error={fieldError(createProductError, 'image_url')}
                 label={t('products.imageUrlLabel')}
                 value={imageUrl}
                 onChange={setImageUrl}
@@ -514,6 +535,7 @@ export const ProductsPage: React.FC = () => {
               )}
 
               <SearchableSelect
+                error={fieldError(createProductError, 'category_id')}
                 onSearch={setCategorySearch}
                 label={t('products.categoryLabel')}
                 onCreate={() => setShowCategoryModal(true)}
@@ -556,12 +578,14 @@ export const ProductsPage: React.FC = () => {
               </h3>
 
               <Input
+                error={fieldError(createProductError, 'initial_variant.brand')}
                 label={t('products.brandLabel')}
                 value={brand}
                 onChange={setBrand}
                 placeholder={t('products.enterBrandPlaceholder')}
               />
               <Input
+                error={fieldError(createProductError, 'initial_variant.size')}
                 label={t('products.sizeLabel')}
                 value={size}
                 onChange={setSize}
@@ -569,6 +593,7 @@ export const ProductsPage: React.FC = () => {
               />
 
               <Select
+                error={fieldError(createProductError, 'initial_variant.packaging')}
                 label={t('products.packagingLabel')}
                 value={packaging || ''}
                 onChange={(value) => setPackaging(value || null)}
@@ -576,39 +601,47 @@ export const ProductsPage: React.FC = () => {
                 options={PACKAGING_OPTIONS}
               />
 
-              <Input
-                label={t('products.sellingPriceLabel')}
-                type="number"
-                value={price}
-                onChange={setPrice}
-                placeholder={t('products.enterPricePlaceholder')}
+              <ProductPriceFields
+                errors={{
+                  mrp: fieldError(createProductError, 'initial_variant.mrp_price'),
+                  selling: fieldError(
+                    createProductError,
+                    'initial_variant.selling_price',
+                    'initial_variant.price'
+                  ),
+                  purchase: fieldError(createProductError, 'initial_variant.purchase_price'),
+                  extra: fieldError(createProductError, 'initial_variant.additional_cost_per_unit'),
+                }}
+                mrp={mrpPrice}
+                selling={price}
+                purchase={purchasePrice}
+                extra={extraCost}
+                onMrp={setMrpPrice}
+                onSelling={setPrice}
+                onPurchase={setPurchasePrice}
+                onExtra={setExtraCost}
               />
               <Input
-                label={t('products.purchaseCostLabel')}
-                value={purchasePrice}
-                onChange={setPurchasePrice}
-                type="number"
-                min={0}
-                step="0.01"
+                error={fieldError(createProductError, 'initial_variant.barcode')}
+                label={t('foundation.barcode.barcode')}
+                help={t('products.priceHelp.barcode')}
+                value={barcode}
+                onChange={setBarcode}
+                maxLength={50}
               />
               <Input
-                label={t('products.mrpPriceLabel')}
-                type="number"
-                value={mrpPrice}
-                onChange={setMrpPrice}
-                placeholder={t('products.enterMrpPlaceholder')}
-              />
-              <Input
+                error={fieldError(createProductError, 'initial_variant.sku')}
                 label={t('products.skuLabel')}
                 value={sku}
                 onChange={setSku}
                 placeholder={t('products.enterSKUCode')}
               />
 
-              <details className="product-tax-details" open>
+              <details ref={taxDetails} className="product-tax-details" open>
                 <summary>{t('taxFields.productDetails')}</summary>
                 <p>{t('taxFields.productDetailsHint')}</p>
                 <Input
+                  error={fieldError(createProductError, 'hsn_code')}
                   label={t('taxFields.hsnCode')}
                   value={hsnCode}
                   onChange={setHsnCode}
@@ -616,6 +649,7 @@ export const ProductsPage: React.FC = () => {
                   inputMode="numeric"
                 />
                 <Input
+                  error={fieldError(createProductError, 'initial_variant.gst_percent')}
                   label={t('products.gstLabel')}
                   type="number"
                   min={0}
@@ -627,6 +661,7 @@ export const ProductsPage: React.FC = () => {
                   placeholder={t('products.enterGSTPercentage')}
                 />
                 <Select
+                  error={fieldError(createProductError, 'initial_variant.uqc_code')}
                   label={t('taxFields.uqcCode')}
                   value={uqcCode}
                   onChange={setUqcCode}
@@ -653,6 +688,7 @@ export const ProductsPage: React.FC = () => {
                   ]}
                 />
                 <Input
+                  error={fieldError(createProductError, 'initial_variant.unit_label')}
                   label={t('taxFields.unitLabel')}
                   value={unitLabel}
                   onChange={setUnitLabel}
@@ -668,9 +704,14 @@ export const ProductsPage: React.FC = () => {
                   max={1_000_000}
                   step="0.001"
                   error={
-                    uqcQuantityFactor && !parseOptionalUqcQuantityFactor(uqcQuantityFactor).valid
-                      ? t('taxFields.uqcQuantityFactorInvalid')
-                      : undefined
+                    [
+                      uqcQuantityFactor && !parseOptionalUqcQuantityFactor(uqcQuantityFactor).valid
+                        ? t('taxFields.uqcQuantityFactorInvalid')
+                        : undefined,
+                      fieldError(createProductError, 'initial_variant.uqc_quantity_factor'),
+                    ]
+                      .filter(Boolean)
+                      .join('\n') || undefined
                   }
                 />
                 <p className="product-tax-field-hint">{t('taxFields.uqcQuantityFactorHint')}</p>
@@ -679,8 +720,8 @@ export const ProductsPage: React.FC = () => {
               <div style={{ marginTop: '24px' }}>
                 <Button
                   onClick={handleCreateProduct}
-                  disabled={creating || creatingVariant || !productName || !price}
-                  loading={creating || creatingVariant}
+                  disabled={creating || !productName || !price}
+                  loading={creating}
                 >
                   {t('products.createProductButton')}
                 </Button>

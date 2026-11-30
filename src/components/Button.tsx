@@ -9,6 +9,8 @@ interface ButtonProps {
   fullWidth?: boolean;
   disabled?: boolean;
   loading?: boolean;
+  'aria-invalid'?: boolean;
+  'aria-describedby'?: string;
   type?: 'button' | 'submit' | 'reset';
 }
 
@@ -21,6 +23,8 @@ export const Button: React.FC<ButtonProps> = ({
   disabled = false,
   loading = false,
   type = 'button',
+  'aria-invalid': invalid,
+  'aria-describedby': describedBy,
 }) => {
   const getColor = () => {
     switch (variant) {
@@ -58,6 +62,8 @@ export const Button: React.FC<ButtonProps> = ({
       disabled={disabled || loading}
       onClick={onClick}
       type={type}
+      aria-invalid={invalid}
+      aria-describedby={describedBy}
       className={`${getSizeClass()} min-h-touch font-medium`}
     >
       {loading ? <IonSpinner name="crescent" /> : children}

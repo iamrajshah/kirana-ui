@@ -1,7 +1,9 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl } from '@components/SelectionControl';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
-import React, { useState } from 'react';
-import { useHistory } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useHistory, useLocation } from 'react-router-dom';
 import {
   IonButton,
   IonCard,
@@ -31,7 +33,7 @@ import {
   useGetStorefrontOffersQuery,
   useUpdateStorefrontOfferMutation,
 } from '@core/api/storefrontOrderApi';
-import { useGetProductsQuery } from '@core/api/productApi';
+import { useGetProductByIdQuery, useGetProductsQuery } from '@core/api/productApi';
 import { useAppSelector } from '@core/hooks';
 import { selectCurrentUser } from '@core/auth/authSlice';
 
@@ -49,6 +51,9 @@ const StorefrontOrdersPage: React.FC = () => {
   const { t } = useTranslation();
   const deviceWrite = useDeviceWriteAccess('ONLINE_ORDERS');
   const history = useHistory();
+  const { search } = useLocation();
+  const carriedProduct = new URLSearchParams(search).get('offerProduct') ?? '';
+  const requestedProductId = /^[1-9]\d{0,18}$/.test(carriedProduct) ? carriedProduct : '';
   const currentUser = useAppSelector(selectCurrentUser);
   const [section, setSection] = useState<'orders' | 'offers'>('orders');
   const [linkCopied, setLinkCopied] = useState(false);
@@ -64,7 +69,8 @@ const StorefrontOrdersPage: React.FC = () => {
   } = useGetStorefrontOffersQuery();
   const { data: productData } = useGetProductsQuery({ take: 100 });
   const [updateStatus, { isLoading: updating }] = useUpdateStorefrontOrderStatusMutation();
-  const [createOffer, { isLoading: creatingOffer }] = useCreateStorefrontOfferMutation();
+  const [createOffer, { isLoading: creatingOffer, error: createOfferError }] =
+    useCreateStorefrontOfferMutation();
   const [updateOffer] = useUpdateStorefrontOfferMutation();
   const [deleteOffer] = useDeleteStorefrontOfferMutation();
   const [title, setTitle] = useState('');
@@ -72,9 +78,23 @@ const StorefrontOrdersPage: React.FC = () => {
   const [badgeText, setBadgeText] = useState('TODAY’S OFFER');
   const [productId, setProductId] = useState('');
   const [publishNow, setPublishNow] = useState(true);
+  const carried = useGetProductByIdQuery(requestedProductId, { skip: !requestedProductId });
+  useEffect(() => {
+    if (!requestedProductId) return;
+    setSection('offers');
+    setTitle('');
+    setDescription('');
+    setProductId(requestedProductId);
+    setPublishNow(false);
+  }, [requestedProductId]);
+  const loadedCarriedProduct = carried.currentData?.data;
   const orders = data?.data ?? [];
   const offers = offerData?.data ?? [];
-  const products = productData?.data ?? [];
+  const catalogue = productData?.data ?? [];
+  const products =
+    loadedCarriedProduct && !catalogue.some((product) => product.id === loadedCarriedProduct.id)
+      ? [loadedCarriedProduct, ...catalogue]
+      : catalogue;
   const tenantId = currentUser?.tenant?.id;
   const storefrontUrl = tenantId ? `${storefrontBaseUrl}/shop/shop-${tenantId}` : '';
 
@@ -100,6 +120,8 @@ const StorefrontOrdersPage: React.FC = () => {
 
   const submitOffer = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!deviceWrite || (productId && !products.some((product) => product.id === productId)))
+      return;
     await createOffer({
       title: title.trim(),
       description: description.trim() || null,
@@ -179,34 +201,41 @@ const StorefrontOrdersPage: React.FC = () => {
                       <h2>{t('storefrontOrders.offerEditor.title')}</h2>
                       <p>{t('storefrontOrders.offerEditor.help')}</p>
                     </div>
-                    <IonInput
-                      label={t('storefrontOrders.offerEditor.name')}
-                      labelPlacement="stacked"
-                      fill="outline"
-                      value={title}
-                      maxlength={120}
-                      required
-                      onIonInput={(event) => setTitle(String(event.detail.value ?? ''))}
-                    />
-                    <IonTextarea
-                      label={t('storefrontOrders.offerEditor.description')}
-                      labelPlacement="stacked"
-                      fill="outline"
-                      value={description}
-                      maxlength={300}
-                      onIonInput={(event) => setDescription(String(event.detail.value ?? ''))}
-                    />
-                    <IonInput
-                      label={t('storefrontOrders.offerEditor.badge')}
-                      labelPlacement="stacked"
-                      fill="outline"
-                      value={badgeText}
-                      maxlength={40}
-                      onIonInput={(event) => setBadgeText(String(event.detail.value ?? ''))}
-                    />
+                    <FieldFeedback error={fieldError(createOfferError, 'title')}>
+                      <IonInput
+                        label={t('storefrontOrders.offerEditor.name')}
+                        labelPlacement="stacked"
+                        fill="outline"
+                        value={title}
+                        maxlength={120}
+                        required
+                        onIonInput={(event) => setTitle(String(event.detail.value ?? ''))}
+                      />
+                    </FieldFeedback>
+                    <FieldFeedback error={fieldError(createOfferError, 'description')}>
+                      <IonTextarea
+                        label={t('storefrontOrders.offerEditor.description')}
+                        labelPlacement="stacked"
+                        fill="outline"
+                        value={description}
+                        maxlength={300}
+                        onIonInput={(event) => setDescription(String(event.detail.value ?? ''))}
+                      />
+                    </FieldFeedback>
+                    <FieldFeedback error={fieldError(createOfferError, 'badgeText', 'badge_text')}>
+                      <IonInput
+                        label={t('storefrontOrders.offerEditor.badge')}
+                        labelPlacement="stacked"
+                        fill="outline"
+                        value={badgeText}
+                        maxlength={40}
+                        onIonInput={(event) => setBadgeText(String(event.detail.value ?? ''))}
+                      />
+                    </FieldFeedback>
                     <label style={{ display: 'grid', gap: 6 }}>
                       <strong>{t('storefrontOrders.offerEditor.product')}</strong>
                       <SelectionControl
+                        error={fieldError(createOfferError, 'productId', 'product_id')}
                         value={productId}
                         onChange={(event) => setProductId(event.target.value)}
                         style={{ minHeight: 48, padding: '0 12px', borderRadius: 10 }}
@@ -227,7 +256,12 @@ const StorefrontOrdersPage: React.FC = () => {
                     </IonToggle>
                     <IonButton
                       type="submit"
-                      disabled={!deviceWrite || creatingOffer || title.trim().length < 3}
+                      disabled={
+                        !deviceWrite ||
+                        creatingOffer ||
+                        title.trim().length < 3 ||
+                        Boolean(productId && !products.some((product) => product.id === productId))
+                      }
                     >
                       {t('storefrontOrders.offerEditor.create')}
                     </IonButton>

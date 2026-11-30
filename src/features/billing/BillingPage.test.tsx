@@ -1,5 +1,5 @@
 import React, { type ButtonHTMLAttributes, type PropsWithChildren, type ReactNode } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BillingPage } from './BillingPage';
 
@@ -86,8 +86,10 @@ vi.mock('react-router-dom', () => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { product?: string }) =>
-      options?.product ? `${key} ${options.product}` : key,
+    t: (key: string, options?: { product?: string; amount?: string }) => {
+      const value = options?.product ?? options?.amount;
+      return value ? `${key} ${value}` : key;
+    },
   }),
 }));
 
@@ -467,6 +469,8 @@ describe('BillingPage', () => {
           estimatedCost: '75.00',
           estimatedProfit: '25.00',
           marginPercent: 25,
+          missingCostItems: 0,
+          partial: false,
         },
       },
     });
@@ -474,6 +478,15 @@ describe('BillingPage', () => {
     expect(await screen.findByText('billing.marginPreview.title')).toBeTruthy();
     expect(screen.getByText('₹25')).toBeTruthy();
     expect(screen.queryByText('₹75.00')).toBeNull();
+
+    const target = screen.getByRole('spinbutton', {
+      name: 'billing.marginPreview.targetProfit',
+      hidden: true,
+    });
+    fireEvent.change(target, { target: { value: '10' } });
+    expect(screen.getByText('billing.marginPreview.discountRoom ₹15')).toBeTruthy();
+    fireEvent.change(target, { target: { value: '35' } });
+    expect(screen.getByText('billing.marginPreview.discountRoom ₹0')).toBeTruthy();
 
     mocks.commercialAccess.entitlements = [];
     rerender(<BillingPage />);
@@ -787,6 +800,23 @@ describe('BillingPage', () => {
       expect(localStorage.getItem('kirana_counter_label')).toBe('Counter 4');
     });
 
+    it('offers Khata on a walk-in bill and opens customer search without saving the bill', async () => {
+      render(<BillingPage />);
+      await screen.findByText('Rice');
+      const khata = screen.getByRole('button', { name: 'billing.payLater' });
+      expect(document.getElementById(khata.getAttribute('aria-describedby')!)?.textContent).toBe(
+        'billing.creditRequiresCustomer'
+      );
+      fireEvent.click(khata);
+
+      expect(
+        await screen.findByRole('textbox', { name: 'billing.searchCustomerPlaceholder' })
+      ).toBeTruthy();
+      expect(mocks.createInvoice).not.toHaveBeenCalled();
+      expect(mocks.finalizeInvoice).not.toHaveBeenCalled();
+      expect(mocks.createPayment).not.toHaveBeenCalled();
+    });
+
     it('finalizes a named-customer bill as unpaid without recording a payment', async () => {
       mocks.invoice = {
         ...mocks.invoice,
@@ -941,6 +971,31 @@ describe('BillingPage', () => {
       expect(mocks.createProductFromBarcode).not.toHaveBeenCalled();
     });
 
+    it('marks all invalid quick-create fields without trying to create a product', async () => {
+      mocks.user = { id: '7', name: 'Rajesh', roles: ['OWNER'], tenant: { id: '1' } };
+      mocks.scanBarcode.mockResolvedValueOnce({ success: true, found: false });
+      render(<BillingPage />);
+      await screen.findByText('Rice');
+      fireEvent.click(screen.getByRole('button', { name: 'billing.scanBarcode' }));
+      fireEvent.click(screen.getByRole('button', { name: 'camera scan' }));
+
+      const name = await screen.findByLabelText('billing.unknownBarcode.productName');
+      const price = screen.getByLabelText('billing.unknownBarcode.sellingPrice');
+      const stock = screen.getByLabelText('billing.unknownBarcode.openingStock');
+      fireEvent.change(stock, { target: { value: '-1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'billing.unknownBarcode.createAndAdd' }));
+      for (const field of [name, price, stock]) {
+        expect(field.getAttribute('aria-invalid')).toBe('true');
+        expect(
+          document.getElementById(field.getAttribute('aria-describedby')!)?.textContent
+        ).toBeTruthy();
+      }
+      expect(mocks.createProductFromBarcode).not.toHaveBeenCalled();
+      fireEvent.change(stock, { target: { value: '0' } });
+      expect(stock.hasAttribute('aria-invalid')).toBe(false);
+      expect(price.getAttribute('aria-invalid')).toBe('true');
+    });
+
     it('lets an owner save an unknown product and adds it to the current bill', async () => {
       mocks.user = { id: '7', name: 'Rajesh', roles: ['OWNER'], tenant: { id: '1' } };
       mocks.scanBarcode.mockResolvedValueOnce({ success: true, found: false });
@@ -985,10 +1040,18 @@ describe('BillingPage', () => {
       });
       render(<BillingPage />);
       await screen.findByText('Rice');
-      for (let i = 0; i < 100; i++) {
-        for (const key of '8901234567890') fireEvent.keyDown(document, { key });
-        fireEvent.keyDown(document, { key: 'Enter' });
-      }
+      // Model timestamps produced by a HID scanner, independent of test-runner load.
+      let timestamp = 100;
+      await act(async () => {
+        for (let scan = 0; scan < 100; scan++) {
+          for (const key of [...'8901234567890', 'Enter']) {
+            const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+            Object.defineProperty(event, 'timeStamp', { value: timestamp });
+            timestamp += 5;
+            document.dispatchEvent(event);
+          }
+        }
+      });
       await waitFor(() => expect(mocks.scanBarcode).toHaveBeenCalledTimes(100), { timeout: 5000 });
       await waitFor(() =>
         expect(

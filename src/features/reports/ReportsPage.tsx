@@ -1040,10 +1040,9 @@ export const ReportsPage: React.FC = () => {
           {supportsFirmScope && firmScopedReports.has(selectedReport) && (
             <IonCard className="mb-4 report-firm-select-card">
               <IonCardContent>
-                <IonItem lines="none">
-                  <IonLabel>{t('reports.accountingFirm')}</IonLabel>
+                <div className="report-firm-control">
                   <SelectionControl
-                    aria-label={t('reports.accountingFirm')}
+                    label={t('reports.accountingFirm')}
                     value={effectiveFirm}
                     onIonChange={(event) => setSelectedFirmId(event.detail.value)}
                   >
@@ -1056,12 +1055,7 @@ export const ReportsPage: React.FC = () => {
                       {t('reports.allFirmsConsolidated')}
                     </SelectionOption>
                   </SelectionControl>
-                </IonItem>
-                <p className="report-firm-label">
-                  {effectiveFirm === 'CONSOLIDATED'
-                    ? t('reports.allFirmsConsolidated')
-                    : firms.find((firm) => firm.id === effectiveFirm)?.legal_name}
-                </p>
+                </div>
               </IonCardContent>
             </IonCard>
           )}

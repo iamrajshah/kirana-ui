@@ -123,6 +123,8 @@ export interface ProductVariant {
 export interface VariantPurchaseCost {
   variant_id: string;
   purchase_price: number | null;
+  additional_cost_per_unit?: number;
+  cost_price?: number | null;
   source: 'PURCHASE' | 'OPENING_STOCK' | 'MANUAL_CORRECTION' | null;
   updated_at: string | null;
   note: string | null;
@@ -209,6 +211,7 @@ export type UpdateTenantDocumentSettings = Partial<
 >;
 
 export interface Inventory {
+  version?: number;
   variant_id: string;
   /** Physical units recorded in the store, including units blocked from sale. */
   physical_quantity?: number;
@@ -628,6 +631,7 @@ export interface CreateProductFromBarcodeRequest {
     sku?: string | null;
     mrp: number;
     purchasePrice?: number;
+    additionalCostPerUnit?: number;
     sellingPrice: number;
     unit?: string | null;
     unitValue?: number | null;

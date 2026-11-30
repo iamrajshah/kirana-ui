@@ -179,7 +179,7 @@ interface ApiEnvelope<T> {
 const parseResponse = async <T>(response: Response): Promise<T> => {
   const payload = (await response.json()) as ApiEnvelope<T>;
   if (!response.ok || !payload.success) {
-    throw new Error(payload.message || 'Platform request failed');
+    throw Object.assign(new Error(payload.message || 'Platform request failed'), { data: payload });
   }
   return payload.data;
 };

@@ -295,13 +295,18 @@ describe('CreatePurchasePage pending amount', () => {
     }
     for (const invalidHsn of ['10012', '1001234']) {
       fireEvent.change(hsn, { target: { value: invalidHsn } });
-      expect(create.hasAttribute('disabled')).toBe(true);
+      fireEvent.click(create);
+      expect(hsn.getAttribute('aria-invalid')).toBe('true');
+      expect(document.getElementById(hsn.getAttribute('aria-describedby')!)?.textContent).toBe(
+        'taxFields.hsnCodeInvalid'
+      );
     }
     fireEvent.change(hsn, { target: { value: '1001' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: /Salt purchases.gstRate/ }), {
       target: { value: '1.5' },
     });
     expect(create.hasAttribute('disabled')).toBe(false);
+    expect(hsn.hasAttribute('aria-invalid')).toBe(false);
   });
 
   it('warns visibly when supplier state is incomplete', () => {

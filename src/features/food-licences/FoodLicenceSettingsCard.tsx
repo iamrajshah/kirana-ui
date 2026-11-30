@@ -1,3 +1,5 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl } from '@components/SelectionControl';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
 import React, { useState } from 'react';
@@ -29,8 +31,8 @@ export const FoodLicenceSettingsCard: React.FC = () => {
   const deviceWrite = useDeviceWriteAccess('FOOD_LICENCES');
   const { data, isFetching, isError, refetch } = useGetFoodLicencesQuery();
   const { data: firmsData } = useGetFirmsQuery();
-  const [create, { isLoading: creating }] = useCreateFoodLicenceMutation();
-  const [update, { isLoading: updating }] = useUpdateFoodLicenceMutation();
+  const [create, { isLoading: creating, error: createError }] = useCreateFoodLicenceMutation();
+  const [update, { isLoading: updating, error: updateError }] = useUpdateFoodLicenceMutation();
   const [form, setForm] = useState<FoodLicenceInput | null>(null);
   const [editing, setEditing] = useState<FoodLicence | null>(null);
   const [error, setError] = useState('');
@@ -152,6 +154,7 @@ export const FoodLicenceSettingsCard: React.FC = () => {
             <label>
               {t('foodLicences.firm')}
               <SelectionControl
+                error={fieldError(createError, 'firm_id')}
                 required
                 aria-label={t('foodLicences.firm')}
                 disabled={!!editing}
@@ -170,69 +173,109 @@ export const FoodLicenceSettingsCard: React.FC = () => {
             </label>
             <label>
               {t('foodLicences.number')}
-              <input
-                required
-                disabled={!!editing}
-                inputMode="numeric"
-                pattern="[1-9][0-9]{13}"
-                maxLength={14}
-                value={form.licence_number}
-                onChange={(event) => field('licence_number', event.target.value)}
-              />
+              <FieldFeedback
+                error={
+                  fieldError(createError, 'licence_number') ??
+                  fieldError(updateError, 'licence_number')
+                }
+              >
+                <input
+                  required
+                  disabled={!!editing}
+                  inputMode="numeric"
+                  pattern="[1-9][0-9]{13}"
+                  maxLength={14}
+                  value={form.licence_number}
+                  onChange={(event) => field('licence_number', event.target.value)}
+                />
+              </FieldFeedback>
             </label>
             {editing && <small>{t('foodLicences.identityHint')}</small>}
             <label>
               {t('foodLicences.label')}
-              <input
-                required
-                maxLength={100}
-                value={form.label}
-                onChange={(event) => field('label', event.target.value)}
-              />
+              <FieldFeedback
+                error={fieldError(createError, 'label') ?? fieldError(updateError, 'label')}
+              >
+                <input
+                  required
+                  maxLength={100}
+                  value={form.label}
+                  onChange={(event) => field('label', event.target.value)}
+                />
+              </FieldFeedback>
             </label>
             <label>
               {t('foodLicences.holder')}
-              <input
-                required
-                maxLength={200}
-                value={form.holder_name}
-                onChange={(event) => field('holder_name', event.target.value)}
-              />
+              <FieldFeedback
+                error={
+                  fieldError(createError, 'holder_name') ?? fieldError(updateError, 'holder_name')
+                }
+              >
+                <input
+                  required
+                  maxLength={200}
+                  value={form.holder_name}
+                  onChange={(event) => field('holder_name', event.target.value)}
+                />
+              </FieldFeedback>
             </label>
             <label>
               {t('foodLicences.premises')}
-              <textarea
-                required
-                maxLength={500}
-                value={form.premises_address}
-                onChange={(event) => field('premises_address', event.target.value)}
-              />
+              <FieldFeedback
+                error={
+                  fieldError(createError, 'premises_address') ??
+                  fieldError(updateError, 'premises_address')
+                }
+              >
+                <textarea
+                  required
+                  maxLength={500}
+                  value={form.premises_address}
+                  onChange={(event) => field('premises_address', event.target.value)}
+                />
+              </FieldFeedback>
             </label>
             <div className="food-licences-dates">
               <label>
                 {t('foodLicences.validFrom')}
-                <input
-                  type="date"
-                  value={form.valid_from ?? ''}
-                  onChange={(event) => field('valid_from', event.target.value || null)}
-                />
+                <FieldFeedback
+                  error={
+                    fieldError(createError, 'valid_from') ?? fieldError(updateError, 'valid_from')
+                  }
+                >
+                  <input
+                    type="date"
+                    value={form.valid_from ?? ''}
+                    onChange={(event) => field('valid_from', event.target.value || null)}
+                  />
+                </FieldFeedback>
               </label>
               <label>
                 {t('foodLicences.expiry')}
-                <input
-                  type="date"
-                  value={form.expiry_date ?? ''}
-                  min={form.valid_from ?? undefined}
-                  onChange={(event) => field('expiry_date', event.target.value || null)}
-                />
+                <FieldFeedback
+                  error={
+                    fieldError(createError, 'expiry_date') ?? fieldError(updateError, 'expiry_date')
+                  }
+                >
+                  <input
+                    type="date"
+                    value={form.expiry_date ?? ''}
+                    min={form.valid_from ?? undefined}
+                    onChange={(event) => field('expiry_date', event.target.value || null)}
+                  />
+                </FieldFeedback>
               </label>
             </div>
             <label className="food-licences-check">
-              <input
-                type="checkbox"
-                checked={form.is_active}
-                onChange={(event) => field('is_active', event.target.checked)}
-              />
+              <FieldFeedback
+                error={fieldError(createError, 'is_active') ?? fieldError(updateError, 'is_active')}
+              >
+                <input
+                  type="checkbox"
+                  checked={form.is_active}
+                  onChange={(event) => field('is_active', event.target.checked)}
+                />
+              </FieldFeedback>
               {t('foodLicences.active')}
             </label>
             <p>{t('foodLicences.verificationHint')}</p>

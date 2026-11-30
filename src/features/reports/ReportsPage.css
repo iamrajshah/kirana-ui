@@ -38,11 +38,6 @@
     display: grid;
   }
 }
-.report-firm-label {
-  margin: 8px 16px 0;
-  color: var(--ion-color-medium);
-  font-weight: 700;
-}
 
 .report-choice small {
   display: block;
@@ -69,3 +64,6 @@
     display: none !important;
   }
 }
+
+.report-firm-control { max-width: 24rem; }
+.report-firm-control .selection-input { display: block; }

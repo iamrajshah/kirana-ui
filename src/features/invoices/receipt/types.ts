@@ -27,6 +27,7 @@ export interface ReceiptLabels {
   gst: string;
   total: string;
   savings: string;
+  savingsUnavailable?: string;
   paid: string;
   remaining: string;
   paymentMode: string;

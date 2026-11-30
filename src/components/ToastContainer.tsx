@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { IonToast } from '@ionic/react';
 import { notificationService, ToastMessage } from '../core/services/notificationService';
 import { checkmarkCircle, closeCircle, informationCircle, warning } from 'ionicons/icons';
+import './validation.css';
 import { useTranslation } from 'react-i18next';
 
 const ToastContainer: React.FC = () => {
@@ -10,10 +11,42 @@ const ToastContainer: React.FC = () => {
 
   useEffect(() => {
     const unsubscribe = notificationService.subscribe((toast) => {
-      setToasts((prev) => [...prev, toast]);
+      setToasts((prev) => [
+        ...prev.filter((item) => item.duration !== 0 || toast.duration !== 0),
+        toast,
+      ]);
     });
 
     return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    const issues = new Map<Element, string>();
+    const collectInvalid = (event: Event) => {
+      const input = event.target;
+      if (
+        !(
+          input instanceof HTMLInputElement ||
+          input instanceof HTMLSelectElement ||
+          input instanceof HTMLTextAreaElement
+        ) ||
+        !input.validationMessage
+      )
+        return;
+      const label =
+        input.getAttribute('aria-label') || input.labels?.[0]?.textContent?.trim() || input.name;
+      if (!issues.size)
+        queueMicrotask(() => {
+          if (issues.size) notificationService.error([...issues.values()].join('\n'), 0);
+          issues.clear();
+        });
+      issues.set(input, label ? `${label}: ${input.validationMessage}` : input.validationMessage);
+    };
+    document.addEventListener('invalid', collectInvalid, true);
+    return () => {
+      issues.clear();
+      document.removeEventListener('invalid', collectInvalid, true);
+    };
   }, []);
 
   const handleDismiss = (toastId: string) => {
@@ -57,7 +90,8 @@ const ToastContainer: React.FC = () => {
           key={toast.id}
           isOpen={true}
           message={toast.message}
-          duration={toast.duration || 3000}
+          duration={toast.duration ?? 3000}
+          cssClass={toast.duration === 0 ? 'validation-toast' : undefined}
           position="bottom"
           color={getToastColor(toast.type)}
           icon={getToastIcon(toast.type)}

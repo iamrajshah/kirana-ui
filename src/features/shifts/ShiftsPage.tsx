@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
 import React, { useMemo, useState } from 'react';
 import {
@@ -39,9 +40,10 @@ const ShiftsPage: React.FC = () => {
   const deviceWrite = useDeviceWriteAccess('SHIFTS');
   const currentQuery = useGetCurrentShiftQuery();
   const historyQuery = useGetShiftsQuery();
-  const [openShift, { isLoading: opening }] = useOpenShiftMutation();
-  const [adjustShift, { isLoading: adjusting }] = useAddShiftAdjustmentMutation();
-  const [closeShift, { isLoading: closing }] = useCloseShiftMutation();
+  const [openShift, { isLoading: opening, error: openShiftError }] = useOpenShiftMutation();
+  const [adjustShift, { isLoading: adjusting, error: adjustShiftError }] =
+    useAddShiftAdjustmentMutation();
+  const [closeShift, { isLoading: closing, error: closeShiftError }] = useCloseShiftMutation();
   const [openingCash, setOpeningCash] = useState('');
   const [counter, setCounter] = useState('');
   const [adjustmentType, setAdjustmentType] = useState<'CASH_IN' | 'CASH_OUT'>('CASH_OUT');
@@ -147,6 +149,7 @@ const ShiftsPage: React.FC = () => {
               </IonCardHeader>
               <IonCardContent className="shift-form">
                 <Input
+                  error={fieldError(openShiftError, 'opening_cash')}
                   label={t('shifts.openingCash')}
                   value={openingCash}
                   onChange={setOpeningCash}
@@ -154,6 +157,7 @@ const ShiftsPage: React.FC = () => {
                   min={0}
                 />
                 <Input
+                  error={fieldError(openShiftError, 'counter_label')}
                   label={t('shifts.counter')}
                   value={counter}
                   onChange={setCounter}
@@ -201,6 +205,7 @@ const ShiftsPage: React.FC = () => {
                   </IonCardHeader>
                   <IonCardContent className="shift-form">
                     <Select
+                      error={fieldError(adjustShiftError, 'type')}
                       label={t('shifts.movementType')}
                       value={adjustmentType}
                       onChange={(value) => setAdjustmentType(value as 'CASH_IN' | 'CASH_OUT')}
@@ -210,6 +215,7 @@ const ShiftsPage: React.FC = () => {
                       ]}
                     />
                     <Input
+                      error={fieldError(adjustShiftError, 'amount')}
                       label={t('common.amount')}
                       value={adjustmentAmount}
                       onChange={setAdjustmentAmount}
@@ -217,6 +223,7 @@ const ShiftsPage: React.FC = () => {
                       min={0}
                     />
                     <Input
+                      error={fieldError(adjustShiftError, 'note')}
                       label={t('shifts.reason')}
                       value={adjustmentNote}
                       onChange={setAdjustmentNote}
@@ -245,6 +252,7 @@ const ShiftsPage: React.FC = () => {
                   <IonCardContent className="shift-form">
                     <p>{t('shifts.countHint', { amount: formatCurrency(expected) })}</p>
                     <Input
+                      error={fieldError(closeShiftError, 'counted_cash')}
                       label={t('shifts.countedCash')}
                       value={countedCash}
                       onChange={setCountedCash}
@@ -252,6 +260,7 @@ const ShiftsPage: React.FC = () => {
                       min={0}
                     />
                     <Input
+                      error={fieldError(closeShiftError, 'closing_note')}
                       label={t(
                         varianceExplanationRequired
                           ? 'shifts.closingNoteRequired'

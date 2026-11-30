@@ -92,17 +92,28 @@ it('shows failed verification without starting a trial or retrying automatically
 it('shows field validation details instead of only a generic error', async () => {
   vi.stubGlobal(
     'fetch',
-    vi
-      .fn()
-      .mockResolvedValue({
-        ok: false,
-        json: async () => ({
-          message: 'Validation failed',
-          errors: { password: ['Use at least 10 characters'] },
-        }),
-      })
+    vi.fn().mockResolvedValue({
+      ok: false,
+      json: async () => ({
+        message: 'Validation failed',
+        errors: {
+          password: ['Use at least 10 characters', 'Use a number'],
+          phone: ['Enter 10 digits'],
+        },
+      }),
+    })
   );
   mount();
+  const password = screen.getByLabelText('mobileSignup.password');
+  const phone = screen.getByLabelText('mobileSignup.phone');
   fireEvent.click(screen.getByText('mobileSignup.send'));
-  expect((await screen.findByRole('alert')).textContent).toBe('Use at least 10 characters');
+  await screen.findByText('Enter 10 digits');
+  expect(password.getAttribute('aria-invalid')).toBe('true');
+  expect(phone.getAttribute('aria-invalid')).toBe('true');
+  expect(document.getElementById(password.getAttribute('aria-describedby')!)?.textContent).toBe(
+    'Use at least 10 characters\nUse a number'
+  );
+  expect(document.getElementById(phone.getAttribute('aria-describedby')!)?.textContent).toBe(
+    'Enter 10 digits'
+  );
 });

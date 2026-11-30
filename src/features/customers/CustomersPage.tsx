@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import { focusFirstEditable } from '@components/keyboardNavigation';
 import { SelectionControl } from '@components/SelectionControl';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
@@ -77,8 +78,10 @@ export const CustomersPage: React.FC = () => {
     sort,
     ...(querySearch ? { search: querySearch } : {}),
   });
-  const [createCustomer, { isLoading: creating }] = useCreateCustomerMutation();
-  const [updateCustomer, { isLoading: updating }] = useUpdateCustomerMutation();
+  const [createCustomer, { isLoading: creating, error: createCustomerError }] =
+    useCreateCustomerMutation();
+  const [updateCustomer, { isLoading: updating, error: updateCustomerError }] =
+    useUpdateCustomerMutation();
   const beginLoadMore = useRequestSettledInfiniteScroll({
     currentData: pageData,
     isError,
@@ -179,6 +182,19 @@ export const CustomersPage: React.FC = () => {
       setTotalCustomers(0);
       setSkip(0);
     } catch (error: unknown) {
+      if (
+        fieldError(
+          error,
+          'gstin',
+          'address_line1',
+          'address_line2',
+          'city',
+          'state',
+          'state_code',
+          'postal_code'
+        )
+      )
+        setShowTaxDetails(true);
       notificationService.handleApiError(error);
     }
   };
@@ -262,6 +278,7 @@ export const CustomersPage: React.FC = () => {
             <label htmlFor="customer-sort">{t('customers.sortLabel')}</label>
             <SelectionControl
               id="customer-sort"
+              className="customers-sort-select"
               value={sort}
               onChange={(event) => {
                 setSort(event.target.value as CustomerSort);
@@ -433,7 +450,15 @@ export const CustomersPage: React.FC = () => {
               label={t('customers.customerName')}
               value={name}
               onChange={setName}
-              error={formErrors.name}
+              error={
+                [
+                  formErrors.name,
+                  fieldError(createCustomerError, 'name') ??
+                    fieldError(updateCustomerError, 'name'),
+                ]
+                  .filter(Boolean)
+                  .join('\n') || undefined
+              }
               maxLength={150}
               required
             />
@@ -442,7 +467,15 @@ export const CustomersPage: React.FC = () => {
               value={phone}
               onChange={setPhone}
               type="tel"
-              error={formErrors.phone}
+              error={
+                [
+                  formErrors.phone,
+                  fieldError(createCustomerError, 'phone') ??
+                    fieldError(updateCustomerError, 'phone'),
+                ]
+                  .filter(Boolean)
+                  .join('\n') || undefined
+              }
               maxLength={10}
               inputMode="numeric"
               required
@@ -452,7 +485,15 @@ export const CustomersPage: React.FC = () => {
               value={email}
               onChange={setEmail}
               type="email"
-              error={formErrors.email}
+              error={
+                [
+                  formErrors.email,
+                  fieldError(createCustomerError, 'email') ??
+                    fieldError(updateCustomerError, 'email'),
+                ]
+                  .filter(Boolean)
+                  .join('\n') || undefined
+              }
               maxLength={254}
             />
             {!editingCustomer && (
@@ -461,7 +502,15 @@ export const CustomersPage: React.FC = () => {
                 value={creditBalance}
                 onChange={setCreditBalance}
                 type="number"
-                error={formErrors.openingBalance}
+                error={
+                  [
+                    formErrors.openingBalance,
+                    fieldError(createCustomerError, 'opening_balance') ??
+                      fieldError(updateCustomerError, 'opening_balance'),
+                  ]
+                    .filter(Boolean)
+                    .join('\n') || undefined
+                }
                 min={0}
                 inputMode="decimal"
               />
@@ -474,24 +523,55 @@ export const CustomersPage: React.FC = () => {
               <summary>{t('taxFields.customerDetails')}</summary>
               <p>{t('taxFields.customerDetailsHint')}</p>
               <Input
+                error={
+                  fieldError(createCustomerError, 'gstin') ??
+                  fieldError(updateCustomerError, 'gstin')
+                }
                 label={t('taxFields.gstin')}
                 value={gstin}
                 onChange={(value) => setGstin(value.toUpperCase())}
                 maxLength={15}
               />
               <Input
+                error={
+                  fieldError(createCustomerError, 'address_line1') ??
+                  fieldError(updateCustomerError, 'address_line1')
+                }
                 label={t('taxFields.addressLine1')}
                 value={addressLine1}
                 onChange={setAddressLine1}
               />
               <Input
+                error={
+                  fieldError(createCustomerError, 'address_line2') ??
+                  fieldError(updateCustomerError, 'address_line2')
+                }
                 label={t('taxFields.addressLine2')}
                 value={addressLine2}
                 onChange={setAddressLine2}
               />
-              <Input label={t('taxFields.city')} value={city} onChange={setCity} />
-              <Input label={t('taxFields.state')} value={stateName} onChange={setStateName} />
               <Input
+                error={
+                  fieldError(createCustomerError, 'city') ?? fieldError(updateCustomerError, 'city')
+                }
+                label={t('taxFields.city')}
+                value={city}
+                onChange={setCity}
+              />
+              <Input
+                error={
+                  fieldError(createCustomerError, 'state') ??
+                  fieldError(updateCustomerError, 'state')
+                }
+                label={t('taxFields.state')}
+                value={stateName}
+                onChange={setStateName}
+              />
+              <Input
+                error={
+                  fieldError(createCustomerError, 'state_code') ??
+                  fieldError(updateCustomerError, 'state_code')
+                }
                 label={t('taxFields.stateCode')}
                 value={stateCode}
                 onChange={setStateCode}
@@ -499,6 +579,10 @@ export const CustomersPage: React.FC = () => {
                 inputMode="numeric"
               />
               <Input
+                error={
+                  fieldError(createCustomerError, 'postal_code') ??
+                  fieldError(updateCustomerError, 'postal_code')
+                }
                 label={t('taxFields.postalCode')}
                 value={postalCode}
                 onChange={setPostalCode}

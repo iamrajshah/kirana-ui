@@ -1,6 +1,14 @@
 import { apiSlice } from './apiSlice';
 import type { ApiResponse, PaginatedApiResponse, Inventory } from '../types';
 
+interface LowStockItem {
+  variant_id: string;
+  product_name?: string | null;
+  sku?: string | null;
+  quantity: number;
+  low_stock_threshold: number;
+}
+
 interface InventoryListApiResponse {
   success: boolean;
   data: Inventory[];
@@ -36,13 +44,29 @@ export const inventoryApi = apiSlice.injectEndpoints({
       transformResponse: normalizeInventoryListResponse,
       providesTags: ['Inventory'],
     }),
-    getLowStock: builder.query<ApiResponse<Inventory[]>, void>({
+    getLowStock: builder.query<ApiResponse<LowStockItem[]>, void>({
       query: () => '/inventory/low-stock',
       providesTags: ['Inventory'],
     }),
+    reconcileStockCount: builder.mutation<
+      ApiResponse<{ reconciled: number }>,
+      {
+        reason: string;
+        lines: { variant_id: string; quantity: number; expected_version: number }[];
+      }
+    >({
+      query: (body) => ({ url: '/inventory/counts', method: 'POST', body }),
+      invalidatesTags: ['Inventory', 'Dashboard'],
+    }),
     updateInventory: builder.mutation<
       ApiResponse<Inventory>,
-      { variant_id: string; quantity: number; low_stock_threshold?: number }
+      {
+        variant_id: string;
+        quantity: number;
+        low_stock_threshold?: number;
+        expected_version?: number;
+        count_reason?: string;
+      }
     >({
       query: ({ variant_id, ...body }) => ({
         url: `/inventory/${variant_id}`,
@@ -58,4 +82,5 @@ export const {
   useGetInventoryQuery,
   useGetLowStockQuery,
   useUpdateInventoryMutation,
+  useReconcileStockCountMutation,
 } = inventoryApi;

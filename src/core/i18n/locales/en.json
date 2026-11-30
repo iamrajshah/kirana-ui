@@ -129,9 +129,15 @@
       "card": "Card",
       "bankTransfer": "Bank Transfer"
     },
-    "selectionShortcuts": "↑ ↓ Move · Enter Select · Esc Close"
+    "selectionShortcuts": "↑ ↓ Move · Enter Select · Esc Close",
+    "fieldHelp": "Information about {{field}}"
   },
   "validation": {
+    "passwordRequired": "Enter your password.",
+    "phoneLength": "Enter a phone number with {{min}} to {{max}} digits.",
+    "confirmRequired": "Confirm before continuing.",
+    "textLength": "Enter between {{min}} and {{max}} characters.",
+    "nonNegativeWholeNumber": "Enter a whole number of zero or greater.",
     "validName": "Enter a name containing letters (maximum 150 characters).",
     "validPhone": "Enter a valid 10-digit mobile number.",
     "validEmail": "Enter a valid email address.",
@@ -444,6 +450,7 @@
         "retry": "Retry money-to-collect list"
       },
       "stock": {
+        "suggestedUnits": "Suggested top-up to reach your stock threshold: {{quantity}} units",
         "title": "Stock running low",
         "empty": "No low-stock items need attention.",
         "unknownProduct": "Unnamed product",
@@ -591,6 +598,9 @@
     "failedToCancelCheckout": "Could not cancel the unpaid checkout",
     "quoteUnavailable": "Could not calculate the latest bill. Check the tax details and try again.",
     "marginPreview": {
+      "targetProfit": "Target gross profit (₹)",
+      "discountRoom": "Estimated room for an extra discount before GST: {{amount}}. This does not change the bill.",
+      "discountHint": "Estimate uses prices after discounts and excludes GST from revenue.",
       "title": "Estimated profit",
       "privateHint": "Private estimate for authorized staff only; never printed on the customer bill.",
       "detail": "Estimated cost {{cost}} · margin {{margin}}%",
@@ -810,7 +820,7 @@
     "setOpeningCost": "Set opening cost",
     "correctPurchaseCost": "Correct purchase cost",
     "purchaseCostHelp": "Enter the cost of one sellable unit. Future purchases update this automatically.",
-    "purchaseCostLabel": "Cost per sellable unit",
+    "purchaseCostLabel": "Purchase price / unit",
     "purchaseCostPlaceholder": "Enter purchase cost",
     "purchaseCostSource": "Reason type",
     "purchaseCostSourcePurchase": "Latest purchase",
@@ -871,9 +881,39 @@
     "presetCustom": "Custom choices",
     "saveLabelDefaults": "Save layout defaults on this device",
     "labelDefaultsSaved": "Layout saved. Dates, batch and QR links stay product-specific.",
-    "labelDefaultsFailed": "Could not save label defaults on this device."
+    "labelDefaultsFailed": "Could not save label defaults on this device.",
+    "totalCostLabel": "Cost price / unit",
+    "extraCostLabel": "Extra expenses / unit",
+    "priceHelp": {
+      "mrp": "Printed maximum retail price of one sale unit. Optional; needed to calculate savings on MRP.",
+      "selling": "The amount charged to the customer for one sale unit. GST follows your invoice settings.",
+      "purchase": "The amount paid to the supplier for one sale unit, before your extra expenses.",
+      "total": "Total cost = purchase price + extra expenses per sale unit. Example: ₹75 + ₹5 = ₹80. Used for estimated profit; not added to the customer bill.",
+      "extra": "Allocate transport, handling or similar expenses to one sale unit. Enter ₹5 per unit, not the total trip expense. Leave zero when there are no extra costs.",
+      "barcode": "Type the barcode, or scan with a USB/Bluetooth keyboard scanner while this product form is active. A scan replaces this barcode."
+    }
   },
   "inventory": {
+    "replenishment": {
+      "title": "Replenishment plan",
+      "hint": "Review saleable stock, enter quantities to buy and copy the list. Changes stay on this screen.",
+      "empty": "No matching low-stock items.",
+      "level": "Saleable {{available}} · threshold {{threshold}} · suggested top-up {{suggested}}",
+      "plannedUnits": "Units to buy for {{product}}",
+      "limit": "Showing 25 items. Narrow the search to see more.",
+      "list": "Buying list",
+      "copy": "Copy list",
+      "copied": "Copied",
+      "planLine": "{{product}}: {{quantity}} units"
+    },
+    "stocktake": "Stock count",
+    "stocktakeHint": "Add up to {{limit}} items and enter the physical quantity you counted for each.",
+    "removeFromStocktake": "Remove",
+    "addToStocktake": "Add to count",
+    "confirmStocktake": "Save stock count",
+    "stocktakeConflict": "Stock changed. Remove and re-add affected items after recounting before trying again.",
+    "countConflict": "Stock changed while you were counting. Reopen the item and count again.",
+    "countReason": "Reason for stock count",
     "onHand": "On hand",
     "physicalOnHand": "Physical on hand",
     "saleableStock": "Available to sell",
@@ -1336,6 +1376,7 @@
     "failedToUpdateUserStatus": "Failed to update user status"
   },
   "importExport": {
+    "reconciliation": "Source rows: {{total}} · awaiting processing: {{pending}} · rows to correct: {{unresolved}}",
     "supportedFormats": "Supported formats: CSV and Excel (.xlsx)",
     "unsupportedFile": "Choose a CSV, .xlsx or .xls file.",
     "title": "Import/Export",
@@ -1424,10 +1465,9 @@
       "payments": "Payments"
     },
     "sampleFiles": "Sample import files",
-    "migrationHelp": "Download a sample or upload a MargBooks ledger/item master directly. Keep one item per SKU. Blank phones stay blank. Review warnings before confirming.",
+    "migrationHelp": "Supported file formats are CSV and Excel (.xlsx). Download a sample for the selected data type to see the expected columns.",
     "kiranaCsvSample": "Kirana CSV sample",
     "kiranaExcelSample": "Kirana Excel sample",
-    "margExcelSample": "MargBooks Excel sample",
     "createCategories": "Create missing categories",
     "templateFailed": "Could not download the file. Please try again.",
     "importInProgress": "Another confirmation is processing these rows. Refresh the review before retrying.",
@@ -1441,7 +1481,7 @@
     "firstRows": "Showing {{count}} of {{total}} rows, with invalid rows first. Download the full review for all warnings.",
     "row": "Row",
     "notes": "Errors and warnings",
-    "sourceRetained": "Original source values are retained with this import. Invalid HSN is not guessed; zero-price items are saved inactive. Rate-A is used for MargBooks selling prices. The product master has no opening stock unless explicitly supplied.",
+    "sourceRetained": "Original source values are kept with the import. Review warnings about HSN, prices and opening stock before confirming.",
     "reviewAccept": "I reviewed the mapping, balances and warnings. Import valid rows.",
     "batchProgress": "Imported {{count}} rows in this run. Keep this page open.",
     "mappedValues": "Mapped values",
@@ -1461,8 +1501,8 @@
     "recordName": "Name",
     "scrollReview": "Swipe or scroll horizontally to see all mapped values.",
     "formats": {
-      "MARGBOOKS_ITEMS": "MargBooks items",
-      "MARGBOOKS_LEDGER": "MargBooks ledgers",
+      "MARGBOOKS_ITEMS": "Item master spreadsheet",
+      "MARGBOOKS_LEDGER": "Customer ledger spreadsheet",
       "MAPPED_COLUMNS": "Kirana / recognised columns",
       "UNREADABLE": "File needs correction",
       "KIRANA": "Kirana"
@@ -1736,7 +1776,9 @@
     "draftHint": "This draft is not yet a customer document. Resume it to finish the sale.",
     "whatsAppReceipt": "WhatsApp receipt",
     "whatsAppReminder": "WhatsApp payment reminder",
-    "whatsAppInvalidPhone": "Add a valid Indian mobile number for this customer first."
+    "whatsAppInvalidPhone": "Add a valid Indian mobile number for this customer first.",
+    "mrpSavings": "You saved on MRP",
+    "mrpSavingsUnavailable": "MRP not recorded for every item"
   },
   "about": {
     "title": "About",
@@ -1856,7 +1898,8 @@
     "sampleProduct": "Sample product",
     "sampleCustomer": "Sample customer",
     "previewFailed": "Could not prepare the sample PDF. Check the logo URL and try again.",
-    "previewA4": "A4"
+    "previewA4": "A4",
+    "closePreview": "Close preview"
   },
   "shifts": {
     "title": "Cash shift",
@@ -1896,7 +1939,11 @@
     "heading": "Be ready for the first bill",
     "description": "Use this practical checklist to set up the shop without guessing.",
     "open": "Open step",
+    "progress": "{{done}} of {{total}} steps checked",
+    "markDone": "Mark done",
     "steps": {
+      "payment": { "title": "Record a customer payment", "description": "Apply a payment to an open invoice and review the remaining balance." },
+      "order": { "title": "Review an online order", "description": "Open the order queue and inspect a customer order." },
       "profile": {
         "title": "Set shop and bill identity",
         "description": "Confirm shop details, receipt style, logo and GST mode."
@@ -2051,6 +2098,7 @@
     }
   },
   "expiry": {
+    "prepareOffer": "Prepare offer draft",
     "title": "Expiry alerts",
     "subtitle": "Act on expired and near-expiry stock before it becomes a loss.",
     "windowLabel": "Alert window",
@@ -2298,5 +2346,15 @@
   "taxWorkspace": {
     "title": "GST & HSN product review",
     "notSet": "Not set"
+  },
+  "appearance": {
+    "label": "Visual style",
+    "bazaar": "Modern Bazaar",
+    "classic": "Classic Blue",
+    "sand": "Warm Sand",
+    "useShopDefault": "Use shop default",
+    "shopStyle": "Shop visual style",
+    "saved": "Shop appearance saved",
+    "failed": "Could not save the shop appearance"
   }
 }

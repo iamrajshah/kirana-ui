@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import React, { useState, useEffect, useRef } from 'react';
 import { apiErrorMessage } from '@core/services/notificationService';
@@ -70,7 +71,7 @@ export const ProfilePage: React.FC<{ shopSettings?: boolean }> = ({ shopSettings
   const [showError, setShowError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  const [updateProfile, { isLoading }] = useUpdateProfileMutation();
+  const [updateProfile, { isLoading, error: updateProfileError }] = useUpdateProfileMutation();
   const updateInFlight = useRef(false);
 
   const languages = [
@@ -133,6 +134,13 @@ export const ProfilePage: React.FC<{ shopSettings?: boolean }> = ({ shopSettings
             <IonBackButton defaultHref="/dashboard" />
           </IonButtons>
           <IonTitle>{t(shopSettings ? 'profile.settings' : 'profile.title')}</IonTitle>
+          {shopSettings && (
+            <IonButtons slot="end">
+              <IonButton routerLink="/dashboard" routerDirection="root">
+                {t('common.close')}
+              </IonButton>
+            </IonButtons>
+          )}
         </IonToolbar>
       </IonHeader>
       <IonContent className="ion-padding">
@@ -146,6 +154,7 @@ export const ProfilePage: React.FC<{ shopSettings?: boolean }> = ({ shopSettings
             </IonCardHeader>
             <IonCardContent>
               <Input
+                error={fieldError(updateProfileError, 'name')}
                 label={t('profile.name')}
                 value={name}
                 onChange={setName}
@@ -153,6 +162,7 @@ export const ProfilePage: React.FC<{ shopSettings?: boolean }> = ({ shopSettings
                 required
               />
               <Input
+                error={fieldError(updateProfileError, 'phone')}
                 label={t('profile.phone')}
                 value={phone}
                 onChange={setPhone}

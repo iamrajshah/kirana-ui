@@ -1,6 +1,7 @@
 import { focusNextEditable } from './keyboardNavigation';
-import React, { useId, useState, useRef, useEffect } from 'react';
+import React, { useId, useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
+import './SearchableSelect.css';
 import { useTranslation } from 'react-i18next';
 
 type Props<T extends string | readonly string[]> = {
@@ -19,6 +20,7 @@ type Props<T extends string | readonly string[]> = {
   disabled?: boolean;
   required?: boolean;
   placeholder?: string;
+  error?: string;
 };
 
 export function SearchableSelect<T extends string | readonly string[]>({
@@ -37,53 +39,95 @@ export function SearchableSelect<T extends string | readonly string[]>({
   disabled,
   required,
   placeholder,
+  error,
 }: Props<T>) {
   const { t } = useTranslation();
   const generatedId = useId();
   const id = suppliedId ?? generatedId;
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const [position, setPosition] = useState({ top: 0, left: 0, width: 0 });
+  const popupRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<React.CSSProperties>({ visibility: 'hidden' });
   useEffect(() => {
     const input = inputRef.current;
     input?.setCustomValidity(
       required && (multiple ? !value.length : !value) ? t('customers.fillRequiredFields') : ''
     );
   }, [required, value, multiple, t]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
-    const update = () => {
-      const box = inputRef.current?.getBoundingClientRect();
-      if (box)
-        setPosition({
-          top: Math.min(box.bottom, Math.max(0, window.innerHeight - 270)),
-          left: box.left,
-          width: box.width,
-        });
+    const input = inputRef.current;
+    if (!input) return;
+    const box = input.getBoundingClientRect();
+    const gap = 4;
+    const above = box.top - gap;
+    const below = window.innerHeight - box.bottom - gap;
+    const flip = below < 240 && above > below;
+    const width = Math.min(box.width, 384, window.innerWidth - 16);
+    setPosition({
+      ...(flip ? { bottom: window.innerHeight - box.top + gap } : { top: box.bottom + gap }),
+      left: Math.max(8, Math.min(box.left, window.innerWidth - width - 8)),
+      width,
+      maxHeight: Math.max(0, Math.min(240, flip ? above : below)),
+    });
+
+    const closeOnScroll = (event: Event) => {
+      if (event.target instanceof Node && popupRef.current?.contains(event.target)) return;
+      setOpen(false);
     };
-    update();
-    const page = inputRef.current?.closest('ion-page,.ion-page');
+    const closeOutside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !input.contains(event.target) &&
+        !popupRef.current?.contains(event.target)
+      )
+        setOpen(false);
+    };
+    const close = () => setOpen(false);
+    const page = input.closest('ion-page,.ion-page');
     const observer = new MutationObserver(() => {
       if (
         page?.classList.contains('ion-page-hidden') ||
         page?.getAttribute('aria-hidden') === 'true'
       )
-        setOpen(false);
+        close();
     });
     if (page)
       observer.observe(page, { attributes: true, attributeFilter: ['class', 'aria-hidden'] });
-    window.addEventListener('resize', update);
-    window.addEventListener('scroll', update, true);
+    const content = input.closest('ion-content');
+    let disposed = false;
+    let scrollElement: HTMLElement | undefined;
+    if (content?.getScrollElement)
+      void content
+        .getScrollElement()
+        .then((element) => {
+          if (disposed) return;
+          scrollElement = element;
+          element.addEventListener('scroll', closeOnScroll, { passive: true });
+        })
+        .catch(() => undefined);
+    window.addEventListener('scroll', closeOnScroll, true);
+    window.addEventListener('resize', close);
+    document.addEventListener('pointerdown', closeOutside, true);
     return () => {
+      disposed = true;
       observer.disconnect();
-      window.removeEventListener('resize', update);
-      window.removeEventListener('scroll', update, true);
+      scrollElement?.removeEventListener('scroll', closeOnScroll);
+      window.removeEventListener('scroll', closeOnScroll, true);
+      window.removeEventListener('resize', close);
+      document.removeEventListener('pointerdown', closeOutside, true);
     };
   }, [open]);
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
   useEffect(() => {
-    if (open) document.getElementById(`${id}-${highlight}`)?.scrollIntoView?.({ block: 'nearest' });
+    const popup = popupRef.current;
+    const option = document.getElementById(`${id}-${highlight}`);
+    if (!open || !popup || !option) return;
+    const bounds = popup.getBoundingClientRect();
+    const row = option.getBoundingClientRect();
+    if (row.bottom > bounds.bottom) popup.scrollTop += row.bottom - bounds.bottom;
+    else if (row.top < bounds.top) popup.scrollTop -= bounds.top - row.top;
   }, [id, highlight, open]);
   const selectedCache = useRef<{ value: string; label: string }>();
   const selected =
@@ -109,7 +153,7 @@ export function SearchableSelect<T extends string | readonly string[]>({
   };
   return (
     <div
-      className="mb-4 relative"
+      className={hideLabel ? 'relative' : 'mb-4 relative'}
       onBlur={(event) => {
         if (
           !event.currentTarget.contains(event.relatedTarget as Node | null) &&
@@ -132,6 +176,8 @@ export function SearchableSelect<T extends string | readonly string[]>({
         aria-label={label || undefined}
         aria-labelledby={ariaLabelledBy}
         aria-required={required}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
         role="combobox"
         aria-expanded={open}
         aria-controls={`${id}-list`}
@@ -139,7 +185,7 @@ export function SearchableSelect<T extends string | readonly string[]>({
         aria-activedescendant={open && results[highlight] ? `${id}-${highlight}` : undefined}
         disabled={disabled}
         autoComplete="off"
-        placeholder={placeholder}
+        placeholder={open ? selected?.label || placeholder : placeholder}
         value={
           open
             ? query
@@ -154,7 +200,7 @@ export function SearchableSelect<T extends string | readonly string[]>({
           background: 'var(--ion-item-background, var(--ion-background-color))',
           color: 'var(--ion-text-color)',
         }}
-        className="w-full min-h-touch rounded-lg border border-gray-400 px-3"
+        className="selection-input"
         onClick={() => {
           if (!open) {
             setOpen(true);
@@ -183,7 +229,13 @@ export function SearchableSelect<T extends string | readonly string[]>({
           }
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
-            setOpen(true);
+            if (!open) {
+              setQuery('');
+              setHighlight(0);
+              onSearch?.('');
+              setOpen(true);
+              return;
+            }
             setHighlight((index) => {
               const direction = event.key === 'ArrowDown' ? 1 : -1;
               for (
@@ -213,18 +265,19 @@ export function SearchableSelect<T extends string | readonly string[]>({
           }
         }}
       />
-      {open && (
-        <small className="block mt-1" style={{ color: 'var(--ion-color-medium)' }}>
-          {t('common.selectionShortcuts')}
-        </small>
+      {error && (
+        <p id={`${id}-error`} className="field-validation-message">
+          {error}
+        </p>
       )}
       {open &&
         createPortal(
           <div
             id={`${id}-popup`}
+            ref={popupRef}
             data-selection-popup="true"
             onMouseDown={(event) => event.preventDefault()}
-            className="rounded-lg border shadow-lg overflow-auto max-h-64"
+            className="selection-popup"
             style={{
               position: 'fixed',
               zIndex: 100000,
@@ -262,7 +315,7 @@ export function SearchableSelect<T extends string | readonly string[]>({
                     type="button"
                     disabled={option.disabled}
                     tabIndex={-1}
-                    className="w-full text-left px-3 py-3"
+                    className="selection-option"
                     style={
                       highlight === index
                         ? {
@@ -292,7 +345,7 @@ export function SearchableSelect<T extends string | readonly string[]>({
             {onCreate && (
               <button
                 type="button"
-                className="w-full text-left px-3 py-3 font-semibold"
+                className="selection-option font-semibold"
                 onClick={() => {
                   setOpen(false);
                   onCreate();

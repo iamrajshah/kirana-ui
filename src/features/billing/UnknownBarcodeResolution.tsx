@@ -1,3 +1,5 @@
+import { FieldFeedback } from '@components/FieldFeedback';
+import { fieldError } from '@core/services/fieldErrors';
 import { CategoryPicker } from '@components/CategoryPicker';
 import type { Category } from '@core/api/categoryApi';
 import { advanceOnEnter } from '@components/keyboardNavigation';
@@ -21,6 +23,7 @@ type UnknownBarcodeResolutionProps = {
   barcode: string;
   canCreate: boolean;
   isCreating: boolean;
+  error?: unknown;
   onCreate: (input: UnknownBarcodeProductInput) => Promise<void>;
   onDismiss: () => void;
 };
@@ -29,10 +32,12 @@ export const UnknownBarcodeResolution: React.FC<UnknownBarcodeResolutionProps> =
   barcode,
   canCreate,
   isCreating,
+  error,
   onCreate,
   onDismiss,
 }) => {
   const { t } = useTranslation();
+  const [attempted, setAttempted] = useState(false);
   const [details, setDetails] = useState(false);
   const [category, setCategory] = useState<Category | null>(null);
   const [name, setName] = useState('');
@@ -42,6 +47,7 @@ export const UnknownBarcodeResolution: React.FC<UnknownBarcodeResolutionProps> =
   const [openingStock, setOpeningStock] = useState('0');
 
   useEffect(() => {
+    setAttempted(false);
     setName('');
     setCategory(null);
     setDetails(false);
@@ -53,21 +59,36 @@ export const UnknownBarcodeResolution: React.FC<UnknownBarcodeResolutionProps> =
 
   const parsedPrice = Number(sellingPrice);
   const parsedStock = Number(openingStock);
-  const canSubmit =
-    name.trim().length > 0 &&
-    sellingPrice.trim().length > 0 &&
-    openingStock.trim().length > 0 &&
-    Number.isFinite(parsedPrice) &&
-    parsedPrice >= 0 &&
-    Number.isInteger(parsedStock) &&
-    parsedStock >= 0 &&
-    (purchasePrice === '' ||
-      (Number.isFinite(Number(purchasePrice)) && Number(purchasePrice) >= 0)) &&
-    (mrp === '' || (Number.isFinite(Number(mrp)) && Number(mrp) >= parsedPrice));
+  const hasInvalidPrice = (price: number) =>
+    !Number.isFinite(price) || price < 0 || Math.abs(price * 100 - Math.round(price * 100)) > 1e-8;
+  const invalidPrice = !sellingPrice.trim() || hasInvalidPrice(parsedPrice);
+  const errors = {
+    name: !name.trim() ? t('products.productNameRequired') : undefined,
+    sellingPrice: invalidPrice ? t('products.validPriceRequired') : undefined,
+    openingStock:
+      !openingStock.trim() || !Number.isInteger(parsedStock) || parsedStock < 0
+        ? t('validation.nonNegativeWholeNumber')
+        : undefined,
+    purchasePrice:
+      purchasePrice !== '' && hasInvalidPrice(Number(purchasePrice))
+        ? t('products.validPriceRequired')
+        : undefined,
+    mrp:
+      mrp === ''
+        ? undefined
+        : hasInvalidPrice(Number(mrp))
+          ? t('products.validPriceRequired')
+          : !invalidPrice && Number(mrp) < parsedPrice
+            ? t('products.mrpBelowSellingPrice')
+            : undefined,
+  };
+  const message = (key: keyof typeof errors, ...paths: string[]) =>
+    (attempted ? errors[key] : undefined) ?? fieldError(error, ...paths);
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canSubmit || isCreating) return;
+    setAttempted(true);
+    if (Object.values(errors).some(Boolean) || isCreating) return;
     await onCreate({
       name: name.trim(),
       categoryId: category ? Number(category.id) : undefined,
@@ -127,23 +148,25 @@ export const UnknownBarcodeResolution: React.FC<UnknownBarcodeResolutionProps> =
               </IonButton>
             </div>
           ) : (
-            <form className="mt-4 space-y-4" onSubmit={submit}>
+            <form noValidate className="mt-4 space-y-4" onSubmit={submit}>
               <label
                 htmlFor="unknown-barcode-product-name"
                 className="block text-sm font-bold text-gray-700"
               >
                 {t('billing.unknownBarcode.productName')}
-                <input
-                  onKeyDown={advanceOnEnter}
-                  id="unknown-barcode-product-name"
-                  aria-label={t('billing.unknownBarcode.productName')}
-                  autoFocus
-                  required
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  placeholder={t('billing.unknownBarcode.productNamePlaceholder')}
-                  className="mt-1 min-h-touch w-full rounded-xl border border-gray-300 px-3 text-base outline-none focus:border-sky-500"
-                />
+                <FieldFeedback error={message('name', 'product.name', 'productMaster.name')}>
+                  <input
+                    onKeyDown={advanceOnEnter}
+                    id="unknown-barcode-product-name"
+                    aria-label={t('billing.unknownBarcode.productName')}
+                    autoFocus
+                    required
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder={t('billing.unknownBarcode.productNamePlaceholder')}
+                    className="mt-1 min-h-touch w-full rounded-xl border border-gray-300 px-3 text-base outline-none focus:border-sky-500"
+                  />
+                </FieldFeedback>
               </label>
 
               <div className="grid grid-cols-2 gap-3">
@@ -152,8 +175,7 @@ export const UnknownBarcodeResolution: React.FC<UnknownBarcodeResolutionProps> =
                   className="block text-sm font-bold text-gray-700"
                 >
                   {t('billing.unknownBarcode.sellingPrice')}
-                  <div className="mt-1 flex min-h-touch items-center rounded-xl border border-gray-300 px-3 focus-within:border-sky-500">
-                    <span className="mr-1">₹</span>
+                  <FieldFeedback error={message('sellingPrice', 'variant.sellingPrice')}>
                     <input
                       onKeyDown={advanceOnEnter}
                       id="unknown-barcode-selling-price"
@@ -165,54 +187,60 @@ export const UnknownBarcodeResolution: React.FC<UnknownBarcodeResolutionProps> =
                       inputMode="decimal"
                       value={sellingPrice}
                       onChange={(event) => setSellingPrice(event.target.value)}
-                      className="w-full border-0 bg-transparent text-base outline-none"
+                      className="mt-1 min-h-touch w-full rounded-xl border border-gray-300 bg-transparent px-3 text-base outline-none focus:border-sky-500"
                     />
-                  </div>
+                  </FieldFeedback>
                 </label>
                 <label
                   htmlFor="unknown-barcode-opening-stock"
                   className="block text-sm font-bold text-gray-700"
                 >
                   {t('billing.unknownBarcode.openingStock')}
-                  <input
-                    onKeyDown={advanceOnEnter}
-                    id="unknown-barcode-opening-stock"
-                    aria-label={t('billing.unknownBarcode.openingStock')}
-                    required
-                    type="number"
-                    min="0"
-                    step="1"
-                    inputMode="numeric"
-                    value={openingStock}
-                    onChange={(event) => setOpeningStock(event.target.value)}
-                    className="mt-1 min-h-touch w-full rounded-xl border border-gray-300 px-3 text-base outline-none focus:border-sky-500"
-                  />
+                  <FieldFeedback error={message('openingStock', 'inventory.quantity')}>
+                    <input
+                      onKeyDown={advanceOnEnter}
+                      id="unknown-barcode-opening-stock"
+                      aria-label={t('billing.unknownBarcode.openingStock')}
+                      required
+                      type="number"
+                      min="0"
+                      step="1"
+                      inputMode="numeric"
+                      value={openingStock}
+                      onChange={(event) => setOpeningStock(event.target.value)}
+                      className="mt-1 min-h-touch w-full rounded-xl border border-gray-300 px-3 text-base outline-none focus:border-sky-500"
+                    />
+                  </FieldFeedback>
                 </label>
               </div>
 
               <label className="block">
                 {t('products.purchaseCostLabel')}
-                <input
-                  className="block w-full rounded-lg border p-3"
-                  value={purchasePrice}
-                  onChange={(event) => setPurchasePrice(event.target.value)}
-                  onKeyDown={advanceOnEnter}
-                  type="number"
-                  min={0}
-                  step="0.01"
-                />
+                <FieldFeedback error={message('purchasePrice', 'variant.purchasePrice')}>
+                  <input
+                    className="block w-full rounded-lg border p-3"
+                    value={purchasePrice}
+                    onChange={(event) => setPurchasePrice(event.target.value)}
+                    onKeyDown={advanceOnEnter}
+                    type="number"
+                    min={0}
+                    step="0.01"
+                  />
+                </FieldFeedback>
               </label>
               <label className="block">
                 {t('products.mrpPriceLabel')}
-                <input
-                  className="block w-full rounded-lg border p-3"
-                  value={mrp}
-                  onChange={(event) => setMrp(event.target.value)}
-                  onKeyDown={advanceOnEnter}
-                  type="number"
-                  min={parsedPrice}
-                  step="0.01"
-                />
+                <FieldFeedback error={message('mrp', 'variant.mrp')}>
+                  <input
+                    className="block w-full rounded-lg border p-3"
+                    value={mrp}
+                    onChange={(event) => setMrp(event.target.value)}
+                    onKeyDown={advanceOnEnter}
+                    type="number"
+                    min={parsedPrice}
+                    step="0.01"
+                  />
+                </FieldFeedback>
               </label>
               <button type="button" className="min-h-touch" onClick={() => setDetails(!details)}>
                 {t('products.category')}
@@ -237,11 +265,7 @@ export const UnknownBarcodeResolution: React.FC<UnknownBarcodeResolutionProps> =
                 >
                   {t('billing.unknownBarcode.cancel')}
                 </IonButton>
-                <IonButton
-                  type="submit"
-                  className="min-h-touch"
-                  disabled={!canSubmit || isCreating}
-                >
+                <IonButton type="submit" className="min-h-touch" disabled={isCreating}>
                   {isCreating
                     ? t('billing.unknownBarcode.creating')
                     : t('billing.unknownBarcode.createAndAdd')}

@@ -52,17 +52,23 @@ vi.mock('@ionic/react', () => {
     IonIcon: () => null,
     IonInput: ({
       'aria-label': ariaLabel,
+      'aria-invalid': invalid,
+      'aria-describedby': describedBy,
       type,
       value,
       onIonInput,
     }: {
       'aria-label'?: string;
+      'aria-invalid'?: boolean;
+      'aria-describedby'?: string;
       type?: string;
       value: string;
       onIonInput: (event: { detail: { value: string } }) => void;
     }) => (
       <input
         aria-label={ariaLabel || 'products.labelCopies'}
+        aria-invalid={invalid}
+        aria-describedby={describedBy}
         type={type === 'date' ? 'text' : type}
         data-input-type={type}
         value={value}
@@ -162,7 +168,11 @@ describe('ProductBarcodeLabelModal', () => {
     fireEvent.change(screen.getByLabelText('products.labelQrLink'), {
       target: { value: 'http://example.com' },
     });
-    expect(screen.getByRole('alert').textContent).toBe('products.labelQrInvalid');
+    const qr = screen.getByLabelText(/^products.labelQrLink/);
+    expect(qr.getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(qr.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'products.labelQrInvalid'
+    );
     expect(
       (screen.getByRole('button', { name: /products.printBarcodeLabels:1/ }) as HTMLButtonElement)
         .disabled
@@ -319,7 +329,10 @@ describe('ProductBarcodeLabelModal', () => {
     for (const invalidValue of ['0', '1001', '1.5', '']) {
       fireEvent.change(copies, { target: { value: invalidValue } });
       expect(copies.value).toBe(invalidValue);
-      expect(screen.getByRole('alert')).toBeTruthy();
+      expect(copies.getAttribute('aria-invalid')).toBe('true');
+      expect(
+        document.getElementById(copies.getAttribute('aria-describedby')!)?.textContent
+      ).toMatch(/products.barcodeCopiesRange/);
       expect(printButton().hasAttribute('disabled')).toBe(true);
     }
 

@@ -17,6 +17,7 @@ export const defaultReceiptLabels: ReceiptLabels = {
   gst: 'GST',
   total: 'Total',
   savings: 'You saved on MRP',
+  savingsUnavailable: 'MRP not recorded for every item',
   paid: 'Paid',
   remaining: 'Remaining',
   paymentMode: 'Payment',

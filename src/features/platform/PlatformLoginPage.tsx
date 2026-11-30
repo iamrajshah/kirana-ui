@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import React, { useState } from 'react';
 import { IonButton, IonContent, IonIcon, IonPage, IonToast } from '@ionic/react';
 import { moon, sunny } from 'ionicons/icons';
@@ -16,6 +17,7 @@ export const PlatformLoginPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [validationError, setValidationError] = useState<unknown>();
   const [error, setError] = useState('');
 
   const submit = async (event: React.FormEvent) => {
@@ -23,12 +25,14 @@ export const PlatformLoginPage: React.FC = () => {
     if (loading) return;
     setLoading(true);
     setError('');
+    setValidationError(undefined);
     try {
       const result = await platformApi.login(email, password);
       localStorage.setItem(STORAGE_KEYS.PLATFORM_ACCESS_TOKEN, result.accessToken);
       localStorage.setItem(STORAGE_KEYS.PLATFORM_ADMIN, JSON.stringify(result.admin));
       history.replace(ROUTES.PLATFORM_TENANTS);
     } catch (requestError) {
+      setValidationError(requestError);
       setError(requestError instanceof Error ? requestError.message : t('platform.loginFailed'));
     } finally {
       setLoading(false);
@@ -56,6 +60,7 @@ export const PlatformLoginPage: React.FC = () => {
             <h1>{t('platform.adminTitle')}</h1>
             <p>{t('platform.adminSubtitle')}</p>
             <Input
+              error={fieldError(validationError, 'email')}
               label={t('platform.email')}
               value={email}
               onChange={setEmail}
@@ -63,6 +68,7 @@ export const PlatformLoginPage: React.FC = () => {
               required
             />
             <Input
+              error={fieldError(validationError, 'password')}
               label={t('platform.password')}
               value={password}
               onChange={setPassword}

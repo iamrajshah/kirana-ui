@@ -1,3 +1,4 @@
+import { fieldError } from '@core/services/fieldErrors';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   IonBadge,
@@ -15,11 +16,28 @@ import {
   IonToast,
   IonToolbar,
 } from '@ionic/react';
-import { add, calendar, checkmarkCircle, close, eye, key, logOut, moon, pauseCircle, search, sunny } from 'ionicons/icons';
+import {
+  add,
+  calendar,
+  checkmarkCircle,
+  close,
+  eye,
+  key,
+  logOut,
+  moon,
+  pauseCircle,
+  search,
+  sunny,
+} from 'ionicons/icons';
 import { useHistory } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { Input } from '@components';
-import { platformApi, PlatformPlan, PlatformTenant, PlatformTenantDetails } from '@core/api/platformApi';
+import {
+  platformApi,
+  PlatformPlan,
+  PlatformTenant,
+  PlatformTenantDetails,
+} from '@core/api/platformApi';
 import { ROUTES, STORAGE_KEYS } from '@core/constants';
 import { useTheme } from '../../contexts/useTheme';
 import { PlatformCommercialPanel } from './PlatformCommercialPanel';
@@ -65,23 +83,28 @@ export const PlatformTenantsPage: React.FC = () => {
     phone: string | null;
     password: string;
   } | null>(null);
+  const [validationError, setValidationError] = useState<unknown>();
   const [error, setError] = useState('');
   const detailRequest = useRef<AbortController | null>(null);
 
-  const loadTenants = useCallback(async (term = '') => {
-    setLoading(true);
-    try {
-      setTenants(await platformApi.listTenants(term));
-    } catch (requestError) {
-      if (!localStorage.getItem(STORAGE_KEYS.PLATFORM_ACCESS_TOKEN)) {
-        history.replace(ROUTES.PLATFORM_LOGIN);
-        return;
+  const loadTenants = useCallback(
+    async (term = '') => {
+      setLoading(true);
+      try {
+        setTenants(await platformApi.listTenants(term));
+      } catch (requestError) {
+        setValidationError(requestError);
+        if (!localStorage.getItem(STORAGE_KEYS.PLATFORM_ACCESS_TOKEN)) {
+          history.replace(ROUTES.PLATFORM_LOGIN);
+          return;
+        }
+        setError(requestError instanceof Error ? requestError.message : t('platform.loadFailed'));
+      } finally {
+        setLoading(false);
       }
-      setError(requestError instanceof Error ? requestError.message : t('platform.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [history, t]);
+    },
+    [history, t]
+  );
 
   useEffect(() => {
     if (!localStorage.getItem(STORAGE_KEYS.PLATFORM_ACCESS_TOKEN)) {
@@ -89,7 +112,10 @@ export const PlatformTenantsPage: React.FC = () => {
       return;
     }
     void loadTenants();
-    void platformApi.listPlans().then(setPlans).catch(() => setPlans([]));
+    void platformApi
+      .listPlans()
+      .then(setPlans)
+      .catch(() => setPlans([]));
   }, [history, loadTenants]);
 
   const setField = (field: keyof typeof form, value: string) =>
@@ -109,6 +135,7 @@ export const PlatformTenantsPage: React.FC = () => {
     }
     setSaving(true);
     setError('');
+    setValidationError(undefined);
     try {
       await platformApi.createTenant({
         ...form,
@@ -124,29 +151,34 @@ export const PlatformTenantsPage: React.FC = () => {
       setShowCreate(false);
       await loadTenants(searchTerm);
     } catch (requestError) {
+      setValidationError(requestError);
       setError(requestError instanceof Error ? requestError.message : t('platform.createFailed'));
     } finally {
       setSaving(false);
     }
   };
 
-  const loadTenantDetails = useCallback(async (tenantId: string) => {
-    detailRequest.current?.abort();
-    const controller = new AbortController();
-    detailRequest.current = controller;
-    setDetailLoading(true);
-    setDetailError('');
-    try {
-      setTenantDetails(await platformApi.getTenantDetails(tenantId, controller.signal));
-    } catch (requestError) {
-      if (requestError instanceof DOMException && requestError.name === 'AbortError') return;
-      setDetailError(
-        requestError instanceof Error ? requestError.message : t('platform.detailsFailed')
-      );
-    } finally {
-      if (detailRequest.current === controller) setDetailLoading(false);
-    }
-  }, [t]);
+  const loadTenantDetails = useCallback(
+    async (tenantId: string) => {
+      detailRequest.current?.abort();
+      const controller = new AbortController();
+      detailRequest.current = controller;
+      setDetailLoading(true);
+      setDetailError('');
+      try {
+        setTenantDetails(await platformApi.getTenantDetails(tenantId, controller.signal));
+      } catch (requestError) {
+        setValidationError(requestError);
+        if (requestError instanceof DOMException && requestError.name === 'AbortError') return;
+        setDetailError(
+          requestError instanceof Error ? requestError.message : t('platform.detailsFailed')
+        );
+      } finally {
+        if (detailRequest.current === controller) setDetailLoading(false);
+      }
+    },
+    [t]
+  );
 
   useEffect(() => () => detailRequest.current?.abort(), []);
 
@@ -173,6 +205,7 @@ export const PlatformTenantsPage: React.FC = () => {
     if (!detailTarget || resettingPassword || temporaryPassword.length < 8) return;
     setResettingPassword(true);
     setError('');
+    setValidationError(undefined);
     try {
       const result = await platformApi.resetOwnerPassword(detailTarget.id, temporaryPassword);
       setPasswordResetCredentials({
@@ -185,7 +218,10 @@ export const PlatformTenantsPage: React.FC = () => {
       setTemporaryPassword('');
       await Promise.all([loadTenantDetails(detailTarget.id), loadTenants(searchTerm)]);
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : t('platform.passwordResetFailed'));
+      setValidationError(requestError);
+      setError(
+        requestError instanceof Error ? requestError.message : t('platform.passwordResetFailed')
+      );
     } finally {
       setResettingPassword(false);
     }
@@ -251,7 +287,9 @@ export const PlatformTenantsPage: React.FC = () => {
           <PlatformLeadPanel plans={plans} onActivated={() => loadTenants(searchTerm)} />
 
           {loading ? (
-            <div className="workspace-state" role="status">{t('common.loading')}</div>
+            <div className="workspace-state" role="status">
+              {t('common.loading')}
+            </div>
           ) : tenants.length === 0 ? (
             <div className="workspace-state">{t('platform.noShops')}</div>
           ) : (
@@ -269,9 +307,18 @@ export const PlatformTenantsPage: React.FC = () => {
                       </IonBadge>
                     </div>
                     <dl className="platform-card-contact">
-                      <div><dt>{t('platform.ownerPhone')}</dt><dd>{tenant.owner?.phone || t('common.notAvailable')}</dd></div>
-                      <div><dt>{t('platform.ownerEmail')}</dt><dd>{tenant.owner?.email || t('common.notAvailable')}</dd></div>
-                      <div><dt>{t('platform.createdOn')}</dt><dd>{new Date(tenant.createdAt).toLocaleDateString()}</dd></div>
+                      <div>
+                        <dt>{t('platform.ownerPhone')}</dt>
+                        <dd>{tenant.owner?.phone || t('common.notAvailable')}</dd>
+                      </div>
+                      <div>
+                        <dt>{t('platform.ownerEmail')}</dt>
+                        <dd>{tenant.owner?.email || t('common.notAvailable')}</dd>
+                      </div>
+                      <div>
+                        <dt>{t('platform.createdOn')}</dt>
+                        <dd>{new Date(tenant.createdAt).toLocaleDateString()}</dd>
+                      </div>
                     </dl>
                     <div className="platform-metrics">
                       <span>{t('platform.staffCount', { count: tenant.counts.users })}</span>
@@ -291,10 +338,7 @@ export const PlatformTenantsPage: React.FC = () => {
                         </span>
                       ))}
                     </div>
-                    <IonButton
-                      expand="block"
-                      onClick={() => openTenantDetails(tenant)}
-                    >
+                    <IonButton expand="block" onClick={() => openTenantDetails(tenant)}>
                       <IonIcon icon={eye} slot="start" />
                       {t('platform.viewDetails')}
                     </IonButton>
@@ -318,7 +362,9 @@ export const PlatformTenantsPage: React.FC = () => {
           </IonHeader>
           <IonContent className="ion-padding">
             {detailLoading ? (
-              <div className="workspace-state" role="status">{t('common.loading')}</div>
+              <div className="workspace-state" role="status">
+                {t('common.loading')}
+              </div>
             ) : detailError || !tenantDetails ? (
               <div className="workspace-state" role="alert">
                 <p>{detailError || t('platform.detailsFailed')}</p>
@@ -341,16 +387,39 @@ export const PlatformTenantsPage: React.FC = () => {
                     </IonBadge>
                   </div>
                   <dl className="platform-detail-grid">
-                    <div><dt>{t('platform.shopId')}</dt><dd>{tenantDetails.id}</dd></div>
-                    <div><dt>{t('platform.ownerName')}</dt><dd>{tenantDetails.contact.ownerName || t('common.notAvailable')}</dd></div>
-                    <div><dt>{t('platform.shopPhone')}</dt><dd>{tenantDetails.contact.phone}</dd></div>
-                    <div><dt>{t('platform.shopEmail')}</dt><dd>{tenantDetails.contact.email || t('common.notAvailable')}</dd></div>
-                    <div><dt>{t('platform.gstNumberLabel')}</dt><dd>{tenantDetails.contact.gstNumber || t('common.notAvailable')}</dd></div>
-                    <div><dt>{t('platform.createdOn')}</dt><dd><IonIcon icon={calendar} /> {new Date(tenantDetails.createdAt).toLocaleString()}</dd></div>
+                    <div>
+                      <dt>{t('platform.shopId')}</dt>
+                      <dd>{tenantDetails.id}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('platform.ownerName')}</dt>
+                      <dd>{tenantDetails.contact.ownerName || t('common.notAvailable')}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('platform.shopPhone')}</dt>
+                      <dd>{tenantDetails.contact.phone}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('platform.shopEmail')}</dt>
+                      <dd>{tenantDetails.contact.email || t('common.notAvailable')}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('platform.gstNumberLabel')}</dt>
+                      <dd>{tenantDetails.contact.gstNumber || t('common.notAvailable')}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('platform.createdOn')}</dt>
+                      <dd>
+                        <IonIcon icon={calendar} />{' '}
+                        {new Date(tenantDetails.createdAt).toLocaleString()}
+                      </dd>
+                    </div>
                   </dl>
                   <div className="platform-metrics">
                     <span>{t('platform.staffCount', { count: tenantDetails.counts.users })}</span>
-                    <span>{t('platform.productCount', { count: tenantDetails.counts.products })}</span>
+                    <span>
+                      {t('platform.productCount', { count: tenantDetails.counts.products })}
+                    </span>
                     <span>{t('platform.billCount', { count: tenantDetails.counts.invoices })}</span>
                   </div>
                 </section>
@@ -359,7 +428,10 @@ export const PlatformTenantsPage: React.FC = () => {
                   tenant={tenantDetails}
                   plans={plans}
                   onChanged={async () => {
-                    await Promise.all([loadTenantDetails(tenantDetails.id), loadTenants(searchTerm)]);
+                    await Promise.all([
+                      loadTenantDetails(tenantDetails.id),
+                      loadTenants(searchTerm),
+                    ]);
                   }}
                 />
 
@@ -390,9 +462,11 @@ export const PlatformTenantsPage: React.FC = () => {
                             {staff.active ? t('platform.active') : t('platform.inactive')}
                           </IonBadge>
                           {staff.roles.includes('OWNER') && (
-                            <span>{staff.mustChangePassword
-                              ? t('platform.passwordChangePending')
-                              : t('platform.passwordChanged')}</span>
+                            <span>
+                              {staff.mustChangePassword
+                                ? t('platform.passwordChangePending')
+                                : t('platform.passwordChanged')}
+                            </span>
                           )}
                         </div>
                       </article>
@@ -405,6 +479,7 @@ export const PlatformTenantsPage: React.FC = () => {
                     <h2>{t('platform.resetOwnerPassword')}</h2>
                     <p>{t('platform.resetPasswordWarning')}</p>
                     <Input
+                      error={fieldError(validationError, 'temporaryPassword')}
                       label={t('platform.newTemporaryPassword')}
                       value={temporaryPassword}
                       onChange={setTemporaryPassword}
@@ -421,7 +496,9 @@ export const PlatformTenantsPage: React.FC = () => {
                         disabled={resettingPassword || temporaryPassword.length < 8}
                         onClick={() => void resetOwnerPassword()}
                       >
-                        {resettingPassword ? t('platform.resettingPassword') : t('platform.confirmPasswordReset')}
+                        {resettingPassword
+                          ? t('platform.resettingPassword')
+                          : t('platform.confirmPasswordReset')}
                       </IonButton>
                     </div>
                   </section>
@@ -436,17 +513,57 @@ export const PlatformTenantsPage: React.FC = () => {
             <IonToolbar>
               <IonTitle>{t('platform.createShop')}</IonTitle>
               <IonButtons slot="end">
-                <IonButton onClick={() => setShowCreate(false)}><IonIcon icon={close} /></IonButton>
+                <IonButton onClick={() => setShowCreate(false)}>
+                  <IonIcon icon={close} />
+                </IonButton>
               </IonButtons>
             </IonToolbar>
           </IonHeader>
           <IonContent className="ion-padding">
-            <Input label={t('platform.shopName')} value={form.shopName} onChange={(value) => setField('shopName', value)} required />
-            <Input label={t('platform.ownerName')} value={form.ownerName} onChange={(value) => setField('ownerName', value)} required />
-            <Input label={t('platform.phone')} value={form.phone} onChange={(value) => setField('phone', value)} type="tel" required />
-            <Input label={t('platform.loginEmail')} value={form.email} onChange={(value) => setField('email', value)} type="email" required />
-            <Input label={t('platform.temporaryPassword')} value={form.temporaryPassword} onChange={(value) => setField('temporaryPassword', value)} type="password" required />
-            <Input label={t('platform.gstNumber')} value={form.gstNumber} onChange={(value) => setField('gstNumber', value)} />
+            <Input
+              error={fieldError(validationError, 'shopName')}
+              label={t('platform.shopName')}
+              value={form.shopName}
+              onChange={(value) => setField('shopName', value)}
+              required
+            />
+            <Input
+              error={fieldError(validationError, 'ownerName')}
+              label={t('platform.ownerName')}
+              value={form.ownerName}
+              onChange={(value) => setField('ownerName', value)}
+              required
+            />
+            <Input
+              error={fieldError(validationError, 'phone')}
+              label={t('platform.phone')}
+              value={form.phone}
+              onChange={(value) => setField('phone', value)}
+              type="tel"
+              required
+            />
+            <Input
+              error={fieldError(validationError, 'email')}
+              label={t('platform.loginEmail')}
+              value={form.email}
+              onChange={(value) => setField('email', value)}
+              type="email"
+              required
+            />
+            <Input
+              error={fieldError(validationError, 'temporaryPassword')}
+              label={t('platform.temporaryPassword')}
+              value={form.temporaryPassword}
+              onChange={(value) => setField('temporaryPassword', value)}
+              type="password"
+              required
+            />
+            <Input
+              error={fieldError(validationError, 'gstNumber')}
+              label={t('platform.gstNumber')}
+              value={form.gstNumber}
+              onChange={(value) => setField('gstNumber', value)}
+            />
             <p className="platform-form-note">{t('platform.passwordNote')}</p>
             <IonButton expand="block" disabled={saving} onClick={() => void createTenant()}>
               {saving ? t('common.creating') : t('platform.createShop')}
@@ -456,42 +573,64 @@ export const PlatformTenantsPage: React.FC = () => {
 
         <IonModal isOpen={!!createdCredentials} onDidDismiss={() => setCreatedCredentials(null)}>
           <IonHeader>
-            <IonToolbar><IonTitle>{t('platform.shopCreated')}</IonTitle></IonToolbar>
+            <IonToolbar>
+              <IonTitle>{t('platform.shopCreated')}</IonTitle>
+            </IonToolbar>
           </IonHeader>
           <IonContent className="ion-padding">
             <div className="platform-credentials">
               <h2>{createdCredentials?.shop}</h2>
               <p>{t('platform.shareCredentials')}</p>
               <dl>
-                <dt>{t('platform.loginEmail')}</dt><dd>{createdCredentials?.email}</dd>
-                <dt>{t('platform.phone')}</dt><dd>{createdCredentials?.phone}</dd>
-                <dt>{t('platform.temporaryPassword')}</dt><dd>{createdCredentials?.password}</dd>
+                <dt>{t('platform.loginEmail')}</dt>
+                <dd>{createdCredentials?.email}</dd>
+                <dt>{t('platform.phone')}</dt>
+                <dd>{createdCredentials?.phone}</dd>
+                <dt>{t('platform.temporaryPassword')}</dt>
+                <dd>{createdCredentials?.password}</dd>
               </dl>
-              <IonButton expand="block" onClick={() => setCreatedCredentials(null)}>{t('common.close')}</IonButton>
+              <IonButton expand="block" onClick={() => setCreatedCredentials(null)}>
+                {t('common.close')}
+              </IonButton>
             </div>
           </IonContent>
         </IonModal>
 
-        <IonModal isOpen={!!passwordResetCredentials} onDidDismiss={() => setPasswordResetCredentials(null)}>
+        <IonModal
+          isOpen={!!passwordResetCredentials}
+          onDidDismiss={() => setPasswordResetCredentials(null)}
+        >
           <IonHeader>
-            <IonToolbar><IonTitle>{t('platform.passwordResetSuccess')}</IonTitle></IonToolbar>
+            <IonToolbar>
+              <IonTitle>{t('platform.passwordResetSuccess')}</IonTitle>
+            </IonToolbar>
           </IonHeader>
           <IonContent className="ion-padding">
             <div className="platform-credentials">
               <h2>{passwordResetCredentials?.shop}</h2>
               <p>{t('platform.shareResetCredentials')}</p>
               <dl>
-                <dt>{t('platform.loginEmail')}</dt><dd>{passwordResetCredentials?.email || t('common.notAvailable')}</dd>
-                <dt>{t('platform.phone')}</dt><dd>{passwordResetCredentials?.phone || t('common.notAvailable')}</dd>
-                <dt>{t('platform.temporaryPassword')}</dt><dd>{passwordResetCredentials?.password}</dd>
+                <dt>{t('platform.loginEmail')}</dt>
+                <dd>{passwordResetCredentials?.email || t('common.notAvailable')}</dd>
+                <dt>{t('platform.phone')}</dt>
+                <dd>{passwordResetCredentials?.phone || t('common.notAvailable')}</dd>
+                <dt>{t('platform.temporaryPassword')}</dt>
+                <dd>{passwordResetCredentials?.password}</dd>
               </dl>
-              <IonButton expand="block" onClick={() => setPasswordResetCredentials(null)}>{t('common.close')}</IonButton>
+              <IonButton expand="block" onClick={() => setPasswordResetCredentials(null)}>
+                {t('common.close')}
+              </IonButton>
             </div>
           </IonContent>
         </IonModal>
 
-
-        <IonToast isOpen={!!error} onDidDismiss={() => setError('')} message={error} color="danger" duration={4000} />
+        <IonToast
+          isOpen={!!error}
+          onDidDismiss={() => setError('')}
+          message={error}
+          color="danger"
+          duration={4000}
+        />
       </IonContent>
     </IonPage>
   );

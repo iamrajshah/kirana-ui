@@ -1,0 +1,4 @@
+.field-help { position:relative; display:inline-flex; vertical-align:middle; margin-inline-start:.35rem; z-index:2; }
+.field-help button { border:0; border-radius:50%; background:transparent; color:var(--ion-color-primary); min-width:32px; min-height:32px; font-size:20px; cursor:help; }
+.field-help button:focus-visible { outline:2px solid var(--ion-color-primary); }
+.field-help__text { position:absolute; top:100%; right:0; width:min(280px,75vw); padding:12px; border:1px solid var(--ion-color-medium); border-radius:10px; background:var(--ion-card-background,#fff); color:var(--ion-text-color,#18251f); box-shadow:0 4px 16px #0003; font-size:14px; line-height:1.45; font-weight:400; z-index:100; }

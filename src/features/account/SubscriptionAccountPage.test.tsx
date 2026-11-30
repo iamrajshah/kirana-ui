@@ -147,16 +147,22 @@ describe('SubscriptionAccountPage', () => {
     expect(screen.getAllByText('account.catalogueVersion:7')).toHaveLength(3);
   });
 
-  it('requires explicit deletion confirmation', () => {
+  it('marks both deletion fields and sends only a confirmed valid request', () => {
     render(<SubscriptionAccountPage />);
-    const action = screen.getByRole('button', {
-      name: 'account.requestDeletion',
-    }) as HTMLButtonElement;
-    expect(action.disabled).toBe(true);
-    fireEvent.click(screen.getByRole('checkbox'));
-    expect(
-      (screen.getByRole('button', { name: 'account.requestDeletion' }) as HTMLButtonElement)
-        .disabled
-    ).toBe(false);
+    const action = screen.getByRole('button', { name: 'account.requestDeletion' });
+    const confirmed = screen.getByRole('checkbox');
+    const reason = screen.getByRole('textbox', { name: 'account.reason' });
+    fireEvent.click(action);
+    for (const field of [reason, confirmed]) {
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(
+        document.getElementById(field.getAttribute('aria-describedby')!)?.textContent
+      ).toBeTruthy();
+    }
+    expect(requestDeletion).not.toHaveBeenCalled();
+    fireEvent.change(reason, { target: { value: 'QA deletion request' } });
+    fireEvent.click(confirmed);
+    fireEvent.click(action);
+    expect(requestDeletion).toHaveBeenCalledWith({ reason: 'QA deletion request' });
   });
 });

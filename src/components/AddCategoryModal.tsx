@@ -1,9 +1,12 @@
+import { categoryFieldErrors } from '../features/categories/categoryFieldErrors';
+import { fieldError } from '@core/services/fieldErrors';
 import React, { useState, useEffect, useRef } from 'react';
 import { apiErrorMessage } from '@core/services/notificationService';
 import type { Category } from '@core/api/categoryApi';
 import {
   IonModal,
   IonHeader,
+  IonFooter,
   IonToolbar,
   IonTitle,
   IonButtons,
@@ -32,18 +35,21 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({
   const modal = useRef<HTMLIonModalElement>(null);
   const [hsn, setHsn] = useState('');
   const [gst, setGst] = useState('');
+  const [attempted, setAttempted] = useState(false);
   const [categoryName, setCategoryName] = useState('');
   const [categoryDescription, setCategoryDescription] = useState('');
   const [showError, setShowError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  const [createCategory, { isLoading: creating }] = useCreateCategoryMutation();
+  const [createCategory, { isLoading: creating, error: createCategoryError }] =
+    useCreateCategoryMutation();
 
   useEffect(() => {
     if (!isOpen) {
       // Reset form when modal closes
       setShowError(false);
       setErrorMessage('');
+      setAttempted(false);
       setCategoryName('');
       setHsn('');
       setGst('');
@@ -51,12 +57,10 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({
     }
   }, [isOpen]);
 
+  const errors = categoryFieldErrors(t, categoryName, hsn, gst);
   const handleCreateCategory = async () => {
-    if (!categoryName.trim()) {
-      setErrorMessage(t('categories.nameRequired'));
-      setShowError(true);
-      return;
-    }
+    setAttempted(true);
+    if (Object.values(errors).some(Boolean)) return;
 
     try {
       const result = await createCategory({
@@ -96,6 +100,9 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({
             </IonHeader>
             <IonContent className="ion-padding">
               <Input
+                error={
+                  (attempted ? errors.name : undefined) ?? fieldError(createCategoryError, 'name')
+                }
                 label={t('categories.name')}
                 value={categoryName}
                 onChange={setCategoryName}
@@ -103,12 +110,17 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({
                 required
               />
               <Input
+                error={fieldError(createCategoryError, 'description')}
                 label={t('categories.optionalDescription')}
                 value={categoryDescription}
                 onChange={setCategoryDescription}
                 placeholder={t('categories.descriptionPlaceholder')}
               />
               <Input
+                error={
+                  (attempted ? errors.hsn : undefined) ??
+                  fieldError(createCategoryError, 'default_hsn_code')
+                }
                 label={t('taxFields.hsnCode')}
                 value={hsn}
                 onChange={setHsn}
@@ -116,6 +128,10 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({
                 inputMode="numeric"
               />
               <Input
+                error={
+                  (attempted ? errors.gst : undefined) ??
+                  fieldError(createCategoryError, 'default_gst_percent')
+                }
                 label={t('products.gstLabel')}
                 value={gst}
                 onChange={setGst}
@@ -123,15 +139,14 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({
                 min={0}
                 max={100}
               />
-              <IonButton
-                expand="block"
-                onClick={handleCreateCategory}
-                disabled={creating || !categoryName.trim()}
-                className="ion-margin-top"
-              >
-                {creating ? t('common.creating') : t('categories.create')}
-              </IonButton>
             </IonContent>
+            <IonFooter>
+              <IonToolbar className="ion-padding-horizontal">
+                <IonButton expand="block" onClick={handleCreateCategory} disabled={creating}>
+                  {creating ? t('common.creating') : t('categories.create')}
+                </IonButton>
+              </IonToolbar>
+            </IonFooter>
           </div>
         </IonModal>
       )}
