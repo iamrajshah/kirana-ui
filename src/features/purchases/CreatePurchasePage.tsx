@@ -596,11 +596,7 @@ const CreatePurchasePage: React.FC = () => {
               debounce={0}
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing) return;
-                if (
-                  !searchTerm.trim() &&
-                  !browseProducts &&
-                  (event.code === 'Space' || [' ', 'ArrowDown', 'ArrowUp'].includes(event.key))
-                ) {
+                if (!searchTerm.trim() && (event.key === ' ' || event.code === 'Space')) {
                   event.preventDefault();
                   setBrowseProducts(true);
                   setProductHighlight(0);
@@ -608,6 +604,7 @@ const CreatePurchasePage: React.FC = () => {
                 }
                 if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                   event.preventDefault();
+                  if (!searchTerm.trim()) setBrowseProducts(true);
                   setProductHighlight((index) =>
                     Math.max(
                       0,

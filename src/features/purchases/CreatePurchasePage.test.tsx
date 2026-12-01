@@ -199,9 +199,9 @@ describe('CreatePurchasePage pending amount', () => {
       render(<CreatePurchasePage />);
       const search = screen.getByRole('button', { name: 'search test product' });
       fireEvent.keyDown(search, { key });
-      expect(screen.getByRole('button', { name: /Salt/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Salt/ })).toBeTruthy();
       fireEvent.keyDown(search, { key: 'Escape' });
-      expect(screen.queryByRole('button', { name: /Salt/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Salt/ })).toBeNull();
     }
   );
 
