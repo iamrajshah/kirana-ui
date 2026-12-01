@@ -1,8 +1,13 @@
 import { STORAGE_KEYS } from '@core/constants';
+import type { SessionContext, User } from '@core/types';
 import { isNativeMobile } from './deviceIdentity';
 import { KiranaNativeAuth } from './nativeAuthPlugin';
 
-export type StoredTokens = { accessToken: string; refreshToken: string };
+export type StoredTokens = {
+  accessToken: string;
+  refreshToken: string;
+  identity?: { user: User; sessionContext: SessionContext | null; mustChangePassword: boolean };
+};
 let nativeTokens: StoredTokens | null = null;
 let committedBundle: StoredTokens | null = null;
 
@@ -39,12 +44,16 @@ export const persistTokens = async (tokens: StoredTokens): Promise<void> => {
     clearPlaintextTokens();
     if (
       committedBundle?.accessToken === tokens.accessToken &&
-      committedBundle.refreshToken === tokens.refreshToken
+      committedBundle.refreshToken === tokens.refreshToken &&
+      (!tokens.identity || committedBundle.identity === tokens.identity)
     )
       return;
-    await KiranaNativeAuth.setSecureValue({ key: BUNDLE_KEY, value: JSON.stringify(tokens) });
-    nativeTokens = tokens;
-    committedBundle = tokens;
+    // Rotation writes token pairs without replacing their authenticated identity.
+    const identity = tokens.identity ?? committedBundle?.identity;
+    const bundle = identity ? { ...tokens, identity } : tokens;
+    await KiranaNativeAuth.setSecureValue({ key: BUNDLE_KEY, value: JSON.stringify(bundle) });
+    nativeTokens = bundle;
+    committedBundle = bundle;
     await Promise.all([
       KiranaNativeAuth.removeSecureValue({ key: ACCESS_KEY }),
       KiranaNativeAuth.removeSecureValue({ key: REFRESH_KEY }),
@@ -61,7 +70,11 @@ export const hydrateTokens = async (): Promise<StoredTokens | null> => {
     try {
       const parsed = JSON.parse(bundle.value) as Partial<StoredTokens>;
       if (parsed.accessToken && parsed.refreshToken) {
-        nativeTokens = { accessToken: parsed.accessToken, refreshToken: parsed.refreshToken };
+        nativeTokens = {
+          accessToken: parsed.accessToken,
+          refreshToken: parsed.refreshToken,
+          ...(parsed.identity?.user?.id ? { identity: parsed.identity } : {}),
+        };
         committedBundle = nativeTokens;
         return nativeTokens;
       }

@@ -275,3 +275,15 @@ input::-ms-clear {
   border-bottom: 1px solid var(--ion-color-medium);
   font-size: 0.875rem;
 }
+
+.session-recovery::part(scroll) {
+  padding: calc(24px + var(--ion-safe-area-top, 0px)) 20px
+    calc(24px + var(--ion-safe-area-bottom, 0px));
+}
+
+.session-recovery__panel {
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: 20px;
+  text-align: center;
+}

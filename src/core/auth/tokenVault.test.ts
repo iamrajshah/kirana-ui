@@ -90,6 +90,27 @@ describe.each(['android', 'ios'])('tokenVault on %s', (name) => {
     });
   });
 
+  it('restores the encrypted identity after rotation even without browser metadata', async () => {
+    const { persistTokens } = await import('./tokenVault');
+    const identity = {
+      user: { id: 'owner' } as import('@core/types').User,
+      sessionContext: null,
+      mustChangePassword: false,
+    };
+    await persistTokens({ accessToken: 'access', refreshToken: 'refresh', identity });
+    await persistTokens({ accessToken: 'rotated-access', refreshToken: 'rotated-refresh' });
+    const written = secureSet.mock.calls.at(-1)?.[0];
+    secureGet.mockResolvedValueOnce({ value: written.value });
+    localStorage.clear();
+    vi.resetModules();
+    const { hydrateTokens } = await import('./tokenVault');
+    await expect(hydrateTokens()).resolves.toEqual({
+      accessToken: 'rotated-access',
+      refreshToken: 'rotated-refresh',
+      identity,
+    });
+  });
+
   it('does not expose tokens if secure persistence fails', async () => {
     secureSet.mockRejectedValueOnce(new Error('Secure write failed'));
     const { persistTokens, peekTokens } = await import('./tokenVault');

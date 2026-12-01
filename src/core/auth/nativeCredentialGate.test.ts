@@ -35,6 +35,7 @@ describe('native credential commit gate', () => {
     expect(persist).toHaveBeenCalledWith({
       accessToken: 'native-access',
       refreshToken: 'native-refresh',
+      identity: { user: credentials.user, sessionContext: null, mustChangePassword: false },
     });
     finish();
     await pending;
@@ -103,6 +104,7 @@ describe('native credential commit gate', () => {
     expect(persist).toHaveBeenLastCalledWith({
       accessToken: 'second',
       refreshToken: 'native-refresh',
+      identity: { user: credentials.user, sessionContext: null, mustChangePassword: false },
     });
   });
 });

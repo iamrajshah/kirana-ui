@@ -1,11 +1,12 @@
 import { KeyboardNavigation } from '@components/keyboardNavigation';
 import React, { Suspense, lazy, useEffect } from 'react';
 import { Route, Switch } from 'react-router';
-import { IonApp, setupIonicReact } from '@ionic/react';
+import { IonApp, IonContent, IonPage, setupIonicReact } from '@ionic/react';
 import { IonReactRouter } from '@ionic/react-router';
 import { Provider } from 'react-redux';
 import { store } from '@core/store';
 import { useAuthBootstrap } from '@core/auth/useAuthBootstrap';
+import { isNativeAndroid } from '@core/auth/deviceIdentity';
 import { ROUTES } from '@core/constants';
 import { mainLayoutPaths } from '@core/navigation/protectedRoutes';
 import { RootRouteRedirect } from '@core/navigation/RootRouteRedirect';
@@ -68,6 +69,26 @@ const PublicHelpPage = lazy(() =>
 const App: React.FC = () => {
   const { ready: authReady, failed: authFailed, retry: retryAuth } = useAuthBootstrap();
   useEffect(() => {
+    if (!isNativeAndroid()) return;
+    const followVisibleBackButton = (event: Event) => {
+      const button = Array.from(document.querySelectorAll<HTMLElement>('ion-back-button')).find(
+        (element) =>
+          element.getClientRects().length &&
+          !element.closest('.ion-page-hidden, [aria-hidden="true"]') &&
+          !element.hasAttribute('disabled')
+      );
+      if (!button) return;
+      // Overlays and menus keep their Ionic priorities. Use the visible route's
+      // in-app Back control ahead of Ionic's raw browser-history fallback.
+      (
+        event as CustomEvent<{ register: (priority: number, action: () => void) => void }>
+      ).detail.register(1, () => button.click());
+    };
+    document.addEventListener('ionBackButton', followVisibleBackButton);
+    return () => document.removeEventListener('ionBackButton', followVisibleBackButton);
+  }, []);
+
+  useEffect(() => {
     // Load saved language from localStorage
     const savedLanguage = localStorage.getItem('i18nextLng');
     if (savedLanguage && savedLanguage !== i18n.language) {
@@ -78,12 +99,16 @@ const App: React.FC = () => {
   if (authFailed) {
     return (
       <IonApp>
-        <div className="workspace-state" role="alert">
-          <p>{i18n.t('auth.secureSessionUnavailable')}</p>
-          <button type="button" className="mt-4 rounded border px-4 py-2" onClick={retryAuth}>
-            {i18n.t('common.retry')}
-          </button>
-        </div>
+        <IonPage>
+          <IonContent className="session-recovery">
+            <div className="session-recovery__panel" role="alert">
+              <p>{i18n.t('auth.secureSessionUnavailable')}</p>
+              <button type="button" className="mt-4 rounded border px-4 py-2" onClick={retryAuth}>
+                {i18n.t('common.retry')}
+              </button>
+            </div>
+          </IonContent>
+        </IonPage>
       </IonApp>
     );
   }
