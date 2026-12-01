@@ -1,7 +1,7 @@
 import { KeyboardNavigation } from '@components/keyboardNavigation';
 import React, { Suspense, lazy, useEffect } from 'react';
 import { Route, Switch } from 'react-router';
-import { IonApp, setupIonicReact } from '@ionic/react';
+import { IonApp, IonContent, IonPage, setupIonicReact } from '@ionic/react';
 import { IonReactRouter } from '@ionic/react-router';
 import { Provider } from 'react-redux';
 import { store } from '@core/store';
@@ -78,12 +78,16 @@ const App: React.FC = () => {
   if (authFailed) {
     return (
       <IonApp>
-        <div className="workspace-state" role="alert">
-          <p>{i18n.t('auth.secureSessionUnavailable')}</p>
-          <button type="button" className="mt-4 rounded border px-4 py-2" onClick={retryAuth}>
-            {i18n.t('common.retry')}
-          </button>
-        </div>
+        <IonPage>
+          <IonContent className="session-recovery">
+            <div className="session-recovery__panel" role="alert">
+              <p>{i18n.t('auth.secureSessionUnavailable')}</p>
+              <button type="button" className="mt-4 rounded border px-4 py-2" onClick={retryAuth}>
+                {i18n.t('common.retry')}
+              </button>
+            </div>
+          </IonContent>
+        </IonPage>
       </IonApp>
     );
   }

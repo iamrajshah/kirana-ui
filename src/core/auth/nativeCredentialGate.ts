@@ -29,7 +29,15 @@ export const createNativeCredentialGate = (
     const commit = queue.then(async () => {
       if (requestedGeneration !== generation) throw new Error('Sign-in was cancelled');
       if (!accessToken || !refreshToken) throw new Error('Session credentials are incomplete');
-      await persist({ accessToken, refreshToken });
+      await persist({
+        accessToken,
+        refreshToken,
+        identity: {
+          user: payload.tenant ? { ...payload.user, tenant: payload.tenant } : payload.user,
+          sessionContext: payload.sessionContext ?? null,
+          mustChangePassword: payload.isFirstLogin === true,
+        },
+      });
       if (requestedGeneration !== generation) throw new Error('Sign-in was cancelled');
       return next(action);
     });

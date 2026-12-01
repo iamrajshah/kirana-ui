@@ -3,6 +3,7 @@ import { STORAGE_KEYS } from '../constants';
 import type { SessionContext, User } from '../types';
 import type { CommercialAccessSummary } from '@core/commercial';
 import { isNativeMobile } from './deviceIdentity';
+import type { StoredTokens } from './tokenVault';
 
 interface AuthState {
   user: User | null;
@@ -218,11 +219,26 @@ const authSlice = createSlice({
       state.mustChangePassword = false;
       localStorage.setItem(STORAGE_KEYS.MUST_CHANGE_PASSWORD, 'false');
     },
-    hydrateSessionTokens: (
-      state,
-      action: PayloadAction<{ accessToken: string; refreshToken: string } | null>
-    ) => {
-      if (!action.payload || !state.user) return;
+    hydrateSessionTokens: (state, action: PayloadAction<StoredTokens | null>) => {
+      if (!action.payload) return;
+      const identity = action.payload.identity;
+      if (
+        identity &&
+        (state.user?.id !== identity.user.id ||
+          state.user?.tenant?.id !== identity.user.tenant?.id ||
+          !state.sessionContext)
+      ) {
+        state.user = identity.user;
+        state.sessionContext = identity.sessionContext;
+        state.mustChangePassword = identity.mustChangePassword;
+        localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(identity.user));
+        localStorage.setItem(STORAGE_KEYS.SESSION_CONTEXT, JSON.stringify(identity.sessionContext));
+        localStorage.setItem(
+          STORAGE_KEYS.MUST_CHANGE_PASSWORD,
+          String(identity.mustChangePassword)
+        );
+      }
+      if (!state.user) return;
       state.accessToken = action.payload.accessToken;
       state.refreshToken = action.payload.refreshToken;
       state.sessionVersion += 1;
