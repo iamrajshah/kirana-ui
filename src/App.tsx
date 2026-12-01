@@ -6,6 +6,7 @@ import { IonReactRouter } from '@ionic/react-router';
 import { Provider } from 'react-redux';
 import { store } from '@core/store';
 import { useAuthBootstrap } from '@core/auth/useAuthBootstrap';
+import { isNativeAndroid } from '@core/auth/deviceIdentity';
 import { ROUTES } from '@core/constants';
 import { mainLayoutPaths } from '@core/navigation/protectedRoutes';
 import { RootRouteRedirect } from '@core/navigation/RootRouteRedirect';
@@ -67,6 +68,26 @@ const PublicHelpPage = lazy(() =>
 );
 const App: React.FC = () => {
   const { ready: authReady, failed: authFailed, retry: retryAuth } = useAuthBootstrap();
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    const followVisibleBackButton = (event: Event) => {
+      const button = Array.from(document.querySelectorAll<HTMLElement>('ion-back-button')).find(
+        (element) =>
+          element.getClientRects().length &&
+          !element.closest('.ion-page-hidden, [aria-hidden="true"]') &&
+          !element.hasAttribute('disabled')
+      );
+      if (!button) return;
+      // Overlays and menus keep their Ionic priorities. Use the visible route's
+      // in-app Back control ahead of Ionic's raw browser-history fallback.
+      (
+        event as CustomEvent<{ register: (priority: number, action: () => void) => void }>
+      ).detail.register(1, () => button.click());
+    };
+    document.addEventListener('ionBackButton', followVisibleBackButton);
+    return () => document.removeEventListener('ionBackButton', followVisibleBackButton);
+  }, []);
+
   useEffect(() => {
     // Load saved language from localStorage
     const savedLanguage = localStorage.getItem('i18nextLng');

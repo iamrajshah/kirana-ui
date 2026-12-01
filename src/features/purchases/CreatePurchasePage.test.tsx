@@ -80,34 +80,40 @@ vi.mock('../../core/api/firmApi', () => ({
 vi.mock('../../core/api/purchaseApi', () => ({
   useCreatePurchaseMutation: () => [state.createPurchase, { isLoading: false }],
 }));
-vi.mock('../../core/api/productApi', () => ({
-  useLazyGetProductPurchaseCostsQuery: () => [state.loadPurchaseCosts],
-  useLazySearchVariantsQuery: () => [
-    vi.fn(),
-    {
-      data: {
-        data: [
-          {
-            id: '1',
-            product_id: '3',
-            product_name: 'Salt',
-            sku: 'SALT-1',
-            price: 50,
-            gst_percent: 18,
-            hsn_code: '2501',
-          },
-        ],
+vi.mock('../../core/api/productApi', () => {
+  const response = {
+    data: [
+      {
+        id: '1',
+        product_id: '3',
+        product_name: 'Salt',
+        sku: 'SALT-1',
+        price: 50,
+        gst_percent: 18,
+        hsn_code: '2501',
       },
-      isLoading: false,
-    },
-  ],
-}));
+    ],
+  };
+  return {
+    useGetBillingCatalogQuery: () => ({ data: response, isFetching: false }),
+    useLazyGetProductPurchaseCostsQuery: () => [state.loadPurchaseCosts],
+    useLazySearchVariantsQuery: () => [vi.fn(), { currentData: response, isFetching: false }],
+  };
+});
 vi.mock('@core/services/notificationService', () => ({
   default: { warning: vi.fn(), success: vi.fn(), handleApiError: vi.fn() },
 }));
 vi.mock('@components', () => ({
-  SearchBar: ({ onChange }: { onChange: (value: string) => void }) => (
-    <button onClick={() => onChange('sa')}>search test product</button>
+  SearchBar: ({
+    onChange,
+    onKeyDown,
+  }: {
+    onChange: (value: string) => void;
+    onKeyDown: React.KeyboardEventHandler<HTMLButtonElement>;
+  }) => (
+    <button onClick={() => onChange('sa')} onKeyDown={onKeyDown}>
+      search test product
+    </button>
   ),
   Input: ({
     label,
@@ -187,6 +193,18 @@ const selectSalt = async () => {
 };
 
 describe('CreatePurchasePage pending amount', () => {
+  it.each([' ', 'ArrowDown'])(
+    'opens empty product search with %j and closes with Escape',
+    (key) => {
+      render(<CreatePurchasePage />);
+      const search = screen.getByRole('button', { name: 'search test product' });
+      fireEvent.keyDown(search, { key });
+      expect(screen.getByRole('button', { name: /Salt/ })).toBeInTheDocument();
+      fireEvent.keyDown(search, { key: 'Escape' });
+      expect(screen.queryByRole('button', { name: /Salt/ })).not.toBeInTheDocument();
+    }
+  );
+
   it('defaults the purchase invoice to the Kolkata calendar date before dawn', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-11-03T23:59:00.000Z')); // 04 Nov, 05:29 IST

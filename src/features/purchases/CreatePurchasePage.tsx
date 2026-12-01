@@ -37,6 +37,7 @@ import { useGetSuppliersQuery } from '../../core/api/supplierApi';
 import { useCreatePurchaseMutation } from '../../core/api/purchaseApi';
 import { useGetFirmsQuery } from '../../core/api/firmApi';
 import {
+  useGetBillingCatalogQuery,
   useLazyGetProductPurchaseCostsQuery,
   useLazySearchVariantsQuery,
 } from '../../core/api/productApi';
@@ -99,7 +100,7 @@ const CreatePurchasePage: React.FC = () => {
   const pendingAdditions = useRef(new Map<string, { quantity: number; scope: string }>());
   const [pendingAdditionCount, setPendingAdditionCount] = useState(0);
 
-  const [searchVariants, { data: variantsData, isLoading: searchLoading }] =
+  const [searchVariants, { currentData: variantsData, isFetching: typedSearchLoading }] =
     useLazySearchVariantsQuery();
   const [loadPurchaseCosts] = useLazyGetProductPurchaseCostsQuery();
   const { data: suppliersData } = useGetSuppliersQuery({});
@@ -110,7 +111,6 @@ const CreatePurchasePage: React.FC = () => {
   ] = useCreatePurchaseMutation();
 
   const suppliers = useMemo(() => suppliersData?.data || [], [suppliersData]);
-  const variants = (variantsData?.data || []).slice(0, 20);
   const firms = useMemo(() => firmsData?.data.firms || [], [firmsData]);
 
   // Form state
@@ -120,6 +120,14 @@ const CreatePurchasePage: React.FC = () => {
   const [productHighlight, setProductHighlight] = useState(0);
   const searchReady = browseProducts || searchTerm.trim().length >= 2;
   const debouncedSearch = useDebouncedValue(searchTerm, 200);
+  const { data: browseCatalog, isFetching: browseLoading } = useGetBillingCatalogQuery(undefined, {
+    skip: !browseProducts,
+  });
+  const variants = ((browseProducts ? browseCatalog : variantsData)?.data || []).slice(0, 20);
+  const searchLoading = browseProducts
+    ? browseLoading
+    : typedSearchLoading || debouncedSearch !== searchTerm;
+
   const [cart, setCart] = useState<CartItem[]>([]);
   const currentCart = useRef(cart);
   currentCart.current = cart;
@@ -164,10 +172,10 @@ const CreatePurchasePage: React.FC = () => {
   const selectedSupplier = suppliers.find((supplier) => supplier.id === selectedSupplierId);
 
   useEffect(() => {
-    if (browseProducts || debouncedSearch.trim().length >= 2) {
-      void searchVariants({ search: browseProducts ? '' : debouncedSearch.trim() });
+    if (debouncedSearch.trim().length >= 2) {
+      void searchVariants({ search: debouncedSearch.trim() });
     }
-  }, [browseProducts, debouncedSearch, searchVariants]);
+  }, [debouncedSearch, searchVariants]);
 
   const addToCart = async (variant: BillingSearchVariant) => {
     setSearchTerm('');
@@ -578,7 +586,11 @@ const CreatePurchasePage: React.FC = () => {
               value={searchTerm}
               onChange={(val) => {
                 setSearchTerm(val);
-                setBrowseProducts(false);
+                if (val.trim() || (searchTerm && !val)) {
+                  setBrowseProducts(false);
+                } else if (val) {
+                  setBrowseProducts(true);
+                }
                 setProductHighlight(0);
               }}
               debounce={0}
@@ -587,7 +599,7 @@ const CreatePurchasePage: React.FC = () => {
                 if (
                   !searchTerm.trim() &&
                   !browseProducts &&
-                  [' ', 'ArrowDown', 'ArrowUp'].includes(event.key)
+                  (event.code === 'Space' || [' ', 'ArrowDown', 'ArrowUp'].includes(event.key))
                 ) {
                   event.preventDefault();
                   setBrowseProducts(true);
