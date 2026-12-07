@@ -21,6 +21,7 @@ import { apiErrorMessage } from '@core/services/notificationService';
 import { useTheme } from '../../contexts/useTheme';
 import { useHistory } from 'react-router-dom';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { isIOSStoreBuild } from '@core/constants/storeBuild';
 import { DemoProvisioningPanel } from './DemoProvisioningPanel';
 import { useGetPublicProductQuery } from '@core/api/lifecycleApi';
 import { getDeviceDescriptor } from '@core/auth/deviceIdentity';
@@ -367,7 +368,9 @@ export const LoginPage: React.FC = () => {
                   }}
                 />
               )}
-              {productInformation ? (
+              {isIOSStoreBuild ? (
+                <p className="text-sm text-[var(--ion-color-medium)]">{t('auth.storeSignInHelp')}</p>
+              ) : productInformation ? (
                 <GoogleSignInButton
                   onCredential={handleGoogleCredential}
                   onCancel={handleGoogleCancel}

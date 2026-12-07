@@ -5,6 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SubscriptionAccountPage } from './SubscriptionAccountPage';
 
 const requestDeletion = vi.fn();
+const store = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@core/constants/storeBuild', () => ({
+  get isIOSStoreBuild() {
+    return store.enabled;
+  },
+}));
 const session = {
   selected: { userId: '1', tenantId: '2' },
   memberships: [{ userId: '1', tenantId: '2', tenantName: 'My Shop', active: true }],
@@ -126,9 +132,19 @@ vi.mock('@components', () => ({
   },
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  store.enabled = false;
+});
 
 describe('SubscriptionAccountPage', () => {
+  it('keeps account deletion and hides paid-plan comparison in the iOS store build', () => {
+    store.enabled = true;
+    render(<SubscriptionAccountPage />);
+    expect(screen.queryByRole('heading', { name: 'account.plans' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'account.deletion' })).toBeTruthy();
+  });
+
   it('shows lifecycle guidance and server-priced annual plans by default', () => {
     render(<SubscriptionAccountPage />);
     expect(screen.getByText('account.lifecycle.TRIALING')).toBeTruthy();

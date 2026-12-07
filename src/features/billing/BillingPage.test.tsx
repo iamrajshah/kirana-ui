@@ -314,7 +314,9 @@ vi.mock('@ionic/react', () => {
     IonItem,
     IonIcon: () => null,
     IonPage: Container,
-    IonContent: Container,
+    IonContent: ({ children, onIonScroll }: PropsWithChildren<{ onIonScroll?: () => void }>) => (
+      <div data-testid="billing-scroll" onScroll={onIonScroll}>{children}</div>
+    ),
     IonCard: Container,
     IonCardContent: Container,
     IonLabel: Container,
@@ -428,6 +430,18 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+it('keeps the touch customer picker open when the bill scrolls', async () => {
+  vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }));
+  try {
+    render(<BillingPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'billing.attachCustomer' }));
+    fireEvent.scroll(screen.getByTestId('billing-scroll'));
+    expect(screen.getByRole('textbox', { name: 'billing.searchCustomerPlaceholder' })).toBeTruthy();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 it('waits for two debounced characters before searching customers', async () => {
   render(<BillingPage />);

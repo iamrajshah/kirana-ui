@@ -8,7 +8,8 @@ import {
   IonRouterOutlet,
   IonSplitPane,
 } from '@ionic/react';
-import { Route, useLocation } from 'react-router';
+import { Redirect, Route, useLocation } from 'react-router';
+import { isIOSStoreBuild } from '@core/constants/storeBuild';
 import { useTranslation } from 'react-i18next';
 import { ROUTES } from '@core/constants';
 import { useAppSelector } from '../core/hooks';
@@ -241,7 +242,13 @@ export const MainLayout: React.FC = () => {
                 path={ROUTES.ACCOUNT}
                 render={() => renderPage(SubscriptionAccountPage)}
               />
-              <Route exact path={ROUTES.ACCOUNT_RENEWAL} render={() => renderPage(RenewalPage)} />
+              <Route
+                exact
+                path={ROUTES.ACCOUNT_RENEWAL}
+                render={() =>
+                  isIOSStoreBuild ? <Redirect to={ROUTES.ACCOUNT} /> : renderPage(RenewalPage)
+                }
+              />
               <Route
                 exact
                 path={ROUTES.ACCOUNT_EXPORT}

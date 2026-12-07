@@ -1,3 +1,4 @@
+import { isNativeMobile } from '@core/auth/deviceIdentity';
 import { hasPermission } from '@core/permissions/permissions';
 import './counterWork.translations';
 import { LazyQuickProductCreate as QuickProductCreate } from '@components/LazyQuickCreate';
@@ -1530,9 +1531,15 @@ const BillingWorkspacePage: React.FC = () => {
         }
       />
       <IonContent
-        scrollEvents={showCustomerSearch}
+        scrollEvents={showCustomerSearch && !isNativeMobile()}
         onIonScroll={() => {
-          if (!showQuickCustomer) setShowCustomerSearch(false);
+          if (
+            !showQuickCustomer &&
+            !isNativeMobile() &&
+            !window.matchMedia?.('(pointer: coarse)').matches
+          ) {
+            setShowCustomerSearch(false);
+          }
         }}
       >
         <Loading
