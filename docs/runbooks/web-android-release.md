@@ -102,8 +102,25 @@ protected release keystore, signed AAB, physical-device pass and Google
 Credential Manager/OAuth proof remain release gates. A successful web release
 must never be reused as Android proof.
 
-## iOS status
+## iOS App Store build
 
-Do not generate or submit an iOS release candidate yet. The provider-neutral
-identity model is ready, but the product still needs Sign in with Apple or a
-documented valid exception plus Apple account-deletion compliance.
+Use `npm run ios:sync:store` to build and sync App Store assets before creating
+the distribution-signed archive in Xcode. Use `npm run ios:sync` for the
+development channel. The App Store build uses Kirana phone OTP signup and
+password sign-in. It keeps subscription status, account support, data export
+and account deletion available. Paid-plan comparison and off-app renewal
+actions are hidden, including direct access to the renewal screen.
+
+Owners who previously signed in through Google can ask an authorized platform
+operator to issue a temporary password for the existing shop. The existing
+owner-password reset requires reauthentication and an audit reason. The owner
+changes the temporary password at first sign-in. Verify the account, roles and
+shop name after that change. Creating a new trial does not recover an existing
+shop.
+
+Use the exact distribution build in TestFlight. Verify OTP enrollment,
+password login, owner password recovery, account deletion initiation and
+processing, and the absence of a Google or renewal action. Supply a dedicated
+review shop with durable, least-privilege access and documented checkout steps.
+Check App Privacy, age rating, support and deletion URLs in App Store Connect
+before submitting.

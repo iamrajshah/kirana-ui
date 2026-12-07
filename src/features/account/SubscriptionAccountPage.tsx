@@ -8,6 +8,7 @@ import { Button } from '@components';
 import { useAppSelector } from '@core/hooks';
 import { selectCurrentUser, selectSessionContext } from '@core/auth/authSlice';
 import { ROUTES } from '@core/constants';
+import { isIOSStoreBuild } from '@core/constants/storeBuild';
 import {
   commercialFromSession,
   useCreateSupportRequestMutation,
@@ -112,7 +113,7 @@ export const SubscriptionAccountPage: React.FC = () => {
             {access && (
               <p className="mt-1 text-sm">{t('account.currentPlan', { plan: access.planCode })}</p>
             )}
-            {currentUser?.roles?.includes('OWNER') && (
+            {!isIOSStoreBuild && currentUser?.roles?.includes('OWNER') && (
               <a
                 className="mt-4 inline-block rounded-lg bg-[var(--ion-color-primary)] px-4 py-2 font-semibold text-white"
                 href={ROUTES.ACCOUNT_RENEWAL}
@@ -125,6 +126,7 @@ export const SubscriptionAccountPage: React.FC = () => {
           <section
             className="rounded-2xl bg-[var(--ion-card-background)] p-5 shadow-sm"
             aria-labelledby="plans-heading"
+            hidden={isIOSStoreBuild}
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 id="plans-heading" className="text-2xl font-semibold">

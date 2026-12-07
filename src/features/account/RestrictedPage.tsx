@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useAppSelector } from '@core/hooks';
 import { selectCurrentUser, selectCommercialAccess } from '@core/auth/authSlice';
 import { ROUTES } from '@core/constants';
+import { isIOSStoreBuild } from '@core/constants/storeBuild';
 import { useGetCommercialAccessQuery } from '@core/api/subscriptionApi';
 import { ProvisioningRecoveryPage } from './ProvisioningRecoveryPage';
 
@@ -37,7 +38,13 @@ export const RestrictedPage: React.FC = () => {
             </p>
             <h1 className="mt-2 text-3xl font-bold">{t('restricted.title')}</h1>
             <p className="mt-3">
-              {owner ? t('restricted.ownerDescription') : t('restricted.staffDescription')}
+              {t(
+                isIOSStoreBuild
+                  ? 'restricted.storeDescription'
+                  : owner
+                    ? 'restricted.ownerDescription'
+                    : 'restricted.staffDescription'
+              )}
             </p>
             {access ? (
               <p className="mt-3 rounded-xl border p-3 text-sm">
@@ -47,12 +54,14 @@ export const RestrictedPage: React.FC = () => {
             <div className="mt-6 flex flex-wrap gap-3">
               {owner ? (
                 <>
-                  <Link
-                    className="rounded-lg bg-[var(--ion-color-primary)] px-5 py-3 font-semibold text-white"
-                    to={ROUTES.ACCOUNT_RENEWAL}
-                  >
-                    {t('restricted.renew')}
-                  </Link>
+                  {!isIOSStoreBuild && (
+                    <Link
+                      className="rounded-lg bg-[var(--ion-color-primary)] px-5 py-3 font-semibold text-white"
+                      to={ROUTES.ACCOUNT_RENEWAL}
+                    >
+                      {t('restricted.renew')}
+                    </Link>
+                  )}
                   <Link className="rounded-lg border px-5 py-3 font-semibold" to={ROUTES.ACCOUNT}>
                     {t('restricted.account')}
                   </Link>

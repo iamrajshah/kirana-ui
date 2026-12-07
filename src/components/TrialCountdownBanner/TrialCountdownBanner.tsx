@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { useAppSelector } from '@core/hooks';
 import { selectCommercialAccess } from '@core/auth/authSlice';
 import { ROUTES } from '@core/constants';
+import { isIOSStoreBuild } from '@core/constants/storeBuild';
 import { MINUTE_MS, trialCountdown } from './trialCountdown';
 import './TrialCountdownBanner.css';
 
@@ -42,7 +43,7 @@ export const TrialCountdownBanner: React.FC = () => {
     >
       <span className="trial-countdown__label">{t('trialBanner.label')}</span>
       <strong>{remaining}</strong>
-      <Link to={ROUTES.ACCOUNT}>{t('trialBanner.viewPlans')}</Link>
+      <Link to={ROUTES.ACCOUNT}>{t(isIOSStoreBuild ? 'account.title' : 'trialBanner.viewPlans')}</Link>
     </aside>
   );
 };

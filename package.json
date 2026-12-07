@@ -23,7 +23,8 @@
     "test:android-compat": "node --test scripts/patch-capacitor-share-android.checks.mjs",
     "android:sync": "npm run patch:android-dependencies && npm run build && cap sync android",
     "android:verify": "npm run test:android-compat && cd android && ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug",
-    "ios:sync": "npm run build && cap sync ios"
+    "ios:sync": "npm run build && cap sync ios",
+    "ios:sync:store": "VITE_IOS_STORE_BUILD=true VITE_GOOGLE_ENTRY_ENABLED=false npm run ios:sync"
   },
   "dependencies": {
     "@capacitor-community/barcode-scanner": "^4.0.1",

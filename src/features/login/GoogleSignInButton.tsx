@@ -3,6 +3,7 @@ import { NativeGoogleCredentialProvider, WebGoogleIdentityProvider } from './goo
 import { useTranslation } from 'react-i18next';
 import { isNativeAndroid, isNativeIOS } from '@core/auth/deviceIdentity';
 import { KiranaNativeAuth } from '@core/auth/nativeAuthPlugin';
+import { isIOSStoreBuild } from '@core/constants/storeBuild';
 
 export const GoogleSignInButton: React.FC<{
   onCredential: (credential: string, source: 'web' | 'android' | 'ios') => void;
@@ -12,7 +13,7 @@ export const GoogleSignInButton: React.FC<{
   const { t } = useTranslation();
   const target = useRef<HTMLDivElement>(null);
   const clientId = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID;
-  const entryEnabled = import.meta.env.VITE_GOOGLE_ENTRY_ENABLED === 'true';
+  const entryEnabled = !isIOSStoreBuild && import.meta.env.VITE_GOOGLE_ENTRY_ENABLED === 'true';
 
   useEffect(() => {
     if (!entryEnabled || !target.current || !clientId) return;

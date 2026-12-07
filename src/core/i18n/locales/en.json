@@ -161,6 +161,7 @@
     "networkError": "Network error. Please check your connection.",
     "temporaryPasswordHelp": "Using a temporary password? After sign-in, you will be asked to create your own password.",
     "or": "or",
+    "storeSignInHelp": "Previously signed in with Google? Contact Kirana Support for password access to your existing shop.",
     "googleSignIn": "Google sign in",
     "googleLoading": "Signing in with Google...",
     "googleCancelled": "Google sign-in was cancelled.",
@@ -349,6 +350,7 @@
   "restricted": {
     "eyebrow": "Shop access",
     "title": "Your records are safe",
+    "storeDescription": "Shop operations are paused. Review your account or ask the shop owner for help.",
     "ownerDescription": "Shop operations are paused. Renew your plan or review your account to restore access.",
     "staffDescription": "Shop operations are paused. Please ask the shop owner to renew the plan.",
     "status": "{{plan}} plan · {{state}}",
