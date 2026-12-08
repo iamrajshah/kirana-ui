@@ -40,6 +40,8 @@ import './index.css';
 /* i18n */
 import './core/i18n';
 
+const CounterPage = lazy(() => import('./features/offline/CounterPage'));
+
 setupIonicReact({
   mode: 'md', // Material Design mode for consistency
 });
@@ -66,6 +68,11 @@ const LegalPage = lazy(() =>
 const PublicHelpPage = lazy(() =>
   import('@features/legal/PublicHelpPage').then((module) => ({ default: module.PublicHelpPage }))
 );
+
+const CounterStatus = React.lazy(() =>
+  import('./features/offline/CounterStatus').then((m) => ({ default: m.CounterStatus }))
+);
+
 const App: React.FC = () => {
   const { ready: authReady, failed: authFailed, retry: retryAuth } = useAuthBootstrap();
   useEffect(() => {
@@ -136,7 +143,19 @@ const App: React.FC = () => {
             }
           >
             <IonReactRouter>
+              <Suspense fallback={null}>
+                <CounterStatus />
+              </Suspense>
               <Switch>
+                <Route
+                  exact
+                  path="/offline-counter"
+                  render={() => (
+                    <PrivateRoute commercialFeature="BILLING">
+                      <CounterPage />
+                    </PrivateRoute>
+                  )}
+                />
                 <Route exact path={ROUTES.LOGIN} component={LoginPage} />
                 <Route exact path={ROUTES.PLATFORM_LOGIN} component={PlatformLoginPage} />
                 <Route exact path={ROUTES.PLATFORM_TENANTS} component={PlatformTenantsPage} />

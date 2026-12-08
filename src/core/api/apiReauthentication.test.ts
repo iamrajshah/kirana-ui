@@ -133,6 +133,19 @@ describe('API refresh coordination', () => {
     expect(calls.filter((url) => url.includes('/subscription/access'))).toHaveLength(1);
   });
 
+  it('preserves the cashier session when a token refresh encounters a transient outage', async () => {
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input);
+      return url.includes('/auth/refresh-token') ? response({}, 503) : response({}, 401);
+    });
+    const store = createStore();
+    await expect(
+      store.dispatch(probeApi.endpoints.protectedProbe.initiate(3)).unwrap()
+    ).rejects.toMatchObject({ status: 503 });
+    expect(store.getState().auth.user?.id).toBe('1');
+    expect(store.getState().auth.accessToken).toBe('expired-access');
+  });
+
   it('leaves public authentication 401 responses to the login surface', async () => {
     vi.mocked(fetch).mockImplementation(async () =>
       response({ message: 'Invalid Google credential' }, 401)

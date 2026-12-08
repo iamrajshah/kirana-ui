@@ -187,9 +187,13 @@ const synchronizeSessionState = (
   return synchronization;
 };
 
-let refreshInFlight: { snapshot: AuthSnapshot; promise: Promise<boolean> } | null = null;
+type RefreshOutcome = boolean | 'unavailable';
+let refreshInFlight: { snapshot: AuthSnapshot; promise: Promise<RefreshOutcome> } | null = null;
 
-const refreshSession = (api: QueryApi, extraOptions: QueryExtraOptions): Promise<boolean> => {
+const refreshSession = (
+  api: QueryApi,
+  extraOptions: QueryExtraOptions
+): Promise<RefreshOutcome> => {
   const snapshot = readAuthSnapshot(api);
   if (!snapshot) {
     notificationService.error('Session expired. Please login again.');
@@ -222,6 +226,15 @@ const refreshSession = (api: QueryApi, extraOptions: QueryExtraOptions): Promise
       | { data?: { accessToken?: string; refreshToken?: string } }
       | undefined;
     if (!payload?.data?.accessToken || !payload.data.refreshToken) {
+      const status = refreshResult.error?.status;
+      if (
+        !isNativeMobile() &&
+        (status === 'FETCH_ERROR' ||
+          status === 'TIMEOUT_ERROR' ||
+          status === 429 ||
+          (typeof status === 'number' && status >= 500))
+      )
+        return 'unavailable' as const;
       if (isCurrentSession(api, snapshot)) {
         notificationService.error('Session expired. Please login again.');
         api.dispatch(logout());
@@ -376,7 +389,15 @@ const baseQueryWithReauth: BaseQueryFn<ApiRequestArgs, unknown, FetchBaseQueryEr
       }
       // Handle different error types
       if (result.error.status === 401 && !skipReauth) {
-        if (await refreshSession(api, extraOptions)) {
+        const refreshed = await refreshSession(api, extraOptions);
+        if (refreshed === 'unavailable')
+          return {
+            error: {
+              status: 503,
+              data: { message: 'Could not reach the sign-in service. Try again when connected.' },
+            },
+          };
+        if (refreshed) {
           result = await baseQuery(requestArgs, api, extraOptions);
         }
       } else if (!suppressErrorToast && !(skipReauth && result.error.status === 401)) {

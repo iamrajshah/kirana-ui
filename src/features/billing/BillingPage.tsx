@@ -1542,6 +1542,7 @@ const BillingWorkspacePage: React.FC = () => {
           }
         }}
       >
+        {!isNativeMobile() && deviceWrite && <button className="ion-margin-start" onClick={() => history.push('/offline-counter')}>{t('offlineCounter.title')}</button>}
         <Loading
           overlay
           isOpen={

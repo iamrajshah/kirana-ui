@@ -1,4 +1,7 @@
 {
+  "offlineCounter": {
+    "title": "Offline counter"
+  },
   "commercial": {
     "suspended": "Shop access is suspended. Contact support.",
     "readOnly": "Your shop is read-only. Please renew to make changes.",
