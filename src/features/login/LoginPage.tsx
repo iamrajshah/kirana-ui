@@ -25,9 +25,13 @@ import { isIOSStoreBuild } from '@core/constants/storeBuild';
 import { DemoProvisioningPanel } from './DemoProvisioningPanel';
 import { useGetPublicProductQuery } from '@core/api/lifecycleApi';
 import { getDeviceDescriptor } from '@core/auth/deviceIdentity';
+
+import { isNativeMobile } from '@core/auth/deviceIdentity';
 import { readDeviceLimit } from '@core/auth/deviceLimit';
 import type { DeviceLimitDetails } from '@core/api/authApi';
 import { DeviceLimitDialog } from './DeviceLimitDialog';
+
+const LockedCounterExport = React.lazy(() => import('../offline/LockedCounterExport'));
 
 export const LoginPage: React.FC = () => {
   const { t, i18n } = useTranslation();
@@ -485,6 +489,11 @@ export const LoginPage: React.FC = () => {
             });
           }}
         />
+        {!isNativeMobile() && (
+          <React.Suspense fallback={null}>
+            <LockedCounterExport onError={setError} />
+          </React.Suspense>
+        )}
       </IonContent>
     </IonPage>
   );

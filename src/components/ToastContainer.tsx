@@ -1,20 +1,32 @@
-import React, { useEffect, useState } from 'react';
-import { IonToast } from '@ionic/react';
-import { notificationService, ToastMessage } from '../core/services/notificationService';
-import { checkmarkCircle, closeCircle, informationCircle, warning } from 'ionicons/icons';
+import React, { useCallback, useEffect, useState } from 'react';
+import { notificationService, type ToastMessage } from '../core/services/notificationService';
+import { isNativeMobile } from '@core/auth/deviceIdentity';
 import './validation.css';
-import { useTranslation } from 'react-i18next';
 
+const ToastList = React.lazy(() => import('./ToastList'));
 const ToastContainer: React.FC = () => {
-  const { t } = useTranslation();
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [toasts, setToasts] = useState<(ToastMessage & { billingWeb: boolean })[]>([]);
 
   useEffect(() => {
     const unsubscribe = notificationService.subscribe((toast) => {
-      setToasts((prev) => [
-        ...prev.filter((item) => item.duration !== 0 || toast.duration !== 0),
-        toast,
-      ]);
+      const billingWeb =
+        !isNativeMobile() && ['/billing', '/offline-counter'].includes(window.location.pathname);
+      setToasts((prev) => {
+        if (
+          billingWeb &&
+          prev.some(
+            (item) =>
+              item.type === toast.type &&
+              item.message === toast.message &&
+              item.duration === toast.duration
+          )
+        )
+          return prev;
+        return [
+          ...prev.filter((item) => item.duration !== 0 || toast.duration !== 0),
+          { ...toast, billingWeb },
+        ];
+      });
     });
 
     return unsubscribe;
@@ -49,62 +61,15 @@ const ToastContainer: React.FC = () => {
     };
   }, []);
 
-  const handleDismiss = (toastId: string) => {
+  const handleDismiss = useCallback((toastId: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== toastId));
-  };
+  }, []);
 
-  const getToastIcon = (type: ToastMessage['type']) => {
-    switch (type) {
-      case 'success':
-        return checkmarkCircle;
-      case 'error':
-        return closeCircle;
-      case 'warning':
-        return warning;
-      case 'info':
-        return informationCircle;
-      default:
-        return informationCircle;
-    }
-  };
-
-  const getToastColor = (type: ToastMessage['type']) => {
-    switch (type) {
-      case 'success':
-        return 'success';
-      case 'error':
-        return 'danger';
-      case 'warning':
-        return 'warning';
-      case 'info':
-        return 'primary';
-      default:
-        return 'medium';
-    }
-  };
-
+  if (!toasts.length) return null;
   return (
-    <>
-      {toasts.map((toast) => (
-        <IonToast
-          key={toast.id}
-          isOpen={true}
-          message={toast.message}
-          duration={toast.duration ?? 3000}
-          cssClass={toast.duration === 0 ? 'validation-toast' : undefined}
-          position="bottom"
-          color={getToastColor(toast.type)}
-          icon={getToastIcon(toast.type)}
-          onDidDismiss={() => handleDismiss(toast.id)}
-          buttons={[
-            {
-              text: t('common.dismiss'),
-              role: 'cancel',
-            },
-          ]}
-        />
-      ))}
-    </>
+    <React.Suspense fallback={null}>
+      <ToastList toasts={toasts} handleDismiss={handleDismiss} />
+    </React.Suspense>
   );
 };
 

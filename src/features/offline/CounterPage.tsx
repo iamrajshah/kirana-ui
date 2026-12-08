@@ -1,7 +1,10 @@
 import i18n from './counterTranslations';
 import React, { useEffect, useRef, useState } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { Link } from 'react-router-dom';
+import { vaultReady } from './counterVault';
+import { CounterRecovery } from './CounterRecovery';
+import { CounterReceipt } from './CounterReceipt';
+import { printReceipt } from './printReceipt';
+import { Link, useHistory, useLocation } from 'react-router-dom';
 import { IonPage, IonContent } from '@ionic/react';
 import {
   blank,
@@ -15,7 +18,14 @@ import {
   type Snapshot,
   type Line,
 } from './counterJournal';
-import { finish, prepare, useCounterKey, wake, message } from './counterSync';
+import {
+  resumeCounter,
+  finish,
+  updateCounterPreferences,
+  useCounterKey,
+  wake,
+  message,
+} from './counterSync';
 import './counter.css';
 
 const money = (paise: number) => '₹' + (paise / 100).toFixed(2);
@@ -23,150 +33,23 @@ function parseCash(text: string) {
   if (!/^\d+(\.\d{1,2})?$/.test(text)) throw Error(i18n.t('offlineCounter.badCash'));
   return Math.round(Number(text) * 100);
 }
-export function CounterReceipt({ s, e }: { s: Snapshot; e: Entry }) {
-  const customer = s.customers.find((c) => c.id === e.customer);
-  const priced = e.lines.map((line) => ({ ...priceLine(s, line), quantity: line.quantity }));
-  const intra = (customer?.state_code ?? s.seller.state_code) === s.seller.state_code;
-  const gst = priced.reduce((sum, line) => sum + line.tax, 0);
-  const central = priced.reduce((sum, line) => sum + Math.floor(line.tax / 2), 0);
-  const savings = priced.reduce(
-    (sum, line) =>
-      sum +
-      (line.product.mrp === null ? 0 : Math.max(0, line.product.mrp * line.quantity - line.total)),
-    0
-  );
-  return (
-    <article aria-label={i18n.t('offlineCounter.issuedReceipt')}>
-      <h2>{s.seller.supplier_name}</h2>
-      <p>
-        {s.seller.address_line1} {s.seller.phone}
-      </p>
-      <h3>
-        {e.collectInvoice
-          ? i18n.t('offlineCounter.collectionReceipt')
-          : s.mode === 'GST_TAX_INVOICE'
-            ? i18n.t('offlineCounter.taxInvoice')
-            : i18n.t('offlineCounter.salesReceipt')}
-      </h3>
-      <p>
-        {s.numbers[e.seq - 1]} ·{' '}
-        {new Date(e.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
-      </p>
-      {s.mode === 'GST_TAX_INVOICE' && (
-        <p>
-          {' '}
-          {i18n.t('offlineCounter.gstin')} {s.seller.gstin} {i18n.t('offlineCounter.supply')}{' '}
-          {customer?.state_code ?? s.seller.state_code}
-        </p>
-      )}
-      <p>
-        {customer?.name ?? i18n.t('offlineCounter.walkInCustomer')} {customer?.gstin}
-      </p>
-      {e.collectInvoice ? (
-        <p>
-          {i18n.t('offlineCounter.paymentFor')} {e.collectInvoice}
-        </p>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>{i18n.t('offlineCounter.item')}</th>
-              <th>{i18n.t('offlineCounter.qty')}</th>
-              <th>{i18n.t('offlineCounter.rate')}</th>
-              <th>{i18n.t('offlineCounter.tax')}</th>
-              <th>{i18n.t('offlineCounter.amount')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {e.lines.map((line) => {
-              const { product, tax, total } = priceLine(s, line);
-              return (
-                <tr key={line.id}>
-                  <td>
-                    {product.name}
-                    {s.mode === 'GST_TAX_INVOICE' && (
-                      <small>
-                        {' '}
-                        {i18n.t('offlineCounter.hsn')} {product.hsn} {i18n.t('offlineCounter.gst')}{' '}
-                        {product.gst / 100}%
-                      </small>
-                    )}
-                  </td>
-                  <td>{line.quantity}</td>
-                  <td>{money(product.price)}</td>
-                  <td>{money(tax)}</td>
-                  <td>{money(total)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-      {gst > 0 && (
-        <p>
-          {intra ? (
-            <>
-              {' '}
-              {i18n.t('offlineCounter.cgst')} {money(central)} {i18n.t('offlineCounter.sgst')}{' '}
-              {money(gst - central)}
-            </>
-          ) : (
-            <>
-              {i18n.t('offlineCounter.igst')} {money(gst)}
-            </>
-          )}
-        </p>
-      )}
-      {savings > 0 && (
-        <p>
-          {i18n.t('offlineCounter.savings')} {money(savings)}
-        </p>
-      )}
-      <p>
-        {' '}
-        {i18n.t('offlineCounter.total')} <b>{money(e.total)}</b>
-      </p>
-      <p>
-        {' '}
-        {i18n.t('offlineCounter.cashReceived')} <b>{money(e.cash)}</b>
-      </p>
-      {e.total > e.cash && (
-        <p>
-          {' '}
-          {i18n.t('offlineCounter.addedKhata')} <b>{money(e.total - e.cash)}</b>
-        </p>
-      )}
-      {s.seller.footer && <p>{s.seller.footer}</p>}
-    </article>
-  );
-}
-function printReceipt(s: Snapshot, e: Entry) {
-  document.querySelector('iframe[data-counter-print]')?.remove();
-  const frame = document.createElement('iframe');
-  frame.dataset.counterPrint = 'true';
-  frame.title = i18n.t('offlineCounter.printable');
-  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0';
-  frame.onload = () => {
-    frame.contentWindow?.focus();
-    frame.contentWindow?.print();
-  };
-  frame.srcdoc =
-    '<!doctype html><html><head><meta charset="utf-8"><title>Kirana counter receipt</title><style>body{font:12px system-ui;color:#111}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:3px}small{display:block}@page{margin:7mm}</style></head><body>' +
-    renderToStaticMarkup(<CounterReceipt s={s} e={e} />) +
-    '</body></html>';
-  document.body.appendChild(frame);
-}
 export default function CounterPage() {
   const key = useCounterKey();
   return <CounterWorkspace key={key} owner={key} />;
 }
 function CounterWorkspace({ owner: key }: { owner: string }) {
+  const history = useHistory();
+  const location = useLocation<{ fromBilling?: boolean }>();
   const [j, setJ] = useState<Journal>(blank(''));
   const [busy, setBusy] = useState(false),
     lock = useRef(false);
-  const [error, setError] = useState(''),
-    [units, setUnits] = useState('5'),
-    [existing, setExisting] = useState(false);
+  const [units, setUnits] = useState('5');
+  const [collectExisting, setCollectExisting] = useState(false);
+  useEffect(() => {
+    setUnits(String(j.preferences?.units ?? 5));
+    setCollectExisting(j.preferences?.collectExisting ?? false);
+  }, [j.id, j.preferences?.units, j.preferences?.collectExisting]);
+  const [error, setError] = useState('');
   const [customer, setCustomer] = useState(''),
     [search, setSearch] = useState(''),
     [cart, setCart] = useState<Line[]>([]);
@@ -179,7 +62,7 @@ function CounterWorkspace({ owner: key }: { owner: string }) {
   useEffect(() => {
     let active = true;
     const read = () => {
-      if (key)
+      if (key && vaultReady(key))
         void readJournal(key)
           .then((v) => {
             if (active) setJ(v);
@@ -190,11 +73,13 @@ function CounterWorkspace({ owner: key }: { owner: string }) {
     };
     read();
     window.addEventListener('kirana-counter-change', read);
+    window.addEventListener('kirana-vault-ready', read);
     const interval = setInterval(() => setNow(Date.now()), 15000);
     return () => {
       active = false;
       clearInterval(interval);
       window.removeEventListener('kirana-counter-change', read);
+      window.removeEventListener('kirana-vault-ready', read);
     };
   }, [key]);
   const s = j.id === key ? j.snapshot : undefined;
@@ -266,40 +151,32 @@ function CounterWorkspace({ owner: key }: { owner: string }) {
     <IonPage>
       <IonContent>
         <main className="offline-counter">
-          <Link to="/billing">{i18n.t('offlineCounter.back')}</Link>
-          <h1>{i18n.t('offlineCounter.title')}</h1>
+          <Link
+            to="/billing"
+            onClick={(event) => {
+              if (location.state?.fromBilling) {
+                event.preventDefault();
+                history.goBack();
+              }
+            }}
+          >
+            {i18n.t('offlineCounter.back')}
+          </Link>
+          <h1>{i18n.t('offlineCounter.records')}</h1>
+          {key && <CounterRecovery />}
           {(error || j.error) && <p role="alert">{error || j.error}</p>}
           {!key ? (
             <p>{i18n.t('offlineCounter.signIn')}</p>
           ) : !s ? (
             <section>
-              <h2>{i18n.t('offlineCounter.prepareOnline')}</h2>
-              <p> {i18n.t('offlineCounter.reserveHelp')} </p>
-              <label>
-                {' '}
-                {i18n.t('offlineCounter.reserveUnits')}{' '}
-                <input
-                  type="number"
-                  min="1"
-                  max="100"
-                  value={units}
-                  onChange={(e) => setUnits(e.target.value)}
-                />
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={existing}
-                  onChange={(e) => setExisting(e.target.checked)}
-                />{' '}
-                {i18n.t('offlineCounter.reserveDebts')}{' '}
-              </label>
+              <p role="status">
+                {i18n.t(j.paused ? 'offlineCounter.paused' : 'offlineCounter.preparing')}
+              </p>
               <button
                 disabled={busy || !key}
-                onClick={() => perform(() => prepare(key, Number(units), existing))}
+                onClick={() => (j.paused ? perform(() => resumeCounter(key)) : wake())}
               >
-                {' '}
-                {i18n.t('offlineCounter.prepare')}{' '}
+                {i18n.t(j.paused ? 'offlineCounter.resume' : 'common.retry')}
               </button>
             </section>
           ) : (
@@ -523,6 +400,48 @@ function CounterWorkspace({ owner: key }: { owner: string }) {
                     </button>
                   ))}
               </section>
+              <details>
+                <summary>{i18n.t('offlineCounter.preferences')}</summary>
+                <p>{i18n.t('offlineCounter.reserveHelp')}</p>
+                <label>
+                  {i18n.t('offlineCounter.reserveUnits')}
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    value={units}
+                    onChange={(event) => setUnits(event.target.value)}
+                  />
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={collectExisting}
+                    onChange={(event) => setCollectExisting(event.target.checked)}
+                  />
+                  {i18n.t('offlineCounter.reserveDebts')}
+                </label>
+                <button
+                  disabled={
+                    busy ||
+                    !navigator.onLine ||
+                    !!j.offlineSince ||
+                    !!j.error ||
+                    j.closing ||
+                    j.entries.length !== j.acknowledged ||
+                    !Number.isInteger(Number(units)) ||
+                    Number(units) < 1 ||
+                    Number(units) > 100 ||
+                    (Number(units) === (j.preferences?.units ?? 5) &&
+                      collectExisting === (j.preferences?.collectExisting ?? false))
+                  }
+                  onClick={() =>
+                    perform(() => updateCounterPreferences(key, Number(units), collectExisting))
+                  }
+                >
+                  {i18n.t('common.save')}
+                </button>
+              </details>
               <button
                 disabled={
                   busy ||
@@ -531,7 +450,7 @@ function CounterWorkspace({ owner: key }: { owner: string }) {
                   j.entries.length !== j.acknowledged ||
                   (j.entries.length > 0 && j.reconciled?.seq !== j.entries.length)
                 }
-                onClick={() => perform(() => finish(key))}
+                onClick={() => perform(() => finish(key, true))}
               >
                 {' '}
                 {i18n.t('offlineCounter.finish')}{' '}

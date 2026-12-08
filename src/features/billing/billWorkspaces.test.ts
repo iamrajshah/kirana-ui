@@ -1,5 +1,12 @@
-import { beforeEach, expect, it } from 'vitest';
-import { loadWorkspaces, newBillWorkspace, saveWorkspaces, workspaceKey } from './billWorkspaces';
+vi.mock('../offline/counterVault', () => ({ billingStorage: localStorage }));
+import { beforeEach, expect, it, vi } from 'vitest';
+import {
+  loadWorkspaces,
+  newBillWorkspace,
+  pinOnlineWorkspace,
+  saveWorkspaces,
+  workspaceKey,
+} from './billWorkspaces';
 beforeEach(() => localStorage.clear());
 it('isolates both tenant and staff and keeps each bill intent independent', () => {
   const a = newBillWorkspace();
@@ -41,4 +48,22 @@ it('rejects corrupted, expired, duplicate and excessive workspaces', () => {
     expect(loadWorkspaces(key).bills).toHaveLength(1);
     expect(loadWorkspaces(key).active).not.toBe(bill.id);
   }
+});
+
+it('keeps only live online intents and preserves an uncertain bill across reloads', () => {
+  const key = workspaceKey('test-shop', 'cashier');
+  const pending = newBillWorkspace();
+  const active = newBillWorkspace();
+  let tabs = { active: pending.id, bills: [pending, active] };
+  const uncertain = pinOnlineWorkspace(key, tabs, pending);
+  expect(uncertain).toBe('online:' + pending.requestKey);
+  for (let sale = 0; sale < 250; sale++) {
+    tabs = { ...loadWorkspaces(key), active: active.id };
+    const draft = { ...active, requestKey: 'new-sale-' + sale };
+    expect(pinOnlineWorkspace(key, tabs, draft)).toBe('online:' + draft.requestKey);
+  }
+  const restored = loadWorkspaces(key);
+  expect(restored.bills.map((bill) => bill.requestKey)).toEqual([uncertain, 'online:new-sale-249']);
+  expect(pinOnlineWorkspace(key, restored, restored.bills[0])).toBe(uncertain);
+  expect(localStorage.getItem(key)).not.toContain('online:new-sale-248');
 });

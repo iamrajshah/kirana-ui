@@ -1,3 +1,4 @@
+import { billingStorage } from '../offline/counterVault';
 export interface BillingCartItem {
   variant_id: string;
   product_name: string;
@@ -76,7 +77,7 @@ interface StoredPendingBillingCheckout extends BillingStorageOwner, PendingBilli
 const readStoredValue = (key: string): unknown => {
   if (typeof localStorage === 'undefined') return null;
   try {
-    const value = localStorage.getItem(key);
+    const value = billingStorage.getItem(key);
     return value ? JSON.parse(value) : null;
   } catch {
     return null;
@@ -86,7 +87,7 @@ const readStoredValue = (key: string): unknown => {
 const writeStoredValue = (key: string, value: unknown) => {
   if (typeof localStorage === 'undefined') return false;
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    billingStorage.setItem(key, JSON.stringify(value));
     return true;
   } catch {
     return false;
@@ -96,7 +97,7 @@ const writeStoredValue = (key: string, value: unknown) => {
 const removeStoredValue = (key: string) => {
   if (typeof localStorage === 'undefined') return false;
   try {
-    localStorage.removeItem(key);
+    billingStorage.removeItem(key);
     return true;
   } catch {
     return false;
