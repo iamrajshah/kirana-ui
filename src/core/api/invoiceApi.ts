@@ -74,6 +74,7 @@ interface InvoicesResponse {
 }
 
 interface CreateInvoicePayload {
+  offline_handoff?: {id:string;seq:number};
   customer_id?: string;
   items: Array<{
     variant_id: string;

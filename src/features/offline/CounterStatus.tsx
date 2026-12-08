@@ -9,6 +9,7 @@ export function CounterStatus() {
   useCounterSync();
   const key = useCounterKey();
   const { pathname } = useLocation();
+  const [reason, setReason] = useState('');
   const [notice, setNotice] = useState('');
   useEffect(() => {
     let live = true;
@@ -22,36 +23,57 @@ export function CounterStatus() {
       try {
         const j = await readJournal(key);
         if (!live || sequence !== next) return;
+        if (j.recoveryHold) {
+          setNotice(i18n.t('offlineCounter.paused'));
+          return;
+        }
         setNotice(
           !j.snapshot
-            ? ''
+            ? j.paused
+              ? i18n.t('offlineCounter.paused')
+              : reason || i18n.t('offlineCounter.preparing')
             : j.error
               ? i18n.t('offlineCounter.reviewReceipts')
               : !navigator.onLine || (j.offlineSince && !j.recoveredAt)
-                ? i18n.t('offlineCounter.readyHere')
+                ? i18n.t('offlineCounter.outageCount', {
+                    minutes: Math.max(
+                      0,
+                      Math.floor((Date.now() - (j.offlineSince ?? Date.now())) / 60000)
+                    ),
+                    count: j.entries.length - j.acknowledged,
+                  })
                 : j.entries.length > j.acknowledged
                   ? i18n.t('offlineCounter.syncReceipts')
-                  : ''
+                  : i18n.t('offlineCounter.ready')
         );
       } catch {
         if (live) setNotice('');
       }
     };
     void check();
+    const unavailable = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail.key === key)
+        setReason(i18n.t('offlineCounter.unavailable') + ' · ' + detail.reason);
+    };
+    const timer = setInterval(check, 60000);
+    window.addEventListener('kirana-counter-unavailable', unavailable);
     window.addEventListener('offline', check);
     window.addEventListener('online', check);
     window.addEventListener('kirana-counter-change', check);
     return () => {
       live = false;
+      clearInterval(timer);
+      window.removeEventListener('kirana-counter-unavailable', unavailable);
       window.removeEventListener('offline', check);
       window.removeEventListener('online', check);
       window.removeEventListener('kirana-counter-change', check);
     };
-  }, [key, pathname]);
+  }, [key, pathname, reason]);
   return notice ? (
     <aside role="status" className="counter-status-link">
-      <Link to="/offline-counter">
-        {notice} {i18n.t('offlineCounter.open')}
+      <Link to={{ pathname: '/offline-counter', state: { fromBilling: pathname === '/billing' } }}>
+        {notice}
       </Link>
     </aside>
   ) : null;

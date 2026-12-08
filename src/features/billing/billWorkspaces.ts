@@ -1,3 +1,4 @@
+import { billingStorage } from '../offline/counterVault';
 import type { Customer } from '@core/types';
 import type { BillingCartItem } from './billing.logic';
 import { generateIdempotencyKey } from '@utils/helpers';
@@ -23,7 +24,7 @@ export const workspaceKey = (tenant: string, user: string) =>
   `kirana:bill-workspaces:v1:${encodeURIComponent(tenant)}:${encodeURIComponent(user)}`;
 export function loadWorkspaces(key: string): BillWorkspaces {
   try {
-    const parsed = JSON.parse(localStorage.getItem(key) || 'null');
+    const parsed = JSON.parse(billingStorage.getItem(key) || 'null');
     if (
       parsed?.version === 1 &&
       Date.now() - parsed.savedAt < 7 * 86400000 &&
@@ -63,9 +64,15 @@ export function loadWorkspaces(key: string): BillWorkspaces {
 }
 export function saveWorkspaces(key: string, state: BillWorkspaces): boolean {
   try {
-    localStorage.setItem(key, JSON.stringify({ ...state, version: 1, savedAt: Date.now() }));
+    billingStorage.setItem(key, JSON.stringify({ ...state, version: 1, savedAt: Date.now() }));
     return true;
   } catch {
     return false;
   }
+}
+
+export function pinOnlineWorkspace(key: string, workspaces: BillWorkspaces, bill: BillWorkspace) {
+  const tagged = { ...bill, requestKey: 'online:' + bill.requestKey.replace(/^online:/, '') };
+  const bills = workspaces.bills.map((current) => (current.id === bill.id ? tagged : current));
+  return saveWorkspaces(key, { ...workspaces, bills }) ? tagged.requestKey : null;
 }

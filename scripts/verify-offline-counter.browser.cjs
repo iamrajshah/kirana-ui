@@ -1,5 +1,5 @@
 // Run against a disposable local shop with Tea at ₹100, twenty units, a ₹500 QA-OPEN bill,
-// a named customer and an open shift. The local QA API must share the optional test clock.
+// a named customer and no shift. The local QA API must share the optional test clock.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -8,6 +8,7 @@ const base = process.env.POS_TEST_URL,
 for (const url of [base, api]) assert.equal(new URL(url).hostname, '127.0.0.1');
 const login = JSON.parse(fs.readFileSync(process.env.OFFLINE_TEST_SHOP, 'utf8'));
 const clock = process.env.OFFLINE_TEST_CLOCK;
+const apiOutage = process.env.OFFLINE_TEST_TRANSPORT === 'api';
 const browserArgs = {
   headless: true,
   args: ['--disable-dev-shm-usage'],
@@ -44,19 +45,78 @@ const browserArgs = {
     const { data } = await auth.json();
     await page.goto(base + '/login');
     await page.evaluate((d) => {
+      localStorage.setItem('kirana_installation_id', 'offline-counter-' + d.tenant.id);
       localStorage.setItem('access_token', d.tokens.accessToken);
       localStorage.setItem('refresh_token', d.tokens.refreshToken);
       localStorage.setItem('user', JSON.stringify({ ...d.user, tenant: d.tenant }));
       localStorage.setItem('session_context', JSON.stringify(d.sessionContext));
     }, data);
-    await page.goto(base + '/offline-counter');
-    await page.getByLabel(/Assign this firm/).check();
-    await page.getByRole('button', { name: 'Prepare offline counter' }).click();
-    await page.getByText('Ready for offline billing', { exact: true }).waitFor();
+    page.on('response', (r) => {
+      if (r.status() >= 400 && r.url().includes('/offline-counter/'))
+        console.warn('Counter API', r.status(), new URL(r.url()).pathname);
+    });
+    page.on('pageerror', (e) => console.error('Browser error:', e.message));
+    await page.goto(base + '/billing');
+    console.log('Billing navigation:', new URL(page.url()).pathname);
+    await page
+      .getByText('Ready for offline billing', { exact: true })
+      .waitFor({ timeout: 75000 })
+      .catch(async (error) => {
+        console.error(
+          'Readiness:',
+          new URL(page.url()).pathname,
+          (await page.locator('body').innerText()).slice(0, 900)
+        );
+        throw error;
+      });
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-    console.log('Prepared counter through real API; browser shell saved.');
-    await context.setOffline(true);
-    await page.getByText(/Offline for \d+ min/).waitFor();
+    const assignExisting = process.env.OFFLINE_TEST_ASSIGN_DEBT === '1';
+    if (process.env.OFFLINE_TEST_RELEASE_CASES === '1') {
+      await require('./verify-offline-release-cases.cjs')({
+        page,
+        context,
+        base,
+        api,
+        token: data.tokens.accessToken,
+        customer: login.customer,
+      });
+      assert.deepEqual(errors, []);
+      return;
+    }
+    if (assignExisting) {
+      await page.getByRole('button', { name: 'Receipts and collections' }).click();
+      await page.getByText('Offline stock and collections', { exact: true }).click();
+      await page.getByLabel(/Assign this firm/).check();
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      const customers = page.getByLabel('Customer', { exact: true });
+      await customers.selectOption(login.customer);
+      const outstanding = page.getByLabel('Outstanding invoice');
+      // The rollover is asynchronous. Wait for the new allowance before starting a bill.
+      for (let i = 0; i < 40; i++) {
+        if (await outstanding.locator('option[value="QA-OPEN"]').count()) break;
+        if (await customers.isVisible()) await customers.selectOption(login.customer);
+        await page.waitForTimeout(500);
+      }
+      await outstanding.selectOption('QA-OPEN');
+      await page.getByRole('link', { name: 'Back to billing' }).click();
+    }
+    const product = page.locator(
+      'ion-searchbar[aria-controls="counter-product-results"] input:visible'
+    );
+    const addTea = async () => {
+      await product.fill('Tea');
+      await page.locator('[id="counter-product-0"]:visible').click();
+    };
+    await addTea();
+    console.log('Regular bill started online without a shift or manual preparation.');
+    const denyApi = (route) => route.abort('internetdisconnected');
+    if (apiOutage) await context.route(api + '/**', denyApi);
+    else await context.setOffline(true);
+    await page
+      .getByText(/Offline for .* pending/)
+      .first()
+      .waitFor({ timeout: 60000 });
+    if (apiOutage) assert.equal(await page.evaluate(() => navigator.onLine), true);
     const start = Date.now();
     const jump = async (hours) => {
       if (!clock) return;
@@ -64,9 +124,8 @@ const browserArgs = {
       await page.clock.setFixedTime(new Date(Date.now() + hours * 3600000));
     };
     await jump(3);
-    const product = page.getByRole('button', { name: /^Tea ·/ });
-    await product.click();
-    await page.getByRole('button', { name: 'Issue bill' }).click();
+    const cash = page.locator('ion-button:visible').filter({ hasText: /^Pay cash$/i });
+    await cash.click();
     await page
       .getByRole('article', { name: 'Issued receipt' })
       .getByText('Walk-in customer')
@@ -103,22 +162,80 @@ const browserArgs = {
     assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
     assert(pdf.length > 1000);
     await printPage.close();
-    await page.goto(base + '/billing');
-    await page.waitForURL('**/offline-counter');
-    await product.waitFor();
-    console.log('Offline cash sale, print document and cold reload passed.');
-    await page.getByLabel('Customer', { exact: true }).selectOption(login.customer);
-    await product.click();
-    await product.click();
-    await page.getByLabel('Payment', { exact: true }).selectOption('credit');
-    await page.getByRole('button', { name: 'Issue bill' }).click();
-    await page.getByText('₹700.00', { exact: true }).waitFor();
+    await page.reload();
+    await page.waitForURL('**/billing');
+    await addTea();
+    const quantity = page.locator('.counter-quantity input:visible');
+    await quantity.fill('2');
+    assert.equal(await quantity.inputValue(), '2');
+    const khata = page.locator('.billing-khata-action ion-button:visible').first();
+    await khata.click().catch(async (e) => {
+      console.error('Khata action:', (await page.locator('body').innerText()).slice(-1650));
+      throw e;
+    });
+    const customer = page.locator('ion-searchbar[aria-controls="counter-customer-results"] input');
+    await customer.fill('QA');
+    await page.locator('#counter-customer-0').click();
+    await khata.click().catch(async (e) => {
+      console.error('Khata action:', (await page.locator('body').innerText()).slice(-1650));
+      throw e;
+    });
+    await page
+      .getByRole('article', { name: 'Issued receipt' })
+      .getByText(/Added to Khata.*200.00/i)
+      .waitFor()
+      .catch(async (e) => {
+        console.error(
+          'Khata receipt:',
+          await page.locator('article').evaluateAll((nodes) =>
+            nodes.map((el) => ({
+              label: el.getAttribute('aria-label'),
+              hidden: el.closest('[aria-hidden=true]')?.tagName,
+              text: el.innerText.slice(-210),
+            }))
+          )
+        );
+        throw e;
+      });
     await jump(6);
-    await page.getByLabel('Outstanding invoice').selectOption('QA-OPEN');
-    await page.getByLabel('Collection amount').fill('300');
+    await page.getByRole('button', { name: 'Receipts and collections' }).click();
+    await page.getByLabel('Customer', { exact: true }).selectOption(login.customer);
+    await page.getByText('₹700.00', { exact: true }).first().waitFor();
+    const invoice = page.getByLabel('Outstanding invoice');
+    await invoice.selectOption(assignExisting ? 'QA-OPEN' : { index: 1 });
+    await page.getByLabel('Collection amount').fill('100');
     await page.getByRole('button', { name: 'Record cash collection' }).click();
-    await page.getByText('₹400.00', { exact: true }).first().waitFor();
-    console.log('Khata ₹500 + ₹200 − ₹300 = ₹400 before reconnect.');
+    await page.getByText('₹600.00', { exact: true }).first().waitFor();
+    const encrypted = await page.evaluate(async () => {
+      const db = await new Promise((res, rej) => {
+        const q = indexedDB.open('kirana-offline-counter-v1');
+        q.onsuccess = () => res(q.result);
+        q.onerror = () => rej(q.error);
+      });
+      const rows = await new Promise((res, rej) => {
+        const q = db.transaction('journals').objectStore('journals').getAll();
+        q.onsuccess = () => res(q.result);
+        q.onerror = () => rej(q.error);
+      });
+      const drafts = Object.keys(localStorage)
+        .filter((k) => k.startsWith('kirana:sealed:'))
+        .map((k) => localStorage.getItem(k));
+      return (
+        rows.length > 0 &&
+        rows.every((row) => Object.keys(row).length === 2 && row.sealed.startsWith('kv1.')) &&
+        drafts.length > 0 &&
+        drafts.every((d) => d.startsWith('kv1.')) &&
+        !Object.keys(localStorage).some((k) => k.startsWith('kirana:bill-workspaces:')) &&
+        !JSON.stringify(rows).includes('QA Khata')
+      );
+    });
+    assert(
+      encrypted,
+      'Saved journals and regular drafts must contain only encrypted business data'
+    );
+    console.log(
+      '3h cash sale and PDF, offline reload, Khata sale and 6h cash collection passed; stored records encrypted.'
+    );
     let lost = false,
       blocked = false,
       release;
@@ -137,32 +254,58 @@ const browserArgs = {
       }
       await route.continue();
     });
-    await context.setOffline(false);
-    for (let n = 0; n < 80 && !blocked; n++) await page.waitForTimeout(500);
+    page.on('requestfailed', (r) => {
+      if (r.url().includes('/offline-counter/'))
+        console.warn('Counter retry:', new URL(r.url()).pathname, r.failure()?.errorText);
+    });
+    if (apiOutage) await context.unroute(api + '/**', denyApi);
+    else await context.setOffline(false);
+    for (let n = 0; n < 220 && !blocked; n++) await page.waitForTimeout(500);
+    if (!lost || !blocked)
+      console.error(
+        'Sync state:',
+        { lost, blocked },
+        await page.evaluate(() => ({
+          path: location.pathname,
+          online: navigator.onLine,
+          text: document.body.innerText.slice(0, 1400),
+        }))
+      );
     assert(lost && blocked, 'Committed response loss and retry must both occur');
-    await product.click();
-    await page.getByLabel('Payment', { exact: true }).selectOption('mixed');
-    await page.getByLabel('Cash received', { exact: true }).fill('50');
-    await page.getByRole('button', { name: 'Issue bill' }).click();
-    await page.getByText('₹450.00', { exact: true }).first().waitFor();
-    release();
-    await page.getByText(/0 pending · 4 confirmed/).waitFor({ timeout: 30000 });
-    console.log('New bill issued while retry pending; all four receipts acknowledged.');
-    const receiptCount = await page.getByRole('button', { name: /Confirmed$/ }).count();
-    assert.equal(receiptCount, 4);
-    const toast = page.getByText(/All 4 transactions synced. Offline for (35[89]|36[0-2]) min/);
-    if (clock) await toast.waitFor({ timeout: 15000 });
-    await page.getByRole('button', { name: /Finish counter/ }).click();
-    await page.getByRole('button', { name: 'Prepare offline counter' }).waitFor();
-    await page.getByText(/Receipts from/).click();
-    await page.getByRole('button', { name: /^OQ/ }).first().click();
+    await page.getByRole('link', { name: 'Back to billing' }).click();
+    await addTea();
+    await cash.click();
     await page
       .getByRole('article', { name: 'Issued receipt' })
       .getByText('Walk-in customer')
       .waitFor();
+    await page.getByRole('button', { name: 'Receipts and collections' }).click();
+    release();
+    await page.getByText(/0 pending · 4 confirmed/).waitFor({ timeout: 30000 });
+    console.log(
+      'New cash bill finished on Billing while committed receipt was retried. All four acknowledged.'
+    );
+    const receiptCount = await page.getByRole('button', { name: /Confirmed$/ }).count();
+    assert.equal(receiptCount, 4);
+    const toast = page.getByText(/All 4 transactions synced. Offline for (35[89]|36[0-2]) min/);
+    if (clock) await toast.waitFor({ timeout: 15000 });
+    // A fresh tab must unlock the same saved receipts using the authenticated server key.
+    // Closing the first tab drops its tab-only capability and in-memory copy.
+    await page.close();
+    const reopened = await context.newPage();
+    reopened.on('pageerror', (e) => errors.push(e.message));
+    await reopened.goto(base + '/offline-counter');
+    await reopened.getByText(/0 pending · 4 confirmed/).waitFor({ timeout: 30000 });
+    assert.equal(await reopened.getByRole('button', { name: /Confirmed$/ }).count(), 4);
+    assert.equal(await reopened.locator('main.offline-counter [role=alert]:visible').count(), 0);
+    const anonymous = await context.request.post(api + '/offline-counter/vault-key');
+    assert.equal(anonymous.status(), 401);
+    console.log(
+      'Fresh tab decrypted the four saved receipts after online sign-in recovery; anonymous unlock refused.'
+    );
     assert.deepEqual(errors, []);
     console.log(
-      'Reprint history retained; counter finished; browser errors 0.',
+      'Reconciliation passed; browser errors 0.',
       clock
         ? '3h and 6h checkpoints used a controlled clock.'
         : 'Wall time ' + (Date.now() - start) + ' ms.'

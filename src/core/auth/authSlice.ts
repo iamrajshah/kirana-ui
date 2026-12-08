@@ -244,6 +244,7 @@ const authSlice = createSlice({
       state.sessionVersion += 1;
     },
     logout: (state) => {
+      window.dispatchEvent(new Event('kirana-lock-counter'));
       state.user = null;
       state.accessToken = null;
       state.refreshToken = null;

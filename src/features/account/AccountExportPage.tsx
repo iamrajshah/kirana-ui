@@ -1,3 +1,5 @@
+import { CounterRecovery } from '../offline/CounterRecovery';
+import { isNativeMobile } from '@core/auth/deviceIdentity';
 import React, { useState } from 'react';
 import { IonButton, IonContent, IonIcon, IonPage, IonSpinner } from '@ionic/react';
 import { cloudDownload, shieldCheckmark } from 'ionicons/icons';
@@ -62,6 +64,7 @@ export const AccountExportPage: React.FC = () => {
               {t('accountExport.download')}
             </IonButton>
           </section>
+          {!isNativeMobile() && <CounterRecovery/>}
         </main>
       </IonContent>
     </IonPage>

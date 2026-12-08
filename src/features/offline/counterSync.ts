@@ -1,5 +1,12 @@
 import i18n from './counterTranslations';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import {
+  billingStorage,
+  unlockCounterVault,
+  lockCounterVault,
+  rememberCounterKey,
+  vaultReady,
+} from './counterVault';
 import { useAppSelector } from '@hooks/useAppSelector';
 import { store } from '@core/store';
 import { apiSlice } from '@core/api/apiSlice';
@@ -21,7 +28,7 @@ const api = apiSlice.injectEndpoints({
         method: body === undefined ? 'GET' : 'POST',
         body,
         suppressErrorToast: true,
-        timeout: path === 'prepare' ? 65000 : 15000,
+        timeout: path === 'recovery/approve' ? 120000 : path === 'prepare' ? 65000 : 15000,
         cache: 'no-store',
       }),
     }),
@@ -39,7 +46,7 @@ function ownerKey(auth: ReturnType<typeof store.getState>['auth']) {
   return [user.tenant.id, user.id, sessionContext.currentDeviceId].join('/');
 }
 export const useCounterKey = () => useAppSelector((state) => ownerKey(state.auth));
-async function request<T>(owner: string, path: string, body?: unknown) {
+export async function request<T>(owner: string, path: string, body?: unknown) {
   if (ownerKey(store.getState().auth) !== owner)
     throw Error('Sign in to the original counter account');
   const task = store.dispatch(api.endpoints.offlineCounterRequest.initiate({ path, body }));
@@ -56,7 +63,12 @@ export function message(e: unknown) {
     error?.data?.message || error?.message || error?.error || 'Could not contact the billing server'
   );
 }
-export async function prepare(key: string, units: number, collectExisting: boolean) {
+export async function prepare(
+  key: string,
+  units: number,
+  collectExisting: boolean,
+  automatic = false
+) {
   if (!navigator.serviceWorker || !navigator.storage?.persist)
     throw Error('This browser cannot prepare durable offline billing');
   const persistent = (await navigator.storage.persisted()) || (await navigator.storage.persist());
@@ -70,6 +82,7 @@ export async function prepare(key: string, units: number, collectExisting: boole
     ),
   ]);
   if (!reg || !ready.active) throw Error('Offline application is still downloading');
+  rememberCounterKey(ready.active);
   const journal = await changeJournal(key, (j) => {
     if (j.snapshot) throw Error('Counter is already prepared');
     j.preparationId ??= crypto.randomUUID();
@@ -78,6 +91,7 @@ export async function prepare(key: string, units: number, collectExisting: boole
     id: journal.preparationId,
     units,
     collectExisting,
+    automatic,
   });
   await changeJournal(key, (j) => {
     if (!j.snapshot && j.preparationId === snapshot.id) {
@@ -87,27 +101,61 @@ export async function prepare(key: string, units: number, collectExisting: boole
       delete j.preparationId;
     }
   });
+  store.dispatch(apiSlice.util.invalidateTags(['Inventory']));
   wake();
 }
 export function wake() {
   window.dispatchEvent(new Event('kirana-counter-sync'));
 }
-export async function finish(key: string) {
+const onlineHandoffs = new Set<string>();
+
+export async function beginOnlineHandoff(key: string, id: string, intent: string) {
+  onlineHandoffs.add(id);
+  try {
+    const j = await changeJournal(key, (v) => {
+      if (
+        v.snapshot?.id !== id ||
+        v.recoveryHold ||
+        v.closing ||
+        v.error ||
+        v.offlineSince ||
+        v.entries.length !== v.acknowledged ||
+        (v.entries.length && v.reconciled?.seq !== v.acknowledged)
+      )
+        throw Error('Wait for saved receipts to sync before using reserved stock online');
+      v.closing = true;
+      v.handoff = intent;
+    });
+    return { id, seq: j.acknowledged };
+  } catch (error) {
+    onlineHandoffs.delete(id);
+    throw error;
+  }
+}
+export function endOnlineHandoff(intent: string) {
+  if (onlineHandoffs.delete(intent)) wake();
+}
+
+export async function finish(key: string, pause = false) {
   const journal = await changeJournal(key, (j) => {
     if (
       !j.snapshot ||
       j.entries.length !== j.acknowledged ||
       j.error ||
-      j.offlineSince ||
+      (j.offlineSince && !j.closing) ||
       (j.entries.length > 0 && j.reconciled?.seq !== j.entries.length)
     )
       throw Error('Sync every receipt before finishing');
     j.closing = true;
+    if (pause) j.paused = true;
   });
   // A lost finish acknowledgement leaves the register frozen. Retry the same close.
   await request(key, journal.snapshot!.id + '/finish', { seq: journal.entries.length });
+  await archiveFinished(key, journal.snapshot!.id, journal.entries.length);
+}
+async function archiveFinished(key: string, id: string, seq: number) {
   await changeJournal(key, (j) => {
-    if (j.snapshot?.id !== journal.snapshot!.id) return;
+    if (j.snapshot?.id !== id || j.entries.length !== seq) return;
     const referencedProducts = new Set(j.entries.flatMap((e) => e.lines.map((l) => l.id)));
     const referencedCustomers = new Set(j.entries.map((e) => e.customer));
     const retained = (j.archive ?? []).filter(
@@ -129,6 +177,8 @@ export async function finish(key: string) {
     delete j.snapshot;
     delete j.reconciled;
     delete j.closing;
+    delete j.handoff;
+    delete j.recoveryHold;
     delete j.error;
     delete j.offlineSince;
     delete j.recoveredAt;
@@ -136,9 +186,75 @@ export async function finish(key: string) {
     j.entries = [];
     j.acknowledged = 0;
   });
+  store.dispatch(apiSlice.util.invalidateTags(['Inventory']));
 }
+export async function resumeCounter(key: string) {
+  await changeJournal(key, (j) => {
+    delete j.paused;
+  });
+  wake();
+}
+export async function updateCounterPreferences(
+  key: string,
+  units: number,
+  collectExisting: boolean
+) {
+  if (!navigator.onLine || !Number.isInteger(units) || units < 1 || units > 100)
+    throw Error(i18n.t('offlineCounter.prepareOnline'));
+  await changeJournal(key, (j) => {
+    if (
+      !j.snapshot ||
+      j.closing ||
+      j.error ||
+      j.offlineSince ||
+      j.acknowledged !== j.entries.length ||
+      (j.entries.length > 0 && j.reconciled?.seq !== j.entries.length)
+    )
+      throw Error(i18n.t('offlineCounter.syncReceipts'));
+    j.preferences = { units, collectExisting };
+    // Freeze this allowance atomically with the change. Preserve all four financial
+    // effects and the same settings if the close acknowledgement is lost.
+    j.closing = true;
+  });
+  wake();
+}
+
+export function useBillingVault() {
+  const scope = useCounterKey();
+  const token = useAppSelector((state) => state.auth.accessToken);
+  const [attempt, retry] = useState(0);
+  const [status, setStatus] = useState({ scope: '', error: '' });
+  useEffect(() => {
+    if (!scope || !token) return;
+    let active = true;
+    const start = () => {
+      unlockCounterVault(scope, token)
+        .then(() => {
+          if (active) setStatus({ scope, error: '' });
+        })
+        .catch((e) => {
+          if (active) setStatus({ scope: '', error: message(e) });
+        });
+    };
+    start();
+    window.addEventListener('online', start);
+    return () => {
+      active = false;
+      window.removeEventListener('online', start);
+    };
+  }, [scope, token, attempt]);
+  return {
+    scope,
+    ready: status.scope === scope && vaultReady(scope),
+    error: status.error,
+    retry: () => retry((v) => v + 1),
+  };
+}
+window.addEventListener('kirana-lock-counter', lockCounterVault);
+
 export function useCounterSync() {
-  const key = useCounterKey();
+  const vault = useBillingVault();
+  const key = vault.ready ? vault.scope : '';
   useEffect(() => {
     if (!key) return;
     let stopped = false,
@@ -146,6 +262,7 @@ export function useCounterSync() {
       again = false,
       failures = 0;
     let timer: ReturnType<typeof setTimeout>;
+    let legacyCursor = 0;
     async function run() {
       if (stopped) return;
       if (running) {
@@ -155,7 +272,54 @@ export function useCounterSync() {
       running = true;
       try {
         let j = await readJournal(key);
-        if (!j.snapshot || j.closing) return;
+        if (navigator.onLine && j.onlineIntents?.length) {
+          // Never retire a marker referenced by a recoverable draft or without a committed invoice.
+          const [shop, user] = key.split('/');
+          const saved = billingStorage.getItem(
+            'kirana:bill-workspaces:v1:' + encodeURIComponent(shop) + ':' + encodeURIComponent(user)
+          );
+          const bills = JSON.parse(saved ?? '{"bills":[]}').bills as { requestKey: string }[];
+          const referenced = new Set(bills.map((b) => b.requestKey.replace(/^online:/, '')));
+          const candidates = j.onlineIntents.filter((id) => !referenced.has(id));
+          const batch = candidates.slice(legacyCursor, legacyCursor + 100);
+          legacyCursor = legacyCursor + 100 >= candidates.length ? 0 : legacyCursor + 100;
+          if (batch.length) {
+            const settled = new Set(
+              await request<string[]>(key, 'settled-intents', { keys: batch })
+            );
+            if (settled.size)
+              j = await changeJournal(key, (v) => {
+                v.onlineIntents = v.onlineIntents?.filter((id) => !settled.has(id));
+              });
+          }
+        }
+        if (!j.snapshot) {
+          if (navigator.onLine && !j.paused)
+            await prepare(
+              key,
+              j.preferences?.units ?? 5,
+              j.preferences?.collectExisting ?? false,
+              true
+            );
+          return;
+        }
+        if (j.recoveryHold) {
+          if (navigator.onLine) {
+            const status = await request<{ closed: boolean; seq: number }>(
+              key,
+              j.snapshot.id + '/settlement'
+            );
+            if (status.closed && status.seq === j.entries.length)
+              await archiveFinished(key, j.snapshot.id, status.seq);
+          }
+          return;
+        }
+        if (j.closing) {
+          if (j.handoff && onlineHandoffs.has(j.snapshot.id)) return;
+          await finish(key);
+          again = true;
+          return;
+        }
         if (!navigator.onLine) throw new TypeError('Offline');
         const head = await request<{ id: string; last_seq: number } | null>(key, 'status');
         if (stopped) return;
@@ -230,10 +394,29 @@ export function useCounterSync() {
           });
           if (notice) notificationService.success(notice);
         }
+        // Replace a spent or expired allowance only after every issued receipt balances.
+        const current = await readJournal(key);
+        if (
+          current.snapshot &&
+          !current.error &&
+          current.entries.length === current.acknowledged &&
+          current.reconciled?.seq === current.acknowledged &&
+          (current.snapshot.expires <= Date.now() ||
+            current.entries.length >= current.snapshot.numbers.length)
+        ) {
+          await finish(key);
+          again = true;
+        }
         failures = 0;
       } catch (e) {
         if (stopped) return;
         failures++;
+        if (!(await readJournal(key)).snapshot) {
+          window.dispatchEvent(
+            new CustomEvent('kirana-counter-unavailable', { detail: { key, reason: message(e) } })
+          );
+          return;
+        }
         const status = (e as { status?: number | string }).status;
         if (typeof status === 'number' && status >= 400 && status < 500 && status !== 429) {
           await changeJournal(key, (j) => {
@@ -264,14 +447,18 @@ export function useCounterSync() {
       void run().catch(() => {});
     };
     start();
-    window.addEventListener('online', start);
+    const reconnect = () => {
+      failures = 0;
+      start();
+    };
+    window.addEventListener('online', reconnect);
     window.addEventListener('offline', start);
     window.addEventListener('kirana-counter-sync', start);
     window.addEventListener('focus', start);
     return () => {
       stopped = true;
       clearTimeout(timer);
-      window.removeEventListener('online', start);
+      window.removeEventListener('online', reconnect);
       window.removeEventListener('offline', start);
       window.removeEventListener('kirana-counter-sync', start);
       window.removeEventListener('focus', start);

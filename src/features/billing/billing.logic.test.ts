@@ -1,3 +1,4 @@
+vi.mock('../offline/counterVault', () => ({ billingStorage: localStorage }));
 import { describe, expect, it, vi } from 'vitest';
 import {
   BILLING_COMPLETION_STORAGE_KEY,

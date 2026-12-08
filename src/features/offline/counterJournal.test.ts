@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { blank, issue, projection, priceLine, type Snapshot } from './counterJournal';
+import { blank, issue, projection, priceBill, priceLine, type Snapshot } from './counterJournal';
 const s: Snapshot = {
   id: 'test',
   prepared: 100,
@@ -64,6 +64,22 @@ describe('offline cashier journal', () => {
     ] as const)
       expect(() => issue(j, 'test', 1, value as typeof credit, time)).toThrow();
     expect(j.entries).toHaveLength(0);
+  });
+  it('retains a negotiated unit rate and allocates an odd paise discount before GST', () => {
+    const second = { ...s.products[0], id: '8' };
+    const snapshot: Snapshot = { ...s, mode: 'GST_TAX_INVOICE', products: [...s.products, second] };
+    const priced = priceBill(
+      snapshot,
+      [
+        { id: '7', quantity: 2, unitPrice: 120, discount: 40 },
+        { id: '8', quantity: 1, unitPrice: 200 },
+      ],
+      1
+    );
+    expect(priced.map(({ rate, net, tax, total }) => [rate, net, tax, total])).toEqual([
+      [120, 199, 10, 209],
+      [200, 200, 10, 210],
+    ]);
   });
   it('rounds GST on the complete line in paise', () => {
     expect(

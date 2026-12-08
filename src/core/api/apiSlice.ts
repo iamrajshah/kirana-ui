@@ -400,7 +400,11 @@ const baseQueryWithReauth: BaseQueryFn<ApiRequestArgs, unknown, FetchBaseQueryEr
         if (refreshed) {
           result = await baseQuery(requestArgs, api, extraOptions);
         }
-      } else if (!suppressErrorToast && !(skipReauth && result.error.status === 401)) {
+      } else if (
+        !suppressErrorToast &&
+        !(skipReauth && result.error.status === 401) &&
+        !(api.type === 'query' && !navigator.onLine && result.error.status === 'FETCH_ERROR')
+      ) {
         notifyApiError(result.error);
       }
     }

@@ -6,12 +6,27 @@ import { LazyQuickPartyCreate as QuickPartyCreate } from '@components/LazyQuickC
 import {
   loadWorkspaces,
   saveWorkspaces,
+  pinOnlineWorkspace,
   workspaceKey,
   newBillWorkspace,
   type BillWorkspace,
 } from './billWorkspaces';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
 import './BillingDialogs.css';
+import { OnlineBillRecovery } from './OnlineBillRecovery';
+import { useBillingVault, beginOnlineHandoff, endOnlineHandoff } from '../offline/counterSync';
+import {
+  useOfflineBilling,
+  counterCatalog,
+  issueDraft,
+  priceDraft,
+  issuedReceipt,
+  ChangedReceipt,
+  type CheckoutDraft,
+} from '../offline/useOfflineBilling';
+import { readJournal, projection, type Snapshot, type Entry } from '../offline/counterJournal';
+import { CounterReceipt } from '../offline/CounterReceipt';
+import { printReceipt } from '../offline/printReceipt';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   IonButton,
@@ -125,7 +140,7 @@ const isInvoiceSettled = (invoice: Invoice) => {
   );
 };
 
-const BillingWorkspacePage: React.FC = () => {
+const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill }) => {
   const { t } = useTranslation();
   const deviceWrite = useDeviceWriteAccess('BILLING');
   const productWrite = useDeviceWriteAccess('PRODUCTS');
@@ -146,17 +161,25 @@ const BillingWorkspacePage: React.FC = () => {
     tenantId: currentUser?.tenant?.id || null,
   };
   const restoredPendingCheckout = useRef(
-    currentUser ? loadPendingBillingCheckout(billingStorageOwner) : null
+    currentUser && !onlineBill ? loadPendingBillingCheckout(billingStorageOwner) : null
   ).current;
   const query = new URLSearchParams(location.search);
   const editInvoiceId = query.get('edit');
   const focusedHeldBillId = query.get('held');
   const claimedVersion = location.state?.claimedVersion;
+  const offline = useOfflineBilling(!!onlineBill);
+  const [partialCash, setPartialCash] = useState<string | null>(null);
+  const [localReceipt, setLocalReceipt] = useState<{ s: Snapshot; e: Entry } | null>(null);
+  const usingLocal = offline.active && !editInvoiceId;
   const draftStorageKey = workspaceKey(
     billingStorageOwner.tenantId || '',
     billingStorageOwner.userId
   );
-  const [workspaces, setWorkspaces] = useState(() => loadWorkspaces(draftStorageKey));
+  const [workspaces, setWorkspaces] = useState(() => {
+    if (!onlineBill) return loadWorkspaces(draftStorageKey);
+    const bill = { ...newBillWorkspace(), requestKey: onlineBill };
+    return { active: bill.id, bills: [bill] };
+  });
   const initialDraft = useRef(
     editInvoiceId || restoredPendingCheckout
       ? null
@@ -172,10 +195,12 @@ const BillingWorkspacePage: React.FC = () => {
     data: billingCatalogData,
     isLoading: billingCatalogLoading,
     isFetching: billingCatalogFetching,
-  } = useGetBillingCatalogQuery();
+  } = useGetBillingCatalogQuery(undefined, { skip: offline.disconnected });
   const [scanBarcode, { isFetching: barcodeLoading }] = useLazyScanBarcodeQuery();
-  const [createProductFromBarcode, { isLoading: creatingBarcodeProduct, error: barcodeCreateError, reset: resetBarcodeCreate }] =
-    useCreateProductFromBarcodeMutation();
+  const [
+    createProductFromBarcode,
+    { isLoading: creatingBarcodeProduct, error: barcodeCreateError, reset: resetBarcodeCreate },
+  ] = useCreateProductFromBarcodeMutation();
   const [
     searchCustomers,
     { data: customersData, isLoading: customersLoading, isFetching: customersFetching },
@@ -207,9 +232,14 @@ const BillingWorkspacePage: React.FC = () => {
       (claimedVersion !== undefined && invoiceData.data.version < claimedVersion))
   );
   const invoiceLoading = invoiceQueryLoading || (invoiceUnavailable && !invoiceError);
-  const { data: heldBillsData } = useGetHeldBillsQuery({ take: 50 });
-  const { data: tenantSettingsData, isLoading: tenantSettingsLoading } =
-    useGetTenantSettingsQuery();
+  const { data: heldBillsData } = useGetHeldBillsQuery(
+    { take: 50 },
+    { skip: offline.disconnected }
+  );
+  const { data: tenantSettingsData, isLoading: tenantSettingsLoading } = useGetTenantSettingsQuery(
+    undefined,
+    { skip: offline.disconnected }
+  );
 
   const [searchTerm, setSearchTerm] = useState('');
   const [barcodeInput, setBarcodeInput] = useState('');
@@ -281,7 +311,7 @@ const BillingWorkspacePage: React.FC = () => {
     restoredPendingCheckout?.splitTenders
   );
   const [completionInvoiceId, setCompletionInvoiceId] = useState<string | null>(() =>
-    currentUser ? loadBillingCompletion(billingStorageOwner) : null
+    currentUser && !onlineBill ? loadBillingCompletion(billingStorageOwner) : null
   );
   const [activeQuote, setActiveQuote] = useState<InvoiceQuote | null>(null);
   const [activeQuoteKey, setActiveQuoteKey] = useState<string | null>(null);
@@ -309,7 +339,8 @@ const BillingWorkspacePage: React.FC = () => {
   const [checkoutPending, setCheckoutPending] = useState(false);
   const invoiceIdempotencyKey = useRef(initialDraft?.requestKey ?? generateIdempotencyKey());
   const paymentIdempotencyKey = useRef(
-    restoredPendingCheckout?.paymentIdempotencyKey ?? generateIdempotencyKey()
+    restoredPendingCheckout?.paymentIdempotencyKey ??
+      (onlineBill ? 'pay-' + onlineBill : generateIdempotencyKey())
   );
   const quoteGenerationRef = useRef(0);
 
@@ -335,10 +366,10 @@ const BillingWorkspacePage: React.FC = () => {
   useEffect(() => {
     if (location.pathname === ROUTES.BILLING || !completionInvoiceId) return;
 
-    clearBillingCompletion();
+    if (!onlineBill) clearBillingCompletion();
     setCompletionInvoiceId(null);
     resetReceiptOutput();
-  }, [completionInvoiceId, location.pathname, resetReceiptOutput]);
+  }, [completionInvoiceId, location.pathname, onlineBill, resetReceiptOutput]);
 
   const customerId = selectedCustomer?.id || '';
   const {
@@ -347,38 +378,73 @@ const BillingWorkspacePage: React.FC = () => {
     isError: customerBalanceError,
     refetch: refetchCustomerBalance,
   } = useGetCustomerByIdQuery(customerId, {
-    skip: !customerId,
+    skip: !customerId || usingLocal,
     refetchOnMountOrArgChange: true,
   });
+  const localCatalog = useMemo(
+    () => (offline.j?.snapshot ? counterCatalog(offline.j) : []),
+    [offline.j]
+  );
+  const sharedCatalogue = billingCatalogData?.data;
+  const catalog = useMemo(() => {
+    if (usingLocal) return localCatalog;
+    if (!offline.j?.snapshot || editInvoiceId || offline.j.closing) return sharedCatalogue;
+    const own = new Map(localCatalog.map((p) => [p.id, p.available_quantity]));
+    return sharedCatalogue?.map((p) => ({
+      ...p,
+      saleable_quantity: (p.saleable_quantity ?? p.available_quantity) + (own.get(p.id) ?? 0),
+    }));
+  }, [usingLocal, localCatalog, sharedCatalogue, offline.j, editInvoiceId]);
+  const counterCustomers = useMemo(() => {
+    const j = offline.j;
+    if (!j?.snapshot) return [];
+    const balances = projection(j.snapshot, j.entries, j.reconciled).balances;
+    return j.snapshot.customers.map((c) => ({
+      ...c,
+      phone: c.phone ?? '',
+      credit_balance: (balances.get(c.id) ?? c.balance) / 100,
+      is_active: true,
+      created_at: '',
+    }));
+  }, [offline.j]);
   const matchingVariants = useMemo(
-    () => filterBillingCatalog(billingCatalogData?.data ?? [], searchTerm),
-    [billingCatalogData?.data, searchTerm]
+    () => filterBillingCatalog(catalog ?? [], searchTerm),
+    [catalog, searchTerm]
   );
   const availableStockByVariant = useMemo(
     () =>
       new Map(
-        (billingCatalogData?.data ?? []).map((variant) => [
+        (catalog ?? []).map((variant) => [
           variant.id,
           Math.max(0, Number(variant.saleable_quantity ?? variant.available_quantity) || 0),
         ])
       ),
-    [billingCatalogData?.data]
+    [catalog]
   );
   const customerSearchReady =
     debouncedCustomerSearchTerm.length >= 2 ||
     (customerSearchTerm.length > 0 && !customerSearchTerm.trim());
   useEffect(() => {
-    if (!showCustomerSearch || !customerSearchReady) return;
+    if (usingLocal || !showCustomerSearch || !customerSearchReady) return;
     void searchCustomers(debouncedCustomerSearchTerm, true);
-  }, [customerSearchReady, debouncedCustomerSearchTerm, searchCustomers, showCustomerSearch]);
+  }, [
+    customerSearchReady,
+    debouncedCustomerSearchTerm,
+    searchCustomers,
+    showCustomerSearch,
+    usingLocal,
+  ]);
   const matchingCustomers = useMemo(
     () =>
       customerSearchReady
-        ? filterCustomers(customersData?.data ?? [], customerSearchTerm).slice(0, 20)
+        ? filterCustomers(
+            usingLocal ? counterCustomers : (customersData?.data ?? []),
+            customerSearchTerm
+          ).slice(0, 20)
         : [],
-    [customerSearchReady, customerSearchTerm, customersData?.data]
+    [customerSearchReady, customerSearchTerm, customersData?.data, usingLocal, counterCustomers]
   );
-  const searchLoading = billingCatalogLoading || billingCatalogFetching;
+  const searchLoading = !usingLocal && (billingCatalogLoading || billingCatalogFetching);
   useEffect(() => {
     document
       .getElementById(`counter-product-${productHighlight}`)
@@ -393,7 +459,8 @@ const BillingWorkspacePage: React.FC = () => {
     if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom;
     else if (row.top < bounds.top) list.scrollTop -= bounds.top - row.top;
   }, [customerHighlight]);
-  const customerIndexLoading = customerSearchReady && (customersLoading || customersFetching);
+  const customerIndexLoading =
+    !usingLocal && customerSearchReady && (customersLoading || customersFetching);
   const totals = useMemo(
     () => calculateBillingTotals(cartItems, billDiscount, 'amount', 0),
     [billDiscount, cartItems]
@@ -413,8 +480,17 @@ const BillingWorkspacePage: React.FC = () => {
     [cartItems, customerId, resolvedPlaceOfSupply, totals.billDiscountAmount]
   );
   const quoteKey = useMemo(() => JSON.stringify(quotePayload), [quotePayload]);
-  const displayedTotals =
-    activeQuoteKey === quoteKey && activeQuote
+  const localPrice = useMemo(() => {
+    if (!usingLocal || !offline.j?.snapshot || !cartItems.length) return null;
+    try {
+      return priceDraft(offline.j.snapshot, cartItems, billDiscount);
+    } catch {
+      return null;
+    }
+  }, [usingLocal, offline.j?.snapshot, cartItems, billDiscount]);
+  const displayedTotals = localPrice
+    ? { ...totals, total: localPrice.total / 100, gstAmount: localPrice.tax / 100 }
+    : activeQuoteKey === quoteKey && activeQuote
       ? {
           subtotal: Number(activeQuote.subtotal_amount),
           billDiscountAmount: Number(activeQuote.bill_discount_amount),
@@ -445,13 +521,16 @@ const BillingWorkspacePage: React.FC = () => {
         100
       : null;
   const hasCurrentCustomerBalance = selectedCustomerData?.data?.id?.toString() === customerId;
-  const previousCustomerBalance = customerId
-    ? Number(
-        hasCurrentCustomerBalance
-          ? selectedCustomerData.data.credit_balance
-          : selectedCustomer?.credit_balance
-      ) || 0
-    : 0;
+  const localCustomer = usingLocal ? counterCustomers.find((c) => c.id === customerId) : undefined;
+  const previousCustomerBalance = localCustomer
+    ? localCustomer.credit_balance
+    : customerId
+      ? Number(
+          hasCurrentCustomerBalance
+            ? selectedCustomerData.data.credit_balance
+            : selectedCustomer?.credit_balance
+        ) || 0
+      : 0;
   const previousCustomerOutstanding = Math.max(0, previousCustomerBalance);
   const customerAdvance = Math.max(0, -previousCustomerBalance);
   const totalCustomerDue = previousCustomerOutstanding + displayedTotals.total;
@@ -467,7 +546,7 @@ const BillingWorkspacePage: React.FC = () => {
   if (customerId && customerBalanceLoading) {
     customerBannerText = t('billing.loadingPreviousKhata');
   }
-  if (customerId && customerBalanceError) {
+  if (customerId && customerBalanceError && !usingLocal) {
     customerBannerText = t('billing.previousKhataUnavailable');
   }
   const barcodeWorkPending = pendingBarcodeCount > 0 || barcodeLoading;
@@ -489,7 +568,7 @@ const BillingWorkspacePage: React.FC = () => {
     quickProduct;
 
   useEffect(() => {
-    if (editInvoiceId || !currentUser) return;
+    if (editInvoiceId || !currentUser || onlineBill) return;
     const active: BillWorkspace = {
       id: workspaces.active,
       items: pendingInvoiceId || completionInvoiceId ? [] : cartItems,
@@ -507,6 +586,7 @@ const BillingWorkspacePage: React.FC = () => {
     };
     setDraftSaveFailed(!saveWorkspaces(draftStorageKey, updated));
   }, [
+    onlineBill,
     workspaces,
     cartItems,
     selectedCustomer,
@@ -540,11 +620,13 @@ const BillingWorkspacePage: React.FC = () => {
     });
   }, [history, draftSaveFailed, isBusy, editInvoiceId, t]);
 
-  const checkoutQuoteReady =
-    !tenantSettingsLoading &&
-    (!customerId ||
-      (!customerBalanceLoading && !customerBalanceError && hasCurrentCustomerBalance)) &&
-    (!isGstMode || Boolean(activeQuote && activeQuoteKey === quoteKey && !quoting && !quoteError));
+  const checkoutQuoteReady = usingLocal
+    ? !!localPrice
+    : !tenantSettingsLoading &&
+      (!customerId ||
+        (!customerBalanceLoading && !customerBalanceError && hasCurrentCustomerBalance)) &&
+      (!isGstMode ||
+        Boolean(activeQuote && activeQuoteKey === quoteKey && !quoting && !quoteError));
   const stockConflict = cartItems.some((item) => {
     const availableQuantity =
       availableStockByVariant.get(item.variant_id) ?? item.available_quantity;
@@ -669,7 +751,12 @@ const BillingWorkspacePage: React.FC = () => {
     quoteGenerationRef.current += 1;
     const generation = quoteGenerationRef.current;
     setQuoteError(null);
-    if ((!isGstMode && !canViewMarginPreview) || !cartItems.length || completionInvoiceId) {
+    if (
+      usingLocal ||
+      (!isGstMode && !canViewMarginPreview) ||
+      !cartItems.length ||
+      completionInvoiceId
+    ) {
       setActiveQuote(null);
       setActiveQuoteKey(null);
       return;
@@ -696,6 +783,7 @@ const BillingWorkspacePage: React.FC = () => {
     };
   }, [
     cartItems.length,
+    usingLocal,
     canViewMarginPreview,
     completionInvoiceId,
     isGstMode,
@@ -753,6 +841,18 @@ const BillingWorkspacePage: React.FC = () => {
       if (!queuedBarcode) continue;
 
       try {
+        if (usingLocal && offline.j?.snapshot) {
+          const p = offline.j.snapshot.products.find(
+            (p) => p.barcodes.includes(queuedBarcode.barcode) || p.sku === queuedBarcode.barcode
+          );
+          const match = localCatalog.find((v) => v.id === p?.id);
+          if (!match) throw Error('Barcode unavailable offline');
+          const outcome = addToCart(match);
+          if (outcome === 'added' || outcome === 'incremented')
+            setLastScannedProduct(match.product_name ?? '');
+          else notificationService.error(t('offlineCounter.stockLimit'));
+          continue;
+        }
         const result = await scanBarcode(queuedBarcode.barcode).unwrap();
         const isCurrentBill =
           billingMountedRef.current && queuedBarcode.billGeneration === billGenerationRef.current;
@@ -776,7 +876,11 @@ const BillingWorkspacePage: React.FC = () => {
           product_name: product.name,
           price: Number(variant.selling_price ?? variant.price ?? 0),
           sku: variant.sku || '',
-          available_quantity: inventory?.saleable_quantity ?? inventory?.quantity ?? 0,
+          available_quantity:
+            availableStockByVariant.get(variant.id) ??
+            inventory?.saleable_quantity ??
+            inventory?.quantity ??
+            0,
         });
         if (outcome === 'added' || outcome === 'incremented') {
           setLastScannedProduct(product.name);
@@ -1006,7 +1110,8 @@ const BillingWorkspacePage: React.FC = () => {
     gst_amount: 0,
     discount_amount: totals.billDiscountAmount,
     status,
-    idempotency_key: invoiceIdempotencyKey.current,
+    idempotency_key: invoiceIdempotencyKey.current.replace(/^online:/, ''),
+    ...(handoff.current && status === 'FINALIZED' ? { offline_handoff: handoff.current } : {}),
     ...(quote && {
       place_of_supply_code: resolvedPlaceOfSupply || undefined,
       quote_fingerprint: quote.fingerprint,
@@ -1124,7 +1229,7 @@ const BillingWorkspacePage: React.FC = () => {
       customerId: customerId || null,
       paymentIdempotencyKey: paymentIdempotencyKey.current,
     };
-    persistPendingBillingCheckout(checkout, billingStorageOwner);
+    if (!onlineBill) persistPendingBillingCheckout(checkout, billingStorageOwner);
     setPendingInvoiceId(invoiceId);
     setPendingPayable(payable);
     setPendingPreviousBalance(previousBalance);
@@ -1133,13 +1238,13 @@ const BillingWorkspacePage: React.FC = () => {
   };
 
   const finishSaleAndStartNext = (navigate = true) => {
-    clearPendingBillingCheckout();
-    clearBillingCompletion();
+    if (!onlineBill) clearPendingBillingCheckout();
+    if (!onlineBill) clearBillingCompletion();
     setCompletionInvoiceId(null);
     setShowPaymentModal(false);
     receiptOutput.reset();
     resetForm();
-    if (navigate) history.replace(ROUTES.BILLING);
+    if (navigate || onlineBill) history.replace(ROUTES.BILLING);
   };
 
   const recoveredCheckout = recoveredCheckoutData?.data;
@@ -1266,6 +1371,94 @@ const BillingWorkspacePage: React.FC = () => {
     return result.data.id;
   };
 
+  const handoff = useRef<{ id: string; seq: number }>();
+  const [recoveredConflict, setRecoveredConflict] = useState(false);
+  const [storageError, setStorageError] = useState(false);
+  const checkoutDraft = (tender: CheckoutDraft['tender']): CheckoutDraft => ({
+    items: cartItemsRef.current,
+    discount: billDiscount,
+    customer: customerId || null,
+    place: resolvedPlaceOfSupply,
+    tender,
+  });
+  function receiptConflict(error: unknown) {
+    if (error instanceof ChangedReceipt) {
+      setLocalReceipt(error.receipt);
+      setRecoveredConflict(true);
+    }
+    throw error;
+  }
+  async function saveCounterSale(khata: boolean, received?: number) {
+    if (!offline.j?.snapshot || !offline.owner || editInvoiceId || pendingInvoiceId || onlineBill)
+      throw Error('Reconnect to confirm this bill. The draft is saved.');
+    try {
+      const receipt = await issueDraft(
+        offline.owner,
+        offline.j.snapshot.id,
+        invoiceIdempotencyKey.current,
+        checkoutDraft(received ?? (khata ? 'credit' : 'cash'))
+      );
+      setPartialCash(null);
+      setLocalReceipt(receipt);
+      setRecoveredConflict(false);
+      finishSaleAndStartNext(false);
+    } catch (error) {
+      receiptConflict(error);
+    }
+  }
+  async function reserveOnlineIntent(tender: CheckoutDraft['tender']) {
+    if (!offline.owner || editInvoiceId) return true;
+    let j;
+    try {
+      j = await readJournal(offline.owner);
+    } catch {
+      setStorageError(true);
+      throw Error(t('offlineCounter.onlineOnlyHelp'));
+    }
+    const intent = invoiceIdempotencyKey.current.replace(/^online:/, '');
+    try {
+      const prior = issuedReceipt(j, intent, checkoutDraft(tender));
+      if (prior) {
+        setLocalReceipt(prior);
+        setRecoveredConflict(false);
+        finishSaleAndStartNext(false);
+        return false;
+      }
+    } catch (error) {
+      receiptConflict(error);
+    }
+    // Persist the online-only decision on the draft before the first network write.
+    // Its lifetime ends with this workspace. No growing list of successful checkout keys.
+    const activeBill = {
+      id: workspaces.active,
+      items: cartItemsRef.current,
+      customer: selectedCustomer,
+      discount: billDiscount,
+      placeOfSupply: placeOfSupplyCode,
+      requestKey: intent,
+    };
+    const tagged = pinOnlineWorkspace(draftStorageKey, workspaces, activeBill);
+    if (!tagged) {
+      setStorageError(true);
+      throw Error(t('offlineCounter.onlineOnlyHelp'));
+    }
+    invoiceIdempotencyKey.current = tagged;
+    const shared = new Map(
+      sharedCatalogue?.map((p) => [p.id, p.saleable_quantity ?? p.available_quantity])
+    );
+    if (
+      j.snapshot &&
+      cartItemsRef.current.some((item) => item.quantity > (shared.get(item.variant_id) ?? Infinity))
+    ) {
+      handoff.current = await beginOnlineHandoff(offline.owner, j.snapshot.id, tagged);
+    }
+    return true;
+  }
+  function completeHandoff() {
+    if (!handoff.current) return;
+    endOnlineHandoff(handoff.current.id);
+    handoff.current = undefined;
+  }
   const handleCheckout = async (quickMode?: PaymentMode) => {
     if (!deviceWrite || checkoutInFlight.current) return;
     if (!validateBillReady()) return;
@@ -1274,8 +1467,19 @@ const BillingWorkspacePage: React.FC = () => {
     checkoutInFlight.current = true;
     setCheckoutPending(true);
     try {
+      if ((usingLocal && (quickMode === 'CASH' || offline.disconnected)) || !navigator.onLine) {
+        if (!quickMode && customerId && offline.j?.snapshot) {
+          setPartialCash('');
+          return;
+        }
+        if (quickMode !== 'CASH')
+          throw Error('Reconnect for electronic payment confirmation. Your bill is saved.');
+        await saveCounterSale(false);
+        return;
+      }
       const quote = await fetchCheckoutQuote();
-      if (!quote) return;
+      if (!quote || !(await reserveOnlineIntent(quickMode === 'CASH' ? 'cash' : 'electronic')))
+        return;
       invoiceId = await createFinalInvoice(quote);
       const payable = Number(quote.total_amount);
       rememberPendingCheckout(invoiceId, payable, previousBalanceAtCheckout);
@@ -1297,6 +1501,7 @@ const BillingWorkspacePage: React.FC = () => {
       if (isConflictError(error)) setHeldConflict(true);
       notificationService.error(apiErrorMessage(error, t('billing.failedToCreateInvoice'), true));
     } finally {
+      completeHandoff();
       checkoutInFlight.current = false;
       setCheckoutPending(false);
     }
@@ -1312,8 +1517,12 @@ const BillingWorkspacePage: React.FC = () => {
     checkoutInFlight.current = true;
     setCheckoutPending(true);
     try {
+      if (usingLocal || !navigator.onLine) {
+        await saveCounterSale(true);
+        return;
+      }
       const quote = await fetchCheckoutQuote();
-      if (!quote) return;
+      if (!quote || !(await reserveOnlineIntent('credit'))) return;
       await createFinalInvoice(quote);
       notificationService.success(t('billing.creditBillCreated'));
       finishSaleAndStartNext();
@@ -1321,6 +1530,7 @@ const BillingWorkspacePage: React.FC = () => {
       if (isConflictError(error)) setHeldConflict(true);
       notificationService.error(apiErrorMessage(error, t('billing.failedToCreateInvoice'), true));
     } finally {
+      completeHandoff();
       checkoutInFlight.current = false;
       setCheckoutPending(false);
     }
@@ -1386,7 +1596,7 @@ const BillingWorkspacePage: React.FC = () => {
       setPendingPreviousBalance(0);
       setPendingCustomerId(null);
       setPendingSplitTenders(undefined);
-      clearPendingBillingCheckout();
+      if (!onlineBill) clearPendingBillingCheckout();
       invoiceIdempotencyKey.current = generateIdempotencyKey();
       paymentIdempotencyKey.current = generateIdempotencyKey();
       if (editInvoiceId) history.replace(ROUTES.BILLING);
@@ -1424,17 +1634,18 @@ const BillingWorkspacePage: React.FC = () => {
     const customer = pendingCustomerId || customerId || null;
     // Persist the exact multi-tender payload before the request. If the response
     // is lost, recovery can safely replay the same atomic operation and key.
-    persistPendingBillingCheckout(
-      {
-        invoiceId: pendingInvoiceId,
-        payable: pendingPayable ?? displayedTotals.total,
-        previousBalance: pendingPreviousBalance,
-        customerId: customer,
-        paymentIdempotencyKey: paymentIdempotencyKey.current,
-        splitTenders: tenders,
-      },
-      billingStorageOwner
-    );
+    if (!onlineBill)
+      persistPendingBillingCheckout(
+        {
+          invoiceId: pendingInvoiceId,
+          payable: pendingPayable ?? displayedTotals.total,
+          previousBalance: pendingPreviousBalance,
+          customerId: customer,
+          paymentIdempotencyKey: paymentIdempotencyKey.current,
+          splitTenders: tenders,
+        },
+        billingStorageOwner
+      );
     setPendingSplitTenders(tenders);
 
     try {
@@ -1472,16 +1683,17 @@ const BillingWorkspacePage: React.FC = () => {
       }
 
       paymentIdempotencyKey.current = generateIdempotencyKey();
-      persistPendingBillingCheckout(
-        {
-          invoiceId: pendingInvoiceId,
-          payable: pendingPayable ?? displayedTotals.total,
-          previousBalance: pendingPreviousBalance,
-          customerId: customer,
-          paymentIdempotencyKey: paymentIdempotencyKey.current,
-        },
-        billingStorageOwner
-      );
+      if (!onlineBill)
+        persistPendingBillingCheckout(
+          {
+            invoiceId: pendingInvoiceId,
+            payable: pendingPayable ?? displayedTotals.total,
+            previousBalance: pendingPreviousBalance,
+            customerId: customer,
+            paymentIdempotencyKey: paymentIdempotencyKey.current,
+          },
+          billingStorageOwner
+        );
       setPendingSplitTenders(undefined);
       notificationService.error(paymentErrorMessage);
       return 'rejected';
@@ -1499,8 +1711,8 @@ const BillingWorkspacePage: React.FC = () => {
 
   const startNewSale = () => {
     if (receiptOutput.isBusy) return;
-    clearBillingCompletion();
-    clearPendingBillingCheckout();
+    if (!onlineBill) clearBillingCompletion();
+    if (!onlineBill) clearPendingBillingCheckout();
     receiptOutput.reset();
     setCompletionInvoiceId(null);
     resetForm();
@@ -1520,7 +1732,7 @@ const BillingWorkspacePage: React.FC = () => {
 
   const renderBillGeneration = billGenerationRef.current;
   return (
-    <IonPage className="counter-billing-page">
+    <>
       <Navbar
         title={
           completionInvoiceId
@@ -1542,7 +1754,77 @@ const BillingWorkspacePage: React.FC = () => {
           }
         }}
       >
-        {!isNativeMobile() && deviceWrite && <button className="ion-margin-start" onClick={() => history.push('/offline-counter')}>{t('offlineCounter.title')}</button>}
+        {!isNativeMobile() && deviceWrite && (
+          <button
+            className="ion-margin-start"
+            onClick={() => history.push('/offline-counter', { fromBilling: true })}
+          >
+            {t('offlineCounter.records')}
+          </button>
+        )}
+        {partialCash !== null && (
+          <IonModal isOpen onDidDismiss={() => setPartialCash(null)}>
+            <section className="offline-counter">
+              <h2>{t('offlineCounter.mixed')}</h2>
+              <label>
+                {t('offlineCounter.cashReceived')}{' '}
+                <input
+                  autoFocus
+                  inputMode="decimal"
+                  value={partialCash}
+                  onChange={(e) => setPartialCash(e.target.value)}
+                />
+              </label>
+              <button
+                disabled={
+                  checkoutPending ||
+                  !/^\d+(\.\d{1,2})?$/.test(partialCash) ||
+                  Number(partialCash) > displayedTotals.total
+                }
+                onClick={async () => {
+                  if (checkoutInFlight.current) return;
+                  checkoutInFlight.current = true;
+                  setCheckoutPending(true);
+                  try {
+                    await saveCounterSale(false, Math.round(Number(partialCash) * 100));
+                  } catch (error) {
+                    notificationService.error(
+                      apiErrorMessage(error, t('billing.paymentFailed'), true)
+                    );
+                  } finally {
+                    checkoutInFlight.current = false;
+                    setCheckoutPending(false);
+                  }
+                }}
+              >
+                {t('offlineCounter.issue')}
+              </button>
+              <button onClick={() => setPartialCash(null)}>{t('common.cancel')}</button>
+            </section>
+          </IonModal>
+        )}
+        {localReceipt && (
+          <section className="offline-counter" aria-live="polite">
+            <CounterReceipt s={localReceipt.s} e={localReceipt.e} />
+            {recoveredConflict && (
+              <button
+                onClick={() => {
+                  invoiceIdempotencyKey.current = generateIdempotencyKey();
+                  paymentIdempotencyKey.current = generateIdempotencyKey();
+                  setWorkspaces((previous) => ({ ...previous }));
+                  setRecoveredConflict(false);
+                  setLocalReceipt(null);
+                }}
+              >
+                {t('offlineCounter.newIntent')}
+              </button>
+            )}
+            <button onClick={() => printReceipt(localReceipt.s, localReceipt.e)}>
+              {t('offlineCounter.print')}
+            </button>
+            <button onClick={() => setLocalReceipt(null)}>{t('offlineCounter.close')}</button>
+          </section>
+        )}
         <Loading
           overlay
           isOpen={
@@ -1576,7 +1858,7 @@ const BillingWorkspacePage: React.FC = () => {
           />
         ) : (
           <main className="mx-auto max-w-7xl px-3 pb-44 pt-3 sm:px-5 lg:pb-8">
-            {!editInvoiceId && (
+            {!editInvoiceId && !onlineBill && (
               <div
                 className="mb-3 flex flex-wrap items-center gap-2"
                 role="group"
@@ -1641,6 +1923,14 @@ const BillingWorkspacePage: React.FC = () => {
                   {t('counterWork.closeBill')}
                 </button>
               </div>
+            )}
+            {onlineBill && <p role="status">{t('offlineCounter.onlineOnlyHelp')}</p>}
+            {(storageError || draftSaveFailed) && !onlineBill && navigator.onLine && (
+              <button
+                onClick={() => history.push(ROUTES.BILLING + '?onlineBill=' + crypto.randomUUID())}
+              >
+                {t('offlineCounter.onlineOnly')}
+              </button>
             )}
             {draftSaveFailed && <p role="alert">{t('counterWork.storageFailed')}</p>}
             <p className="mb-2 text-sm">{t('counterWork.shortcuts')}</p>
@@ -1709,7 +1999,7 @@ const BillingWorkspacePage: React.FC = () => {
                       : t('billing.walkInCustomer')}
                   </h1>
                   <p className="text-xs text-gray-600">{customerBannerText}</p>
-                  {customerId && customerBalanceError && (
+                  {customerId && customerBalanceError && !usingLocal && (
                     <button
                       type="button"
                       className="mt-1 text-xs font-bold text-sky-700 underline"
@@ -2517,17 +2807,48 @@ const BillingWorkspacePage: React.FC = () => {
           )}
         </IonModal>
       </IonContent>
-    </IonPage>
+    </>
   );
 };
 
 // Server-held invoices and local unsaved bills must never share component state.
 // Remount on identity or edit-target change; local bills recover from their own scoped storage.
 export const BillingPage: React.FC = () => {
+  const { t } = useTranslation();
   const user = useAppSelector(selectCurrentUser);
   const location = useLocation();
   const editId = useRef(new URLSearchParams(location.search).get('edit') || 'local');
   if (location.pathname === ROUTES.BILLING)
     editId.current = new URLSearchParams(location.search).get('edit') || 'local';
-  return <BillingWorkspacePage key={`${user?.tenant?.id}:${user?.id}:${editId.current}`} />;
+  const vault = useBillingVault();
+  const history = useHistory();
+  const fallbackKey = new URLSearchParams(location.search).get('onlineBill');
+  const onlineBill = fallbackKey && /^[0-9a-f-]{36}$/.test(fallbackKey) ? fallbackKey : undefined;
+  return (
+    <IonPage className="counter-billing-page">
+      {vault.scope && !vault.ready && !onlineBill ? (
+        <IonContent>
+          <section className="offline-counter" role="status">
+            {vault.error || t('offlineCounter.unlocking')}
+            {vault.error && navigator.onLine && (
+              <button
+                onClick={() => history.push(ROUTES.BILLING + '?onlineBill=' + crypto.randomUUID())}
+              >
+                {t('offlineCounter.onlineOnly')}
+              </button>
+            )}
+            {vault.error && <button onClick={vault.retry}>{t('common.retry')}</button>}
+          </section>
+        </IonContent>
+      ) : onlineBill ? (
+        <OnlineBillRecovery key={onlineBill} billKey={onlineBill}>
+          <BillingWorkspacePage key={onlineBill} onlineBill={onlineBill} />
+        </OnlineBillRecovery>
+      ) : (
+        <BillingWorkspacePage
+          key={`${user?.tenant?.id}:${user?.id}:${editId.current}:${onlineBill ?? ''}`}
+        />
+      )}
+    </IonPage>
+  );
 };

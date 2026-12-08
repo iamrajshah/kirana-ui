@@ -1,3 +1,8 @@
+vi.mock('../offline/CounterReceipt', () => ({ CounterReceipt: () => null }));
+vi.mock('../offline/printReceipt', () => ({ printReceipt: vi.fn() }));
+vi.mock('../offline/counterSync', () => ({ useBillingVault: () => ({ scope: '' }), useCounterKey: () => '' }));
+vi.mock('../offline/useOfflineBilling', () => ({ useOfflineBilling: () => ({ owner:'', active:false }) }));
+vi.mock('../offline/counterVault', () => ({ billingStorage: localStorage }));
 import React, { type ButtonHTMLAttributes, type PropsWithChildren, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -84,7 +89,8 @@ vi.mock('react-router-dom', () => ({
   }),
 }));
 
-vi.mock('react-i18next', () => ({
+vi.mock('react-i18next', async (original) => ({
+  ...(await original<typeof import('react-i18next')>()),
   useTranslation: () => ({
     t: (key: string, options?: { product?: string; amount?: string }) => {
       const value = options?.product ?? options?.amount;
