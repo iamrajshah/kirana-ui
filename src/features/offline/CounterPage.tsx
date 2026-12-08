@@ -1,4 +1,4 @@
-import i18n from '@core/i18n';
+import i18n from './counterTranslations';
 import React, { useEffect, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Link } from 'react-router-dom';

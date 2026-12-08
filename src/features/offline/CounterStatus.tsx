@@ -1,4 +1,4 @@
-import i18n from '@core/i18n';
+import i18n from './counterTranslations';
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import './counter.css';

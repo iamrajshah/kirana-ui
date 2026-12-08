@@ -1,4 +1,4 @@
-import i18n from '@core/i18n';
+import i18n from './counterTranslations';
 import { useEffect } from 'react';
 import { useAppSelector } from '@hooks/useAppSelector';
 import { store } from '@core/store';

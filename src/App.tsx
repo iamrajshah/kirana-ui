@@ -11,7 +11,6 @@ import { ROUTES } from '@core/constants';
 import { mainLayoutPaths } from '@core/navigation/protectedRoutes';
 import { RootRouteRedirect } from '@core/navigation/RootRouteRedirect';
 import { PrivateRoute } from '@layouts/PrivateRoute';
-import { CounterStatus } from './features/offline/CounterStatus';
 import ToastContainer from '@components/ToastContainer';
 import { ThemeProvider } from './contexts/ThemeContext';
 import i18n from './core/i18n';
@@ -68,6 +67,10 @@ const LegalPage = lazy(() =>
 );
 const PublicHelpPage = lazy(() =>
   import('@features/legal/PublicHelpPage').then((module) => ({ default: module.PublicHelpPage }))
+);
+
+const CounterStatus = React.lazy(() =>
+  import('./features/offline/CounterStatus').then((m) => ({ default: m.CounterStatus }))
 );
 
 const App: React.FC = () => {
@@ -140,7 +143,9 @@ const App: React.FC = () => {
             }
           >
             <IonReactRouter>
-              <CounterStatus />
+              <Suspense fallback={null}>
+                <CounterStatus />
+              </Suspense>
               <Switch>
                 <Route
                   exact
