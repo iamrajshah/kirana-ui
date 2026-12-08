@@ -1,0 +1,60 @@
+.offline-counter {
+  max-width: 60rem;
+  margin: auto;
+  padding: 1rem;
+  color: var(--ion-text-color);
+}
+.offline-counter section {
+  background: var(--ion-card-background, var(--ion-background-color));
+  border: 1px solid var(--ion-color-step-200, #bbb);
+  border-radius: 0.65rem;
+  padding: 1rem;
+  margin: 0.8rem 0;
+}
+.offline-counter label {
+  display: block;
+  margin: 0.6rem 0;
+}
+.offline-counter :is(input, select, button) {
+  font: inherit;
+  color: inherit;
+  background: var(--ion-background-color);
+  border: 1px solid var(--ion-color-step-350, #92999c);
+  border-radius: 0.35rem;
+  padding: 0.4rem 0.65rem;
+}
+.offline-counter button {
+  margin: 0.2rem;
+  cursor: pointer;
+}
+.offline-counter button:disabled {
+  opacity: 0.55;
+}
+.offline-counter [role='alert'] {
+  color: var(--ion-color-danger);
+}
+.offline-counter table {
+  width: 100%;
+  text-align: left;
+}
+.offline-counter small {
+  display: block;
+}
+.counter-products {
+  display: flex;
+  flex-wrap: wrap;
+  max-height: 10rem;
+  overflow: auto;
+}
+
+.counter-status-link {
+  position: fixed;
+  z-index: 1000;
+  right: 1rem;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  max-width: calc(100vw - 2rem);
+  background: var(--ion-background-color, #fff);
+  border: 1px solid var(--ion-color-primary);
+  border-radius: 0.5rem;
+  padding: 0.65rem 0.85rem;
+}

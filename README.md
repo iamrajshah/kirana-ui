@@ -57,7 +57,7 @@ long-form manual guide remains in [`docs/QA_Guide.md`](docs/QA_Guide.md).
 - Android 14+ share compatibility, secure-session restoration after activity or
   process recreation, and aligned web/package/Android `1.0.1` version metadata.
 
-Offline billing queue, optional cashier shift cash, smart reorder, and WhatsApp
+Optional cashier shift cash, smart reorder, and WhatsApp
 list-to-cart are planned product work. They are not production-ready features yet.
 
 The demo UI is deployed to
@@ -68,6 +68,16 @@ release checklist and current baseline.
 
 Read [`HANDBOOK.md`](HANDBOOK.md) for the product reasoning, implemented
 workflows, safety invariants, and working rules for humans and AI agents.
+
+## Working through a network outage on POS web
+
+1. While connected, sign in on the regular counter browser, open a cashier shift and choose **Billing → Offline counter**. Reserve the number of units of each eligible item you expect to sell. To collect against existing unpaid bills, also assign the firm’s unpaid invoices. Leave enough stock available to other counters.
+2. Wait for **Ready for offline billing**. The website stores the app, prices, customer balances, recent ledger entries and its assigned invoice numbers on this browser. The displayed expiry is at most 12 hours after preparation. A prepared counter has 512 numbered transactions, shared between sales and collection receipts.
+3. Use the prepared counter for cash sales, named-customer Khata, part cash and part Khata, or cash collections against a listed invoice. Issue the receipt before printing. Reprinting an issued receipt does not post another transaction. Pending receipts survive a reload in this browser profile.
+4. Keep working in the same counter during reconnection. Receipts upload in order. The counter confirms them after the API records them, then checks cash and remaining stock and refreshes customer balances. After the queue drains, the notification shows the outage duration. If **Needs review** appears, retain the receipts and use the original account, device and browser profile to reconcile them.
+5. Choose **Finish counter and release unused stock** when every receipt is confirmed. This returns unspent stock and collection rights to the shop. Prepare again for fresh prices, customers and allowances. Use another tender only after online payment confirmation is available.
+
+Use a regular browser profile with persistent site storage. Clearing site data or losing the computer before sync can destroy the only copy of pending receipts. Keep the numbered paper receipts for recovery. The local ledger includes up to 5,000 shop entries from the preceding 30 days and transactions issued on this counter. Other counters’ activity becomes visible after reconciliation.
 
 ## Cashier flow
 
