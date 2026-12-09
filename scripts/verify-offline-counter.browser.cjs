@@ -199,6 +199,18 @@ const browserArgs = {
       });
     await jump(6);
     await page.getByRole('button', { name: 'Receipts and collections' }).click();
+    await page.getByText(/2 pending · 0 confirmed/).waitFor();
+    const pendingNumbers = () =>
+      page
+        .locator('main.offline-counter')
+        .getByRole('button', { name: /Pending$/ })
+        .allTextContents();
+    const beforeReload = await pendingNumbers();
+    assert.equal(beforeReload.length, 2);
+    await page.reload();
+    await page.getByText(/2 pending · 0 confirmed/).waitFor();
+    assert.deepEqual(await pendingNumbers(), beforeReload);
+    console.log('Billing and Receipts both reloaded with the original pending receipts.');
     await page.getByLabel('Customer', { exact: true }).selectOption(login.customer);
     await page.getByText('₹700.00', { exact: true }).first().waitFor();
     const invoice = page.getByLabel('Outstanding invoice');

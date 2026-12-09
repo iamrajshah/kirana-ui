@@ -7,8 +7,11 @@ export function offlineShell(): Plugin {
     apply: 'build',
     enforce: 'post',
     generateBundle(_options, bundle) {
+      // Pages redirects /index.html to /. Chrome rejects a redirected response
+      // when a service worker returns it for a navigation during an outage.
+      const shell = '/';
       const files = [
-        '/index.html',
+        shell,
         ...Object.keys(bundle)
           .filter((k) => /\.(js|css|woff2)$/.test(k))
           .map((k) => '/' + k),
@@ -20,7 +23,7 @@ export function offlineShell(): Plugin {
         type: 'asset',
         fileName: 'counter-sw.js',
         source: `
-const name=${JSON.stringify(name)},files=${JSON.stringify(files)};
+const name=${JSON.stringify(name)},shell=${JSON.stringify(shell)},files=${JSON.stringify(files)};
 // Session capabilities are kept only in service-worker memory so a refresh can unlock
 // an active offline tab without writing the billing key to disk.
 const tabs = new Map();
@@ -37,7 +40,8 @@ self.addEventListener('message',event=>{
   }
 });
 self.addEventListener('install',event=>event.waitUntil((async()=>{
-  const cache=await caches.open(name);await cache.addAll(files.map(path=>new Request(path,{cache:'reload'})));
+  const cache=await caches.open(name);
+  await cache.addAll(files.map(path=>new Request(path,{cache:'reload',redirect:path===shell?'error':'follow'})));
 })()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
   for(const key of await caches.keys())if(key.startsWith('kirana-counter-')&&key!==name)await caches.delete(key);
@@ -48,9 +52,9 @@ self.addEventListener('fetch',event=>{
   if(req.method!=='GET'||url.origin!==self.location.origin)return;
   if(req.mode==='navigate' && !url.pathname.startsWith('/api/')){
     event.respondWith(fetch(req).catch(async()=>['/offline-counter','/billing'].includes(url.pathname)
-      ? await (await caches.open(name)).match('/index.html')||Response.error()
+      ? await (await caches.open(name)).match(shell)||Response.error()
       : Response.redirect(new URL('/billing',url.origin).href)));
-  } else if(files.includes(url.pathname) && url.pathname!=='/index.html'){
+  } else if(url.pathname!==shell && files.includes(url.pathname)){
     event.respondWith((async()=>await (await caches.open(name)).match(url.pathname)||fetch(req))());
   }
 });
