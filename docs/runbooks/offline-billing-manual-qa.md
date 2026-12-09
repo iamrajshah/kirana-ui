@@ -29,10 +29,16 @@ Use this guide to decide whether a cashier can finish the same bill during an ou
 | A3 | At about hour three, choose **Pay cash** on that draft. Record the issued receipt number as **A**. | One receipt, total ₹100, cash ₹100, balance zero. The next bill starts empty. No shift or separate counter setup is requested. |
 | A4 | Open **Print receipt**. Confirm the shop, number A, item, ₹100 total and ₹100 received. Save a PDF; print one physical copy if a printer is available. Reopen A and print it again. | The same number and amounts appear on both copies. Pending transactions remain at one. Record paper and PDF results separately. |
 | A5 | On a new bill add two Tea. Choose **Add to Khata**, select the QA customer when prompted, then confirm. Record receipt **B**. | One ₹200 unpaid sale, no cash, customer balance ₹700 including the opening ₹500. The walk-in attempt did not create a separate bill. |
-| A6 | Refresh the **active** POS tab once while still offline. Return to **Receipts and collections**. | Receipts A and B are still available and retain their numbers. An ordinary refresh should recover this active session. Record separately if the browser was restarted or discarded. |
+| A6 | Refresh **Billing** in the active tab while offline. Open **Receipts and collections**, record both numbers and refresh that page too. | Both routes reopen with the same two pending receipts and no new sale. Record a browser restart or discarded tab separately. |
 | A7 | At about hour six, select the QA customer and receipt B under **Outstanding invoice**. Enter **100** in **Collection amount**, then choose **Record cash collection** once. Record collection receipt **C**. | Available balance goes from ₹700 to ₹600. B has ₹100 left. C is a collection against B, with no new sale and no stock movement. Three transactions await upload. |
 
 Keep a real six-hour run on the clock for sign-off. A short smoke run or a controlled test clock is useful for iteration. Identify which method was used on the result sheet.
+
+#### Check the offline page cache after a web release
+
+Run `npm run build` followed by `npm run test:offline-shell` with Chrome installed. This checks the built service worker against the Pages redirect from `/index.html` to `/`. Run A6 in an authenticated QA shop too. The automated shell check uses an empty test page and does not exercise account data.
+
+When upgrading an existing counter, first reconnect and confirm that no receipts are pending. Close all POS tabs, reopen online, and wait for offline readiness before disconnecting. Do not clear browser storage. If an offline reload fails, reconnect in the same browser profile and reconcile the original receipt numbers before attempting another sale.
 
 ### 3. Reconnect and keep selling
 
