@@ -4,6 +4,36 @@
 
 Use this guide to decide whether a cashier can finish the same bill during an outage and trust the books after reconnection. Record the deployed POS revision, API deployment and migration receipt before testing. Run financial scenarios in a disposable shop with a known opening balance.
 
+### Live web result
+
+**Pass for the three-hour financial journey on 9 December 2026.**
+Chrome used the deployed POS `125c99f` and Railway API `68207dd` with synthetic
+data in an isolated seven-day trial. Browser network isolation ran from
+15:54:27 to 19:07:22 IST (3 h 12 min 55 s). The browser received zero Railway
+responses during the outage. No clock acceleration was used.
+
+| QA receipt | What happened | Verified outcome |
+| --- | --- | --- |
+| K26-27-000515 | Paid the original draft in cash offline and reprinted | One ₹100 sale and one payment. Both copies agreed. |
+| K26-27-000516 | Sold two units on Khata | ₹200 added to the customer's balance. |
+| K26-27-000517 | Collected ₹100 at 90 minutes | Applied to 516 once. No additional invoice or stock movement. |
+| K26-27-000518 | Took ₹100 cash during the retry of 515 | New bill succeeded while the acknowledgement was held. |
+
+The test dropped the first acknowledgement after Railway committed the sale.
+POS displayed four synced transactions and 193 minutes offline. Two API
+readbacks verified three new invoices worth ₹400, three cash payments worth
+₹300, stock 20 to 16 and Khata ₹500 to ₹600. The opening invoice stayed
+unpaid. A second reconnect and a Chrome restart preserved all four receipt
+numbers with zero pending. Closing released unused stock. No shift was created.
+
+An earlier attempt stopped after Chrome's online flag reset. The two original
+receipts synced once each before the fresh run. See the
+[release record](https://github.com/iamrajshah/kirana-context/blob/main/test-runs/2026-12-09-offline-counter-release.md#live-financial-test)
+for the monitoring gap and scope. The six-hour real-time run and
+[physical thermal prints](thermal-printer-qa.md) remain separate checks.
+
+### Blank worksheet for the next run
+
 | Run detail | Fill in before testing |
 | --- | --- |
 | Tester, date, browser/version, operating system | |
@@ -61,27 +91,27 @@ If a number differs, capture the receipt numbers, timestamps, amounts, pending c
 
 ### 5. Regression and exception tracker
 
-Run each row independently on disposable data. Enter **Pass**, **Fail**, **Blocked** or **Not observed**, plus an evidence reference. Findings R1–R7 have details in the [code review](offline-billing-review-2026-12-08.md).
+The last column records automated evidence separately from manual sign-off. Run each row independently on disposable data. Enter **Pass**, **Fail**, **Blocked** or **Not observed**, plus an evidence reference. Findings R1–R7 have details in the [code review](offline-billing-review-2026-12-08.md).
 
-| ID | Steps | Pass condition | Manual result |
-| --- | --- | --- | --- |
-| Q01 | Run sections 1–4 with browser offline. Repeat on a new fixture with Wi-Fi connected and only the local QA API unreachable. | Both outages are detected. Each run independently reconciles to the table above. | Not run |
-| Q02 | On another fixture, choose **Receipts and collections → Offline stock and collections** while online. Enable **Assign this firm’s existing unpaid invoices**, save and wait until ready. Repeat the main run, selecting QA-OPEN instead of B for C. | Opening invoice has ₹400 due; B has ₹200 due. Customer still owes ₹600. One collection, on QA-OPEN only. | Not run |
-| Q03 | Use the local browser verifier's lost-acknowledgement case. It withholds one successful response after the server commits. Finish another sale while retry is pending and reconnect twice. | One database posting per original receipt, exactly one stock/ledger/payment effect per intent. A network disconnect alone cannot establish that the server already committed. | Not run |
-| Q04 | With engineering assistance interrupt the UI after a ₹100 receipt is recorded but before the draft clears. Recover it. First retry unchanged. In a fresh run change the quantity to two before clicking Pay. | Unchanged retry retrieves A once. Changed draft is preserved and the cashier is explicitly told what was already issued. A ₹100 receipt cannot confirm a ₹200 draft. R1. | Not run |
-| Q05 | With the local API otherwise healthy, make offline storage unavailable on a fresh QA browser. Try a normal online cash sale. Repeat with only the vault service unavailable in the QA fixture. | The cashier can safely complete a known-new online sale or explicitly recover an uncertain payment. No plaintext draft, doubled sale or unexplained dead end. R2. | Not run |
-| Q06 | Use a fresh single-counter shop with 10 saleable units and default five-unit offline preparation. While connected, try selling six units in one normal bill. Separately check a second counter's available stock. | The issuing till can use its own units without allowing another counter to consume its reservation. Total sold never exceeds physical stock. R3. | Not run |
-| Q07 | In QA, record a valid offline cash sale. Before reconnecting, have an administrator disable Khata for the test shop. Reconnect and inspect recovery, then restore the test setting. | New unauthorized actions are refused. An authorized reconciliation process can account for the already-issued receipt exactly once and release any unused reservation. R4. | Not run |
-| Q08 | Print two offline test bills. First use two ₹100 items with MRPs ₹120 and ₹80. Then repeat with the second MRP unknown. Compare with the final online invoice/PDF. | First bill has zero total saving. Second omits the bill-level savings figure. Neither prints ₹20 saved. R5. | Not run |
-| Q09 | Once all receipts reconcile, choose **Finish counter and release unused stock**. Leave the POS online through two sync cycles. Try a read-only backup export of the QA shop. | After intentional release, an operator can keep the counter paused long enough to export and verify reservations are released. R6. | Not run |
-| Q10 | In an isolated volume fixture complete a batch of ordinary online sales. Check out again after acknowledged sales are reconciled. Compare journal size and checkout latency across batches. | Resolved attempts have a bounded retention policy. A pending ambiguous attempt still survives restart. R7. | Not run |
-| Q11 | Offline, try walk-in credit, selling more than reserved stock and collecting more than the selected invoice's balance. Try an electronic tender requiring confirmation. Then enter one valid cash sale. | Clear guidance for each refusal; stock, receipt count, cash and Khata stay unchanged until the valid sale. | Not run |
-| Q12 | Offline, attach a named customer to a ₹100 sale. Open the payment choice, enter ₹40 cash, issue the bill and print. Reconnect. | Exactly ₹40 cash and ₹60 added to Khata, one unit sold, one invoice. The paper, PDF and server agree. | Not run |
-| Q13 | Repeat with a valid GST test firm. Use a two-item invoice with a line discount and a small bill discount that creates a paise remainder. Compare receipt lines and total with the final invoice. | Tax components, discount and payable agree to the paise. A reprint leaves all totals alone. | Not run |
-| Q14 | In the QA browser's storage inspector, look for a distinctive fake customer/product used in an offline draft and an issued receipt. Inspect the billing draft and counter journal records. After reconciling, sign out and sign in as a second QA cashier, then as the original. | The stored billing payloads contain ciphertext. The second cashier cannot see the first cashier’s receipts or draft. The authorized cashier can recover them. Printed PDFs are readable documents. | Not run |
-| Q15 | While offline, exhaust a small allowance or reach its test validity boundary. Separately, after issuing a receipt, close the browser completely and reopen first offline, then online as the same cashier. | An expired or exhausted allowance never issues more receipts. If a full restart loses the in-memory key, the UI explains how to reconnect. The original receipt reconciles intact. | Not run |
-| Q16 | On a fresh shop, open a shift, issue a cash receipt offline and reconnect. On a separate fixture use the legacy shift-linked scenario where a shift closes before a late receipt uploads. Retry upload. | The shift that covered the sale has the expected cash effect once. The cashier's counted closing cash is preserved. The no-shift run in section 4 also passes. | Not run |
-| Q17 | Repeat the ordinary prepare, sale, print and reconnect smoke test on each supported web browser used at the counter. Record version, persistence permission, print destination and paper width. | Results identify browser support explicitly. A saved PDF and a physical print have distinct evidence. | Not run |
+| ID | Steps | Pass condition | Manual result | 9 December automated evidence |
+| --- | --- | --- | --- | --- |
+| Q01 | Run sections 1–4 with browser offline. Repeat on a new fixture with Wi-Fi connected and only the local QA API unreachable. | Both outages are detected. Each run independently reconciles to the table above. | Not run | Partial. Live browser outage passed for 193 minutes. Six hours and API-only failure used controlled local tests. |
+| Q02 | On another fixture, choose **Receipts and collections → Offline stock and collections** while online. Enable **Assign this firm’s existing unpaid invoices**, save and wait until ready. Repeat the main run, selecting QA-OPEN instead of B for C. | Opening invoice has ₹400 due; B has ₹200 due. Customer still owes ₹600. One collection, on QA-OPEN only. | Not run | Outside this run. |
+| Q03 | Use the local browser verifier's lost-acknowledgement case. It withholds one successful response after the server commits. Finish another sale while retry is pending and reconnect twice. | One database posting per original receipt, exactly one stock/ledger/payment effect per intent. A network disconnect alone cannot establish that the server already committed. | Not run | Pass. The live retry preserved the original invoice and payment IDs while receipt 518 completed. Two subsequent reads agreed. |
+| Q04 | With engineering assistance interrupt the UI after a ₹100 receipt is recorded but before the draft clears. Recover it. First retry unchanged. In a fresh run change the quantity to two before clicking Pay. | Unchanged retry retrieves A once. Changed draft is preserved and the cashier is explicitly told what was already issued. A ₹100 receipt cannot confirm a ₹200 draft. R1. | Not run | Outside this run. |
+| Q05 | With the local API otherwise healthy, make offline storage unavailable on a fresh QA browser. Try a normal online cash sale. Repeat with only the vault service unavailable in the QA fixture. | The cashier can safely complete a known-new online sale or explicitly recover an uncertain payment. No plaintext draft, doubled sale or unexplained dead end. R2. | Not run | Outside this run. |
+| Q06 | Use a fresh single-counter shop with 10 saleable units and default five-unit offline preparation. While connected, try selling six units in one normal bill. Separately check a second counter's available stock. | The issuing till can use its own units without allowing another counter to consume its reservation. Total sold never exceeds physical stock. R3. | Not run | Outside this run. |
+| Q07 | In QA, record a valid offline cash sale. Before reconnecting, have an administrator disable Khata for the test shop. Reconnect and inspect recovery, then restore the test setting. | New unauthorized actions are refused. An authorized reconciliation process can account for the already-issued receipt exactly once and release any unused reservation. R4. | Not run | Outside this run. |
+| Q08 | Print two offline test bills. First use two ₹100 items with MRPs ₹120 and ₹80. Then repeat with the second MRP unknown. Compare with the final online invoice/PDF. | First bill has zero total saving. Second omits the bill-level savings figure. Neither prints ₹20 saved. R5. | Not run | Outside this run. |
+| Q09 | Once all receipts reconcile, choose **Finish counter and release unused stock**. Leave the POS online through two sync cycles. Try a read-only backup export of the QA shop. | After intentional release, an operator can keep the counter paused long enough to export and verify reservations are released. R6. | Not run | Partial. All 16 remaining units became available after close. Two-cycle pause and backup export were outside this run. |
+| Q10 | In an isolated volume fixture complete a batch of ordinary online sales. Check out again after acknowledged sales are reconciled. Compare journal size and checkout latency across batches. | Resolved attempts have a bounded retention policy. A pending ambiguous attempt still survives restart. R7. | Not run | Outside this run. |
+| Q11 | Offline, try walk-in credit, selling more than reserved stock and collecting more than the selected invoice's balance. Try an electronic tender requiring confirmation. Then enter one valid cash sale. | Clear guidance for each refusal; stock, receipt count, cash and Khata stay unchanged until the valid sale. | Not run | Outside this run. |
+| Q12 | Offline, attach a named customer to a ₹100 sale. Open the payment choice, enter ₹40 cash, issue the bill and print. Reconnect. | Exactly ₹40 cash and ₹60 added to Khata, one unit sold, one invoice. The paper, PDF and server agree. | Not run | Outside this run. |
+| Q13 | Repeat with a valid GST test firm. Use a two-item invoice with a line discount and a small bill discount that creates a paise remainder. Compare receipt lines and total with the final invoice. | Tax components, discount and payable agree to the paise. A reprint leaves all totals alone. | Not run | Outside this run. |
+| Q14 | In the QA browser's storage inspector, look for a distinctive fake customer/product used in an offline draft and an issued receipt. Inspect the billing draft and counter journal records. After reconciling, sign out and sign in as a second QA cashier, then as the original. | The stored billing payloads contain ciphertext. The second cashier cannot see the first cashier’s receipts or draft. The authorized cashier can recover them. Printed PDFs are readable documents. | Not run | Partial. Draft and journal ciphertext checks passed. Cashier switching was outside this run. |
+| Q15 | While offline, exhaust a small allowance or reach its test validity boundary. Separately, after issuing a receipt, close the browser completely and reopen first offline, then online as the same cashier. | An expired or exhausted allowance never issues more receipts. If a full restart loses the in-memory key, the UI explains how to reconnect. The original receipt reconciles intact. | Not run | Partial. Online restart recovered all four confirmations. Limit, expiry and offline restart checks were outside this run. |
+| Q16 | On a fresh shop, open a shift, issue a cash receipt offline and reconnect. On a separate fixture use the legacy shift-linked scenario where a shift closes before a late receipt uploads. Retry upload. | The shift that covered the sale has the expected cash effect once. The cashier's counted closing cash is preserved. The no-shift run in section 4 also passes. | Not run | Only the no-shift baseline passed here. Shift-linked scenarios remain separate. |
+| Q17 | Repeat the ordinary prepare, sale, print and reconnect smoke test on each supported web browser used at the counter. Record version, persistence permission, print destination and paper width. | Results identify browser support explicitly. A saved PDF and a physical print have distinct evidence. | Not run | Partial. Chrome reprint and 58 mm and 80 mm PDFs passed. [Physical paper](thermal-printer-qa.md) and other browsers remain open. |
 
 ### Owner-assisted settlement after loss of access
 
