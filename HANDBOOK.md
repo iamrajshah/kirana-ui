@@ -498,6 +498,15 @@ backup retention, secrets rotation, and availability targets.
 
 ## Offline billing on a web counter
 
+**Live web test passed on 9 December 2026.** Chrome stayed offline for
+3 h 12 min 55 s against an isolated QA shop on Railway. A cashier continued
+selling while a committed receipt retried. Four receipts settled once each.
+Sales were ₹400, cash was ₹300, stock went from 20 to 16 and Khata from
+₹500 to ₹600. The [test log](docs/runbooks/offline-billing-manual-qa.md#live-web-result)
+separates this run from the six-hour test and the
+[physical printer check](docs/runbooks/thermal-printer-qa.md). Only the
+58 mm and 80 mm PDF layouts have been checked for this release.
+
 Sign in online on a registered browser and open **Billing**. Wait for
 **Ready for offline billing**. Preparation is automatic and independent of
 opening a shift. It requires persistent browser storage, available stock
