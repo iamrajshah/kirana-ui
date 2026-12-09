@@ -496,11 +496,51 @@ recommended production configuration. A production release should inject
 `VITE_API_BASE_URL`, use monitored paid infrastructure, and define rollback,
 backup retention, secrets rotation, and availability targets.
 
+## Offline billing on a web counter
+
+Sign in online on a registered browser and open **Billing**. Wait for
+**Ready for offline billing**. Preparation is automatic and independent of
+opening a shift. It requires persistent browser storage, available stock
+and access to Billing, Payments and Customers/Khata. Check the allowance and
+its validity under **Receipts and collections** before relying on it.
+
+1. If the connection drops during a bill, keep the same tab and finish the
+   draft. Use cash or attach an available customer for Khata. Count only
+   cash actually received. Electronic payment confirmation requires connectivity.
+2. Use **Print receipt** for a copy. Reprint the original number if paper
+   runs out. Do not create another bill to replace a missing print.
+3. To collect against credit, choose the customer and outstanding invoice,
+   then record the cash amount once. Earlier unpaid invoices must have been
+   assigned to this counter while online. The quantity shown here is the
+   remaining offline allowance and can be lower than physical stock.
+4. Keep the tab open when service returns. You can keep billing within the
+   allowance while earlier receipts upload. Check the duration notification,
+   zero pending, confirmed numbers, cash and Khata against the invoice list.
+
+### Reload, recovery and upgrades
+
+The browser encrypts the offline journal in IndexedDB and the saved bill
+workspaces in local storage. The active tab uses an in-memory key. Protect
+the unlocked computer. An ordinary refresh of **Billing** or **Receipts and
+collections** can resume that tab offline. A discarded tab, browser restart
+or sign-out can require an online sign-in to unlock the saved records.
+
+If a receipt is uncertain, preserve the browser profile and original number.
+Reconnect and compare the pending list with invoices and payments before
+retrying. Never clear site data. If the cashier has lost access, withdraw
+that till from service and use the encrypted export and owner review in the
+[recovery runbook](docs/runbooks/offline-billing-manual-qa.md#owner-assisted-settlement-after-loss-of-access).
+
+After an update, reconnect, let the new worker download and confirm all
+receipts have synced. Close all POS tabs, reopen online and check readiness.
+Cloudflare Pages redirects `/index.html` to `/`. Cache the direct root document
+so Chrome can serve offline navigations. Run `npm run build` and
+`npm run test:offline-shell` with Chrome, then test both authenticated routes
+using the [manual QA procedure](docs/runbooks/offline-billing-manual-qa.md).
+
 ## Deliberately later
 
-Offline billing requires an explicit outbox, conflict, stock, and payment
-reconciliation design and should not be represented as ready. WhatsApp
-Paste-to-Bill already supports a staff-pasted list, editable product matches and
+WhatsApp Paste-to-Bill supports a staff-pasted list, editable product matches and
 review before adding items to the bill. Automated WhatsApp delivery or inbox
 ingestion additionally needs provider, consent, privacy, and cost decisions.
 GST filing, e-invoice/IRN and e-way-bill submission remain outside the current
