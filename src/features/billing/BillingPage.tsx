@@ -1,3 +1,4 @@
+import { useDisclosureFocus } from '@components/useDisclosureFocus';
 import { isNativeMobile } from '@core/auth/deviceIdentity';
 import { hasPermission } from '@core/permissions/permissions';
 import './counterWork.translations';
@@ -186,9 +187,13 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
       : workspaces.bills.find((bill) => bill.id === workspaces.active)
   ).current;
   const [draftSaveFailed, setDraftSaveFailed] = useState(false);
+  const quickProductFocus = useDisclosureFocus();
+  const partialCashFocus = useDisclosureFocus();
+  const partialCashField = useRef<HTMLInputElement>(null);
   const [quickProduct, setQuickProduct] = useState(false);
   const [productHighlight, setProductHighlight] = useState(0);
   const [customerHighlight, setCustomerHighlight] = useState(0);
+  const quickPartyFocus = useDisclosureFocus();
   const [showQuickCustomer, setShowQuickCustomer] = useState(false);
 
   const {
@@ -1459,7 +1464,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     endOnlineHandoff(handoff.current.id);
     handoff.current = undefined;
   }
-  const handleCheckout = async (quickMode?: PaymentMode) => {
+  const handleCheckout = async (quickMode?: PaymentMode, trigger?: HTMLElement) => {
     if (!deviceWrite || checkoutInFlight.current) return;
     if (!validateBillReady()) return;
     const previousBalanceAtCheckout = previousCustomerBalance;
@@ -1468,6 +1473,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     try {
       if ((usingLocal && (quickMode === 'CASH' || offline.disconnected)) || !navigator.onLine) {
         if (!quickMode && customerId && offline.j?.snapshot) {
+          partialCashFocus.remember(trigger ?? null);
           setPartialCash('');
           return;
         }
@@ -1761,14 +1767,22 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
             {t('offlineCounter.records')}
           </button>
         )}
-        {partialCash !== null && (
-          <IonModal isOpen onDidDismiss={() => setPartialCash(null)}>
+        <IonModal
+          isOpen={partialCash !== null}
+          aria-labelledby="partial-cash-title"
+          onDidPresent={() => partialCashField.current?.focus()}
+          onDidDismiss={() => {
+            setPartialCash(null);
+            partialCashFocus.restore();
+          }}
+        >
+          {partialCash !== null && (
             <section className="offline-counter">
-              <h2>{t('offlineCounter.mixed')}</h2>
+              <h2 id="partial-cash-title">{t('offlineCounter.mixed')}</h2>
               <label>
                 {t('offlineCounter.cashReceived')}{' '}
                 <input
-                  autoFocus
+                  ref={partialCashField}
                   inputMode="decimal"
                   value={partialCash}
                   onChange={(e) => setPartialCash(e.target.value)}
@@ -1800,8 +1814,8 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
               </button>
               <button onClick={() => setPartialCash(null)}>{t('common.cancel')}</button>
             </section>
-          </IonModal>
-        )}
+          )}
+        </IonModal>
         {localReceipt && (
           <section className="offline-counter" aria-live="polite">
             <CounterReceipt s={localReceipt.s} e={localReceipt.e} />
@@ -2118,13 +2132,26 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
                     type="button"
                     className="min-h-touch px-3"
                     disabled={!customerWrite}
-                    onClick={() => setShowQuickCustomer(true)}
+                    aria-expanded={showQuickCustomer}
+                    onClick={(event) => {
+                      if (showQuickCustomer) {
+                        setShowQuickCustomer(false);
+                        return;
+                      }
+                      quickPartyFocus.remember(event.currentTarget);
+                      setShowQuickCustomer(true);
+                    }}
                   >
                     {t('customers.addCustomer')}
                   </button>
                   {showQuickCustomer && customerWrite && (
                     <QuickPartyCreate
                       kind="customer"
+                      focusName={quickPartyFocus.enter}
+                      onClose={() => {
+                        setShowQuickCustomer(false);
+                        quickPartyFocus.restore();
+                      }}
                       onCreated={(customer) => {
                         if (
                           !billingMountedRef.current ||
@@ -2135,6 +2162,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
                         setPlaceOfSupplyCode('');
                         setShowCustomerSearch(false);
                         setShowQuickCustomer(false);
+                        quickPartyFocus.restore();
                       }}
                     />
                   )}
@@ -2275,11 +2303,16 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
                     {lastScannedProduct &&
                       ` · ${t('billing.lastScanned', { product: lastScannedProduct })}`}
                   </p>
-                  {canCreateBarcodeProduct && !quickProduct && (
+                  {canCreateBarcodeProduct && (
                     <button
                       type="button"
                       className="counter-quick-product min-h-touch px-3"
-                      onClick={() => setQuickProduct(true)}
+                      hidden={quickProduct}
+                      aria-expanded={quickProduct}
+                      onClick={(event) => {
+                        quickProductFocus.remember(event.currentTarget);
+                        setQuickProduct(true);
+                      }}
                     >
                       {t('products.addProduct')}
                     </button>
@@ -2287,7 +2320,11 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
                   {quickProduct && (
                     <QuickProductCreate
                       initialName={searchTerm}
-                      onClose={() => setQuickProduct(false)}
+                      focusName={quickProductFocus.enter}
+                      onClose={() => {
+                        setQuickProduct(false);
+                        quickProductFocus.restore();
+                      }}
                       onCreated={(variant) => {
                         if (
                           !billingMountedRef.current ||
@@ -2636,7 +2673,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
                           !checkoutQuoteReady ||
                           stockConflict
                         }
-                        onClick={() => handleCheckout()}
+                        onClick={(event) => handleCheckout(undefined, event.currentTarget)}
                       >
                         <IonIcon icon={card} slot="start" />
                         {t('billing.otherPayment')}
@@ -2684,7 +2721,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
               <IonButton
                 fill="outline"
                 disabled={!deviceWrite || isBusy || !checkoutQuoteReady || stockConflict}
-                onClick={() => handleCheckout()}
+                onClick={(event) => handleCheckout(undefined, event.currentTarget)}
               >
                 <IonIcon icon={card} slot="icon-only" />
               </IonButton>
@@ -2762,8 +2799,14 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
           isOpen={Boolean(unknownBarcode)}
           className="counter-resolution-modal"
           aria-labelledby="unknown-barcode-title"
+          onDidPresent={(event) =>
+            event.target.querySelector<HTMLElement>('#unknown-barcode-title')?.focus()
+          }
           onDidDismiss={() => {
             setUnknownBarcode(null);
+            if (window.location.pathname === ROUTES.BILLING) {
+              document.getElementById('counter-barcode-input')?.focus({ preventScroll: true });
+            }
             resumeBarcodeQueue();
           }}
         >

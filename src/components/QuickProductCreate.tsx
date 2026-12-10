@@ -12,10 +12,12 @@ import { apiErrorMessage } from '@core/services/notificationService';
 
 export function QuickProductCreate({
   initialName,
+  focusName,
   onCreated,
   onClose,
 }: {
   initialName: string;
+  focusName?: (node: HTMLInputElement | null) => void;
   onCreated: (variant: BillingSearchVariant) => void;
   onClose: () => void;
 }) {
@@ -101,7 +103,7 @@ export function QuickProductCreate({
         {t('products.productNameLabel')}
         <FieldFeedback error={message('name', 'name')}>
           <input
-            autoFocus
+            ref={focusName}
             className="block w-full border rounded p-3"
             required
             maxLength={150}

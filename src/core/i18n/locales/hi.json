@@ -676,6 +676,7 @@
     "lastScanned": "पिछला: {{product}}",
     "pauseScanner": "स्कैनर रोकें",
     "resumeScanner": "स्कैनर चालू करें",
+    "scrollBillKeys": "बिल को ऊपर या नीचे देखने के लिए Page Up या Page Down दबाएँ। दाएँ-बाएँ देखने के लिए Shift भी दबाएँ।",
     "findInBill": "इस बिल में खोजें",
     "billRows": "{{total}} में से {{shown}} पंक्तियाँ",
     "productColumn": "उत्पाद",

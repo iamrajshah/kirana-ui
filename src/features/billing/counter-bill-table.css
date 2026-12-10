@@ -24,6 +24,15 @@
   color: inherit;
   background: var(--ion-background-color);
 }
+.counter-bill-filter:focus-within + .counter-bill-scroll-hint {
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  margin: 0;
+  clip: auto;
+  white-space: normal;
+}
 .counter-bill-scroll {
   max-height: 64vh;
   overflow: auto;

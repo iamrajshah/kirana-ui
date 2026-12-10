@@ -85,3 +85,29 @@ it('returns focus to the counter barcode editor after quantity or rate Enter', (
     expect(document.activeElement).toBe(screen.getByLabelText('Counter barcode'));
   }
 });
+
+it('pages vertically and horizontally from the bill filter without editing a line or scanning', () => {
+  const { onQuantity, onPrice } = setup();
+  const search = screen.getByRole('searchbox');
+  const target = document.getElementById(search.getAttribute('aria-controls')!)!;
+  const scrollBy = vi.fn();
+  Object.defineProperties(target, {
+    clientHeight: { value: 300 },
+    scrollHeight: { value: 1200 },
+    clientWidth: { value: 250 },
+    scrollWidth: { value: 800 },
+    scrollBy: { value: scrollBy },
+  });
+  search.focus();
+  fireEvent.keyDown(search, { key: 'PageDown' });
+  fireEvent.keyDown(search, { key: 'PageUp', shiftKey: true });
+  fireEvent.keyDown(search, { key: 'PageDown', ctrlKey: true });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(scrollBy.mock.calls).toEqual([
+    [{ top: 300, behavior: 'instant' }],
+    [{ left: -250, behavior: 'instant' }],
+  ]);
+  expect(document.activeElement).toBe(search);
+  expect(onQuantity).not.toHaveBeenCalled();
+  expect(onPrice).not.toHaveBeenCalled();
+});

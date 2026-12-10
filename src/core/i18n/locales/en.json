@@ -676,6 +676,7 @@
     "lastScanned": "Last: {{product}}",
     "pauseScanner": "Pause scanner",
     "resumeScanner": "Resume scanner",
+    "scrollBillKeys": "Page Up and Page Down scroll the bill. Hold Shift to scroll sideways.",
     "findInBill": "Find in this bill",
     "billRows": "{{shown}} of {{total}} rows",
     "productColumn": "Product",

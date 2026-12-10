@@ -1,3 +1,4 @@
+import { useDisclosureFocus } from '@components/useDisclosureFocus';
 import { fieldError } from '@core/services/fieldErrors';
 import { focusFirstEditable } from '@components/keyboardNavigation';
 import { hasPermission } from '@core/permissions/permissions';
@@ -65,6 +66,7 @@ export const PaymentsPage: React.FC = () => {
   const [referenceNote, setReferenceNote] = useState('');
   const [paymentSearch, setPaymentSearch] = useState('');
   const [highlight, setHighlight] = useState(0);
+  const quickPartyFocus = useDisclosureFocus();
   const [quickCustomer, setQuickCustomer] = useState(false);
   const [customerSearch, setCustomerSearch] = useState('');
   const debouncedCustomerSearch = useDebouncedValue(customerSearch.trim(), 300);
@@ -425,18 +427,32 @@ export const PaymentsPage: React.FC = () => {
                     type="button"
                     className="min-h-touch"
                     disabled={!customerWrite}
-                    onClick={() => setQuickCustomer(true)}
+                    aria-expanded={quickCustomer}
+                    onClick={(event) => {
+                      if (quickCustomer) {
+                        setQuickCustomer(false);
+                        return;
+                      }
+                      quickPartyFocus.remember(event.currentTarget);
+                      setQuickCustomer(true);
+                    }}
                   >
                     {t('customers.addCustomer')}
                   </button>
                   {quickCustomer && customerWrite && (
                     <QuickPartyCreate
                       kind="customer"
+                      focusName={quickPartyFocus.enter}
+                      onClose={() => {
+                        setQuickCustomer(false);
+                        quickPartyFocus.restore();
+                      }}
                       onCreated={(customer) => {
                         setSelectedCustomer(customer);
                         setCustomerId(customer.id);
                         setCustomerSearch('');
                         setQuickCustomer(false);
+                        quickPartyFocus.restore();
                       }}
                     />
                   )}

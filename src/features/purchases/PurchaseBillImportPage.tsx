@@ -1,3 +1,4 @@
+import { useDisclosureFocus } from '@components/useDisclosureFocus';
 import { FieldFeedback } from '@components/FieldFeedback';
 import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
@@ -178,6 +179,7 @@ const PurchaseBillImportPage: React.FC = () => {
   const [confirmedMismatch, setConfirmedMismatch] = useState(false);
   const [paymentAmount, setPaymentAmount] = useState('0');
   const [paymentMode, setPaymentMode] = useState<'CASH' | 'UPI' | 'CARD' | 'BANK'>('CASH');
+  const mappingFocus = useDisclosureFocus();
   const [mappingLineId, setMappingLineId] = useState<string | null>(null);
   const [mappingSearch, setMappingSearch] = useState('');
   const [error, setError] = useState('');
@@ -304,7 +306,8 @@ const PurchaseBillImportPage: React.FC = () => {
     setConfirmedMismatch(false);
   };
 
-  const addLine = () => {
+  const addLine = (event: React.MouseEvent<HTMLIonButtonElement>) => {
+    mappingFocus.remember(event.currentTarget);
     const lineId = `manual-${Date.now()}-${manualLineSequence.current++}`;
     setDraft((current) =>
       current
@@ -427,7 +430,8 @@ const PurchaseBillImportPage: React.FC = () => {
     }
   };
 
-  const beginMapping = (line: PurchaseImportLine) => {
+  const beginMapping = (line: PurchaseImportLine, trigger: HTMLElement) => {
+    mappingFocus.remember(trigger);
     const query = line.productName || line.rawText || '';
     setMappingLineId(line.lineId);
     setMappingSearch(query);
@@ -788,7 +792,12 @@ const PurchaseBillImportPage: React.FC = () => {
                             : t('purchaseImport.notMapped')}
                         </strong>
                       </div>
-                      <IonButton fill="outline" size="small" onClick={() => beginMapping(item)}>
+                      <IonButton
+                        fill="outline"
+                        size="small"
+                        aria-expanded={mappingLineId === item.lineId}
+                        onClick={(event) => beginMapping(item, event.currentTarget)}
+                      >
                         {item.variantId
                           ? t('purchaseImport.changeMapping')
                           : t('purchaseImport.mapProduct')}
@@ -796,9 +805,17 @@ const PurchaseBillImportPage: React.FC = () => {
                     </div>
 
                     {mappingLineId === item.lineId && (
-                      <div className="purchase-import-search">
+                      <div data-disclosure-content className="purchase-import-search">
                         <input
-                          autoFocus
+                          ref={mappingFocus.enter}
+                          aria-label={t('purchaseImport.searchProduct')}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Escape') {
+                              event.preventDefault();
+                              setMappingLineId(null);
+                              mappingFocus.restore();
+                            }
+                          }}
                           value={mappingSearch}
                           placeholder={t('purchaseImport.searchProduct')}
                           onChange={(event) => {
@@ -825,6 +842,7 @@ const PurchaseBillImportPage: React.FC = () => {
                                     hsnCode: variant.hsn_code ?? undefined,
                                   });
                                   setMappingLineId(null);
+                                  mappingFocus.restore();
                                 }}
                               >
                                 <strong>{variant.product_name}</strong>

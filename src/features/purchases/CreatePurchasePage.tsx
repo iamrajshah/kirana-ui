@@ -1,3 +1,4 @@
+import { useDisclosureFocus } from '@components/useDisclosureFocus';
 import { FieldFeedback } from '@components/FieldFeedback';
 import { fieldError } from '@core/services/fieldErrors';
 import { focusFirstEditable } from '@components/keyboardNavigation';
@@ -145,6 +146,7 @@ const CreatePurchasePage: React.FC = () => {
   const [pricesIncludeTax, setPricesIncludeTax] = useState(true);
   const [showSupplierModal, setShowSupplierModal] = useState(false);
   const [supplierHighlight, setSupplierHighlight] = useState(0);
+  const quickPartyFocus = useDisclosureFocus();
   const [quickSupplier, setQuickSupplier] = useState(false);
   const [supplierSearch, setSupplierSearch] = useState('');
 
@@ -1138,18 +1140,32 @@ const CreatePurchasePage: React.FC = () => {
             type="button"
             className="min-h-touch px-4"
             disabled={!supplierWrite}
-            onClick={() => setQuickSupplier(true)}
+            aria-expanded={quickSupplier}
+            onClick={(event) => {
+              if (quickSupplier) {
+                setQuickSupplier(false);
+                return;
+              }
+              quickPartyFocus.remember(event.currentTarget);
+              setQuickSupplier(true);
+            }}
           >
             {t('suppliers.addSupplier')}
           </button>
           {quickSupplier && supplierWrite && (
             <QuickPartyCreate
               kind="supplier"
+              focusName={quickPartyFocus.enter}
+              onClose={() => {
+                setQuickSupplier(false);
+                quickPartyFocus.restore();
+              }}
               onCreated={(supplier) => {
                 setSelectedSupplierId(supplier.id);
                 setFirmWasOverridden(false);
                 setSelectedFirmId(resolvePurchaseFirmId(supplier, firms));
                 setQuickSupplier(false);
+                quickPartyFocus.restore();
                 setShowSupplierModal(false);
               }}
             />

@@ -110,7 +110,11 @@ export const UnknownBarcodeResolution: React.FC<UnknownBarcodeResolutionProps> =
               <IonIcon icon={barcodeOutline} className="text-2xl" />
             </div>
             <div className="min-w-0 flex-1">
-              <h2 id="unknown-barcode-title" className="text-xl font-black text-gray-900">
+              <h2
+                tabIndex={-1}
+                id="unknown-barcode-title"
+                className="text-xl font-black text-gray-900"
+              >
                 {t('billing.unknownBarcode.title')}
               </h2>
               <p className="mt-1 text-sm text-gray-600">{t('billing.unknownBarcode.subtitle')}</p>
@@ -159,7 +163,6 @@ export const UnknownBarcodeResolution: React.FC<UnknownBarcodeResolutionProps> =
                     onKeyDown={advanceOnEnter}
                     id="unknown-barcode-product-name"
                     aria-label={t('billing.unknownBarcode.productName')}
-                    autoFocus
                     required
                     value={name}
                     onChange={(event) => setName(event.target.value)}
