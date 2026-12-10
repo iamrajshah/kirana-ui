@@ -16,6 +16,72 @@ import {
 const allowedProofTypes = new Set(['image/jpeg', 'image/png', 'application/pdf']);
 const maxProofBytes = 5 * 1024 * 1024;
 
+function validProof(proof: File) {
+  return allowedProofTypes.has(proof.type) && proof.size <= maxProofBytes;
+}
+
+function RenewalProofPicker({ onChoose }: Readonly<{ onChoose: (file: File | null) => void }>) {
+  const { t } = useTranslation();
+  return (
+    <label className="block">
+      {t('renewal.proof')}
+      <input
+        className="mt-1 block w-full rounded border p-3"
+        type="file"
+        accept="image/jpeg,image/png,application/pdf"
+        onChange={(event) => onChoose(event.target.files?.[0] ?? null)}
+      />
+      <small>{t('renewal.proofHelp')}</small>
+    </label>
+  );
+}
+
+function PendingProof({
+  requestId,
+  status,
+  busy,
+  previousUploadFailed,
+  upload,
+}: Readonly<{
+  requestId: string;
+  status?: string;
+  busy: boolean;
+  previousUploadFailed: boolean;
+  upload: (requestId: string, file: File) => Promise<unknown>;
+}>) {
+  const { t } = useTranslation();
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState('');
+  const [received, setReceived] = useState(false);
+  if (received || status === 'FINALIZED') return <p role="status">{t('renewal.proofReceived')}</p>;
+  if (status === 'PENDING_UPLOAD') return <p role="status">{t('renewal.proofProcessing')}</p>;
+  const send = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!file || !validProof(file)) {
+      setError(t('renewal.proofInvalid'));
+      return;
+    }
+    setError('');
+    try {
+      await upload(requestId, file);
+      setReceived(true);
+    } catch {
+      setError(t('renewal.proofUploadFailed'));
+    }
+  };
+  return (
+    <form onSubmit={(event) => void send(event)}>
+      <RenewalProofPicker onChoose={setFile} />
+      {(error || previousUploadFailed) && (
+        <p role="alert">{error || t('renewal.proofUploadFailed')}</p>
+      )}
+      <button type="submit" disabled={busy || !file}>
+        {t('renewal.sendProof')}
+      </button>
+    </form>
+  );
+}
+
 export const RenewalPage: React.FC = () => {
   const { t } = useTranslation();
   const { data: product } = useGetPublicProductQuery();
@@ -50,7 +116,7 @@ export const RenewalPage: React.FC = () => {
       setValidationError(t('renewal.amountInvalid'));
       return;
     }
-    if (proof && (!allowedProofTypes.has(proof.type) || proof.size > maxProofBytes)) {
+    if (proof && !validProof(proof)) {
       setValidationError(t('renewal.proofInvalid'));
       return;
     }
@@ -126,15 +192,21 @@ export const RenewalPage: React.FC = () => {
             <p className="mt-2">{t('renewal.description')}</p>
           </header>
           {pending ? (
-            <section
-              className="rounded-2xl border border-amber-400 bg-[var(--ion-card-background)] p-5 shadow-sm"
-              role="status"
-            >
+            <section className="rounded-2xl border border-amber-400 bg-[var(--ion-card-background)] p-5 shadow-sm">
               <h2 className="text-xl font-semibold">{t('renewal.pendingTitle')}</h2>
               <p className="mt-2">
                 {t('renewal.pendingDescription', { reference: pending.transactionReference })}
               </p>
-              {pending.proof ? <p className="mt-2 text-sm">{t('renewal.proofReceived')}</p> : null}
+              <PendingProof
+                key={pending.id}
+                requestId={pending.id}
+                status={pending.proof?.status}
+                busy={busy}
+                previousUploadFailed={
+                  uploadState.isError && uploadState.originalArgs?.requestId === pending.id
+                }
+                upload={(requestId, file) => uploadProof({ requestId, file }).unwrap()}
+              />
             </section>
           ) : (
             <form
@@ -229,16 +301,7 @@ export const RenewalPage: React.FC = () => {
                   />
                 </FieldFeedback>
               </label>
-              <label className="block">
-                {t('renewal.proof')}
-                <input
-                  className="mt-1 block w-full rounded border p-3"
-                  type="file"
-                  accept="image/jpeg,image/png,application/pdf"
-                  onChange={(event) => setProof(event.target.files?.[0] ?? null)}
-                />
-                <small>{t('renewal.proofHelp')}</small>
-              </label>
+              <RenewalProofPicker onChoose={setProof} />
               {validationError ? (
                 <p role="alert" className="rounded bg-red-50 p-3 text-red-800">
                   {validationError}
