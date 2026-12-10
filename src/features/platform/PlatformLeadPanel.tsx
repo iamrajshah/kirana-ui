@@ -58,24 +58,29 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
   const selectionRequestId = useRef(0);
   const selectedLeadId = useRef<string | null>(null);
 
-  const load = useCallback(
-    async (search = '') => setLeads(await platformApi.listLeads(search)),
-    []
-  );
+  const directoryRequest = useRef<{ search: string } | null>(null);
+  const [directoryError, setDirectoryError] = useState<string | null>(null);
+  const load = useCallback(async (search = directoryRequest.current?.search ?? '') => {
+    const request = { search };
+    directoryRequest.current = request;
+    setDirectoryError(null);
+    try {
+      const results = await platformApi.listLeads(search);
+      if (directoryRequest.current === request) setLeads(results);
+    } catch (requestError) {
+      if (directoryRequest.current === request) {
+        setDirectoryError(requestError instanceof Error ? requestError.message : '');
+      }
+    }
+  }, []);
   useEffect(() => {
-    void load().catch((requestError) =>
-      setError(
-        requestError instanceof Error ? requestError.message : t('platform.commercial.actionFailed')
-      )
-    );
-  }, [load, t]);
-  useEffect(
-    () => () => {
+    void load();
+    return () => {
+      directoryRequest.current = null;
       selectionRequestId.current += 1;
       selectedLeadId.current = null;
-    },
-    []
-  );
+    };
+  }, [load]);
 
   const choose = (lead: PlatformLead) => {
     const requestId = ++selectionRequestId.current;
@@ -269,6 +274,11 @@ export const PlatformLeadPanel: React.FC<Props> = ({ plans, onActivated }) => {
         </label>
         <button type="submit">{t('platform.searchAction')}</button>
       </form>
+      {directoryError !== null && (
+        <p role="alert" className="platform-message error">
+          {directoryError || t('platform.commercial.actionFailed')}
+        </p>
+      )}
       <div className="platform-lead-grid">
         {leads.map((lead) => (
           <button

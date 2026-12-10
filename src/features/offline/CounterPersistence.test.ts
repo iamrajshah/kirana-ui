@@ -73,7 +73,7 @@ it('serializes overlapping journal changes and rolls back a rejected operator ac
     expect(listener).toHaveBeenCalledTimes(2);
     const [file] = await journal.savedCounterFiles();
     expect(file.id).toBe(key);
-    expect(Object.keys(file).sort()).toEqual(['id', 'sealed']);
+    expect(new Set(Object.keys(file))).toEqual(new Set(['id', 'sealed']));
     expect(file.sealed).not.toContain('cash-a');
     lockVault();
     await expect(journal.readJournal(key)).rejects.toThrow();
