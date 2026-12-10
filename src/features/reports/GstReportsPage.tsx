@@ -224,6 +224,139 @@ const GstReportsPage: React.FC = () => {
     </section>
   );
 
+  const renderHsnReport = () => {
+    return (
+      <>
+        <section className="gst-register-section">
+          <div className="gst-section-heading">
+            <div>
+              <strong>{t('gstReports.outwardHsnTable')}</strong>
+              <p>{t('gstReports.outwardHsnHint')}</p>
+              <span>{t('gstReports.records', { count: hsn.data?.data.rows.length ?? 0 })}</span>
+            </div>
+            {downloadButton('hsn-summary')}
+          </div>
+          {(hsn.data?.data.rows.length ?? 0) === 0 ? (
+            <div className="workspace-state">{t('gstReports.noRecords')}</div>
+          ) : (
+            <div className="gst-register-grid">
+              {(hsn.data?.data.rows ?? []).map((row) => (
+                <article
+                  key={`${row.supplyCategory}-${row.hsnCode}-${row.uqcCode}-${row.gstRate}`}
+                  className="workspace-record gst-register-card"
+                >
+                  <div>
+                    <strong>{row.hsnCode}</strong>
+                    <span>{t(`gstReports.supplyCategory.${row.supplyCategory}`)}</span>
+                  </div>
+                  <small>
+                    {t('gstReports.uqcCode')}: {row.uqcCode} ·{' '}
+                    {t('gstReports.gstRateLabel', {
+                      value: formatNumber(row.gstRate),
+                    })}
+                  </small>
+                  <dl>
+                    <div>
+                      <dt>{t('gstReports.quantity')}</dt>
+                      <dd>{formatNumber(row.totalQuantity)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('gstReports.taxableValue')}</dt>
+                      <dd>{formatCurrency(row.taxableValue)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('gstReports.cgst')}</dt>
+                      <dd>{formatCurrency(row.cgst)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('gstReports.sgst')}</dt>
+                      <dd>{formatCurrency(row.sgst)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('gstReports.igst')}</dt>
+                      <dd>{formatCurrency(row.igst)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('gstReports.totalTax')}</dt>
+                      <dd>{formatCurrency(row.totalTax)}</dd>
+                    </div>
+                  </dl>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+        <section className="gst-register-section">
+          <div className="gst-section-heading">
+            <div>
+              <strong>{t('gstReports.inwardHsnAnalysis')}</strong>
+              <p>{t('gstReports.inwardHsnHint')}</p>
+              <span>
+                {t('gstReports.records', {
+                  count: hsn.data?.data.purchaseAnalysis?.length ?? 0,
+                })}
+              </span>
+            </div>
+          </div>
+          {(hsn.data?.data.purchaseAnalysis?.length ?? 0) === 0 ? (
+            <div className="workspace-state">{t('gstReports.noRecords')}</div>
+          ) : (
+            <div className="gst-register-grid">
+              {(hsn.data?.data.purchaseAnalysis ?? []).map((row) => (
+                <article
+                  key={`${row.hsnCode}-${row.uqcCode}-${row.gstRate}`}
+                  className="workspace-record gst-register-card"
+                >
+                  <div>
+                    <strong>{row.hsnCode}</strong>
+                    <span>
+                      {t('gstReports.gstRateLabel', {
+                        value: formatNumber(row.gstRate),
+                      })}
+                    </span>
+                  </div>
+                  <small>
+                    {t('gstReports.uqcCode')}: {row.uqcCode}
+                  </small>
+                  <dl>
+                    <div>
+                      <dt>{t('gstReports.quantity')}</dt>
+                      <dd>{formatNumber(row.totalQuantity)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('gstReports.taxableValue')}</dt>
+                      <dd>{formatCurrency(row.taxableValue)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('gstReports.cgst')}</dt>
+                      <dd>{formatCurrency(row.inputCgst)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('gstReports.sgst')}</dt>
+                      <dd>{formatCurrency(row.inputSgst)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('gstReports.igst')}</dt>
+                      <dd>{formatCurrency(row.inputIgst)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('gstReports.eligibleInputTax')}</dt>
+                      <dd>{formatCurrency(row.eligibleInputTax)}</dd>
+                    </div>
+                    <div>
+                      <dt>{t('gstReports.ineligibleInputTax')}</dt>
+                      <dd>{formatCurrency(row.ineligibleInputTax)}</dd>
+                    </div>
+                  </dl>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      </>
+    );
+  };
+
   const renderTaxReport = () => {
     if (!skip && activeQuery.isLoading) {
       return (
@@ -308,138 +441,7 @@ const GstReportsPage: React.FC = () => {
     if (view === 'PURCHASES') {
       return renderPurchaseRegister(purchases.data?.data.rows ?? []);
     }
-    if (view === 'HSN') {
-      return (
-        <>
-          <section className="gst-register-section">
-            <div className="gst-section-heading">
-              <div>
-                <strong>{t('gstReports.outwardHsnTable')}</strong>
-                <p>{t('gstReports.outwardHsnHint')}</p>
-                <span>{t('gstReports.records', { count: hsn.data?.data.rows.length ?? 0 })}</span>
-              </div>
-              {downloadButton('hsn-summary')}
-            </div>
-            {(hsn.data?.data.rows.length ?? 0) === 0 ? (
-              <div className="workspace-state">{t('gstReports.noRecords')}</div>
-            ) : (
-              <div className="gst-register-grid">
-                {(hsn.data?.data.rows ?? []).map((row) => (
-                  <article
-                    key={`${row.supplyCategory}-${row.hsnCode}-${row.uqcCode}-${row.gstRate}`}
-                    className="workspace-record gst-register-card"
-                  >
-                    <div>
-                      <strong>{row.hsnCode}</strong>
-                      <span>{t(`gstReports.supplyCategory.${row.supplyCategory}`)}</span>
-                    </div>
-                    <small>
-                      {t('gstReports.uqcCode')}: {row.uqcCode} ·{' '}
-                      {t('gstReports.gstRateLabel', {
-                        value: formatNumber(row.gstRate),
-                      })}
-                    </small>
-                    <dl>
-                      <div>
-                        <dt>{t('gstReports.quantity')}</dt>
-                        <dd>{formatNumber(row.totalQuantity)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('gstReports.taxableValue')}</dt>
-                        <dd>{formatCurrency(row.taxableValue)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('gstReports.cgst')}</dt>
-                        <dd>{formatCurrency(row.cgst)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('gstReports.sgst')}</dt>
-                        <dd>{formatCurrency(row.sgst)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('gstReports.igst')}</dt>
-                        <dd>{formatCurrency(row.igst)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('gstReports.totalTax')}</dt>
-                        <dd>{formatCurrency(row.totalTax)}</dd>
-                      </div>
-                    </dl>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-          <section className="gst-register-section">
-            <div className="gst-section-heading">
-              <div>
-                <strong>{t('gstReports.inwardHsnAnalysis')}</strong>
-                <p>{t('gstReports.inwardHsnHint')}</p>
-                <span>
-                  {t('gstReports.records', {
-                    count: hsn.data?.data.purchaseAnalysis?.length ?? 0,
-                  })}
-                </span>
-              </div>
-            </div>
-            {(hsn.data?.data.purchaseAnalysis?.length ?? 0) === 0 ? (
-              <div className="workspace-state">{t('gstReports.noRecords')}</div>
-            ) : (
-              <div className="gst-register-grid">
-                {(hsn.data?.data.purchaseAnalysis ?? []).map((row) => (
-                  <article
-                    key={`${row.hsnCode}-${row.uqcCode}-${row.gstRate}`}
-                    className="workspace-record gst-register-card"
-                  >
-                    <div>
-                      <strong>{row.hsnCode}</strong>
-                      <span>
-                        {t('gstReports.gstRateLabel', {
-                          value: formatNumber(row.gstRate),
-                        })}
-                      </span>
-                    </div>
-                    <small>
-                      {t('gstReports.uqcCode')}: {row.uqcCode}
-                    </small>
-                    <dl>
-                      <div>
-                        <dt>{t('gstReports.quantity')}</dt>
-                        <dd>{formatNumber(row.totalQuantity)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('gstReports.taxableValue')}</dt>
-                        <dd>{formatCurrency(row.taxableValue)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('gstReports.cgst')}</dt>
-                        <dd>{formatCurrency(row.inputCgst)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('gstReports.sgst')}</dt>
-                        <dd>{formatCurrency(row.inputSgst)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('gstReports.igst')}</dt>
-                        <dd>{formatCurrency(row.inputIgst)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('gstReports.eligibleInputTax')}</dt>
-                        <dd>{formatCurrency(row.eligibleInputTax)}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('gstReports.ineligibleInputTax')}</dt>
-                        <dd>{formatCurrency(row.ineligibleInputTax)}</dd>
-                      </div>
-                    </dl>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-        </>
-      );
-    }
+    if (view === 'HSN') return renderHsnReport();
     return null;
   };
   return (

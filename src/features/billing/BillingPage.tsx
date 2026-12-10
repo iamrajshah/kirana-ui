@@ -231,13 +231,17 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     skip: !editInvoiceId,
     refetchOnMountOrArgChange: true,
   });
-  const invoiceUnavailable = Boolean(
-    editInvoiceId &&
-    (!invoiceData?.data ||
-      String(invoiceData.data.id) !== editInvoiceId ||
-      (claimedVersion !== undefined && invoiceData.data.version < claimedVersion))
-  );
-  const invoiceLoading = invoiceQueryLoading || (invoiceUnavailable && !invoiceError);
+  function getEditedInvoiceState() {
+    const invoiceUnavailable = Boolean(
+      editInvoiceId &&
+      (!invoiceData?.data ||
+        String(invoiceData.data.id) !== editInvoiceId ||
+        (claimedVersion !== undefined && invoiceData.data.version < claimedVersion))
+    );
+    const invoiceLoading = invoiceQueryLoading || (invoiceUnavailable && !invoiceError);
+    return { invoiceUnavailable, invoiceLoading };
+  }
+  const { invoiceUnavailable, invoiceLoading } = getEditedInvoiceState();
   const { data: heldBillsData } = useGetHeldBillsQuery(
     { take: 50 },
     { skip: offline.disconnected }
@@ -489,76 +493,109 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
       return null;
     }
   }, [usingLocal, offline.j?.snapshot, cartItems, billDiscount]);
-  let displayedTotals: Pick<typeof totals, 'total' | 'subtotal' | 'billDiscountAmount'> & {
-    gstAmount: number;
-  };
-  if (localPrice) {
-    displayedTotals = { ...totals, total: localPrice.total / 100, gstAmount: localPrice.tax / 100 };
-  } else if (activeQuoteKey === quoteKey && activeQuote) {
-    displayedTotals = {
-      subtotal: Number(activeQuote.subtotal_amount),
-      billDiscountAmount: Number(activeQuote.bill_discount_amount),
-      gstAmount: Number(activeQuote.gst_amount),
-      total: Number(activeQuote.total_amount),
+  function calculateDisplayedTotals() {
+    let displayedTotals: Pick<typeof totals, 'total' | 'subtotal' | 'billDiscountAmount'> & {
+      gstAmount: number;
     };
-  } else {
-    displayedTotals = { ...totals, gstAmount: 0 };
+    if (localPrice) {
+      displayedTotals = {
+        ...totals,
+        total: localPrice.total / 100,
+        gstAmount: localPrice.tax / 100,
+      };
+    } else if (activeQuoteKey === quoteKey && activeQuote) {
+      displayedTotals = {
+        subtotal: Number(activeQuote.subtotal_amount),
+        billDiscountAmount: Number(activeQuote.bill_discount_amount),
+        gstAmount: Number(activeQuote.gst_amount),
+        total: Number(activeQuote.total_amount),
+      };
+    } else {
+      displayedTotals = { ...totals, gstAmount: 0 };
+    }
+    return displayedTotals;
   }
+  const displayedTotals = calculateDisplayedTotals();
   // Keep the last confirmed estimate visible while a new quote is calculated.
   // Clearing it on every quantity click made the card visibly disappear and
   // reappear, which looked like the whole bill was being rebuilt.
-  const marginPreview = canViewMarginPreview ? activeQuote?.margin_preview : undefined;
-  const marginPreviewUpdating = Boolean(
-    marginPreview && activeQuoteKey !== quoteKey && !quoteError
-  );
-  const canEstimateDiscountRoom =
-    activeQuoteKey === quoteKey &&
-    !quoteError &&
-    marginPreview?.available &&
-    marginPreview.missingCostItems === 0 &&
-    !marginPreview.partial;
-  const targetProfitPaise = Math.round(Number(targetProfit) * 100);
-  const discountRoom =
-    canEstimateDiscountRoom &&
-    targetProfit.trim() &&
-    Number.isSafeInteger(targetProfitPaise) &&
-    targetProfitPaise >= 0
-      ? Math.max(0, Math.round(Number(marginPreview.estimatedProfit) * 100) - targetProfitPaise) /
-        100
-      : null;
-  const hasCurrentCustomerBalance = selectedCustomerData?.data?.id?.toString() === customerId;
-  const localCustomer = usingLocal ? counterCustomers.find((c) => c.id === customerId) : undefined;
-  let previousCustomerBalance: number;
-  if (localCustomer) {
-    previousCustomerBalance = localCustomer.credit_balance;
-  } else if (customerId) {
-    previousCustomerBalance =
-      Number(
-        hasCurrentCustomerBalance
-          ? selectedCustomerData.data.credit_balance
-          : selectedCustomer?.credit_balance
-      ) || 0;
-  } else {
-    previousCustomerBalance = 0;
+  function estimateMargin() {
+    const marginPreview = canViewMarginPreview ? activeQuote?.margin_preview : undefined;
+    const marginPreviewUpdating = Boolean(
+      marginPreview && activeQuoteKey !== quoteKey && !quoteError
+    );
+    const canEstimateDiscountRoom =
+      activeQuoteKey === quoteKey &&
+      !quoteError &&
+      marginPreview?.available &&
+      marginPreview.missingCostItems === 0 &&
+      !marginPreview.partial;
+    const targetProfitPaise = Math.round(Number(targetProfit) * 100);
+    const discountRoom =
+      canEstimateDiscountRoom &&
+      targetProfit.trim() &&
+      Number.isSafeInteger(targetProfitPaise) &&
+      targetProfitPaise >= 0
+        ? Math.max(0, Math.round(Number(marginPreview.estimatedProfit) * 100) - targetProfitPaise) /
+          100
+        : null;
+    return { marginPreview, marginPreviewUpdating, canEstimateDiscountRoom, discountRoom };
   }
-  const previousCustomerOutstanding = Math.max(0, previousCustomerBalance);
-  const customerAdvance = Math.max(0, -previousCustomerBalance);
-  const totalCustomerDue = previousCustomerOutstanding + displayedTotals.total;
-  const customerBalanceLabel =
-    previousCustomerBalance < 0 ? t('billing.customerAdvance') : t('billing.previousKhata');
-  const customerBalanceAmount =
-    previousCustomerBalance < 0 ? customerAdvance : previousCustomerOutstanding;
-  let customerBalanceDisplay = formatCurrency(customerBalanceAmount);
-  if (customerBalanceLoading) customerBalanceDisplay = t('common.loading');
-  if (customerBalanceError) customerBalanceDisplay = t('common.retry');
-  let customerBannerText = t('billing.walkInHint');
-  if (customerId) customerBannerText = `${customerBalanceLabel}: ${customerBalanceDisplay}`;
-  if (customerId && customerBalanceLoading) {
-    customerBannerText = t('billing.loadingPreviousKhata');
+  const { marginPreview, marginPreviewUpdating, canEstimateDiscountRoom, discountRoom } =
+    estimateMargin();
+  function describeCustomerBalance() {
+    const hasCurrentCustomerBalance = selectedCustomerData?.data?.id?.toString() === customerId;
+    const localCustomer = usingLocal
+      ? counterCustomers.find((c) => c.id === customerId)
+      : undefined;
+    let previousCustomerBalance: number;
+    if (localCustomer) {
+      previousCustomerBalance = localCustomer.credit_balance;
+    } else if (customerId) {
+      previousCustomerBalance =
+        Number(
+          hasCurrentCustomerBalance
+            ? selectedCustomerData.data.credit_balance
+            : selectedCustomer?.credit_balance
+        ) || 0;
+    } else {
+      previousCustomerBalance = 0;
+    }
+    const previousCustomerOutstanding = Math.max(0, previousCustomerBalance);
+    const customerAdvance = Math.max(0, -previousCustomerBalance);
+    const totalCustomerDue = previousCustomerOutstanding + displayedTotals.total;
+    const customerBalanceLabel =
+      previousCustomerBalance < 0 ? t('billing.customerAdvance') : t('billing.previousKhata');
+    const customerBalanceAmount =
+      previousCustomerBalance < 0 ? customerAdvance : previousCustomerOutstanding;
+    let customerBalanceDisplay = formatCurrency(customerBalanceAmount);
+    if (customerBalanceLoading) customerBalanceDisplay = t('common.loading');
+    if (customerBalanceError) customerBalanceDisplay = t('common.retry');
+    let customerBannerText = t('billing.walkInHint');
+    if (customerId) customerBannerText = `${customerBalanceLabel}: ${customerBalanceDisplay}`;
+    if (customerId && customerBalanceLoading) {
+      customerBannerText = t('billing.loadingPreviousKhata');
+    }
+    if (customerId && customerBalanceError && !usingLocal) {
+      customerBannerText = t('billing.previousKhataUnavailable');
+    }
+    return {
+      hasCurrentCustomerBalance,
+      previousCustomerBalance,
+      totalCustomerDue,
+      customerBalanceLabel,
+      customerBalanceDisplay,
+      customerBannerText,
+    };
   }
-  if (customerId && customerBalanceError && !usingLocal) {
-    customerBannerText = t('billing.previousKhataUnavailable');
-  }
+  const {
+    hasCurrentCustomerBalance,
+    previousCustomerBalance,
+    totalCustomerDue,
+    customerBalanceLabel,
+    customerBalanceDisplay,
+    customerBannerText,
+  } = describeCustomerBalance();
   const barcodeWorkPending = pendingBarcodeCount > 0 || barcodeLoading;
   const canCreateBarcodeProduct = Boolean(
     deviceWrite &&
@@ -609,30 +646,31 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     currentUser,
   ]);
 
-  const needsUnloadWarning = Boolean(
-    (draftSaveFailed || editInvoiceId || isBusy) && cartItems.length
-  );
+  const hasUnpersistedWork = Boolean(draftSaveFailed || editInvoiceId || isBusy);
   useEffect(() => {
-    if (needsUnloadWarning) return protectUnsavedBill();
-  }, [needsUnloadWarning]);
+    if (hasUnpersistedWork && cartItems.length) return protectUnsavedBill();
+  }, [hasUnpersistedWork, cartItems.length]);
 
   useEffect(() => {
     if (typeof history.block !== 'function') return;
     return history.block(() => {
-      if (cartItemsRef.current.length && (draftSaveFailed || isBusy || Boolean(editInvoiceId))) {
+      if (cartItemsRef.current.length && hasUnpersistedWork) {
         return t('counterWork.leaveUnsaved');
       }
       return undefined;
     });
-  }, [history, draftSaveFailed, isBusy, editInvoiceId, t]);
+  }, [history, hasUnpersistedWork, t]);
 
-  const checkoutQuoteReady = usingLocal
-    ? !!localPrice
-    : !tenantSettingsLoading &&
+  function isCheckoutQuoteReady() {
+    if (usingLocal) return Boolean(localPrice);
+    return (
+      !tenantSettingsLoading &&
       (!customerId ||
         (!customerBalanceLoading && !customerBalanceError && hasCurrentCustomerBalance)) &&
-      (!isGstMode ||
-        Boolean(activeQuote && activeQuoteKey === quoteKey && !quoting && !quoteError));
+      (!isGstMode || Boolean(activeQuote && activeQuoteKey === quoteKey && !quoting && !quoteError))
+    );
+  }
+  const checkoutQuoteReady = isCheckoutQuoteReady();
   const stockConflict = cartItems.some((item) => {
     const availableQuantity =
       availableStockByVariant.get(item.variant_id) ?? item.available_quantity;
@@ -891,6 +929,18 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     return true;
   };
 
+  function reportScanFailure(generation: number, error: unknown) {
+    if (billingMountedRef.current && generation === billGenerationRef.current) {
+      notificationService.error(apiErrorMessage(error, t('billing.barcodeLookupFailed'), true));
+    }
+  }
+  function finishQueuedScan() {
+    barcodeWorkPendingRef.current = Math.max(0, barcodeWorkPendingRef.current - 1);
+    if (billingMountedRef.current) {
+      setPendingBarcodeCount(barcodeWorkPendingRef.current);
+    }
+  }
+
   const processBarcodeQueue = async () => {
     if (barcodeProcessingRef.current) return;
     barcodeProcessingRef.current = true;
@@ -907,17 +957,9 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
         }
         if (!(await addOnlineBarcode(queuedBarcode))) continue;
       } catch (error: unknown) {
-        if (
-          billingMountedRef.current &&
-          queuedBarcode.billGeneration === billGenerationRef.current
-        ) {
-          notificationService.error(apiErrorMessage(error, t('billing.barcodeLookupFailed'), true));
-        }
+        reportScanFailure(queuedBarcode.billGeneration, error);
       } finally {
-        barcodeWorkPendingRef.current = Math.max(0, barcodeWorkPendingRef.current - 1);
-        if (billingMountedRef.current) {
-          setPendingBarcodeCount(barcodeWorkPendingRef.current);
-        }
+        finishQueuedScan();
       }
       // Cached lookups can resolve in the same turn. Yield between small batches
       // so long bursts cannot starve painting or exhaust React's update depth.
@@ -1263,13 +1305,16 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
   };
 
   const recoveredCheckout = recoveredCheckoutData?.data;
-  const recoveredCheckoutSettled = Boolean(
-    pendingInvoiceId &&
-    recoveredCheckout &&
-    String(recoveredCheckout.id) === pendingInvoiceId &&
-    (recoveredCheckout.status === 'CANCELLED' ||
-      (recoveredCheckout.status === 'PAID' && Number(recoveredCheckout.balance_amount) === 0))
-  );
+  function isRecoveredCheckoutSettled() {
+    return Boolean(
+      pendingInvoiceId &&
+      recoveredCheckout &&
+      String(recoveredCheckout.id) === pendingInvoiceId &&
+      (recoveredCheckout.status === 'CANCELLED' ||
+        (recoveredCheckout.status === 'PAID' && Number(recoveredCheckout.balance_amount) === 0))
+    );
+  }
+  const recoveredCheckoutSettled = isRecoveredCheckoutSettled();
   useEffect(() => {
     if (recoveredCheckoutSettled) {
       // Do not replace the active route during its initial Ionic transition.
@@ -2687,6 +2732,98 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     </IonModal>
   );
 
+  const renderBillingProgress = () => (
+    <Loading
+      overlay
+      isOpen={
+        !completionInvoiceId &&
+        (invoiceLoading ||
+          (!invoiceError &&
+            (creating || updating || finalizing || paying || cancelling || creatingBarcodeProduct)))
+      }
+      message={invoiceLoading ? t('billing.loadingInvoice') : t('billing.processingBill')}
+    />
+  );
+
+  const renderActiveBill = () => (
+    <main className="mx-auto max-w-7xl px-3 pb-44 pt-3 sm:px-5 lg:pb-8">
+      {!editInvoiceId && !onlineBill && renderBillTabs()}
+      {onlineBill && <p role="status">{t('offlineCounter.onlineOnlyHelp')}</p>}
+      {(storageError || draftSaveFailed) && !onlineBill && navigator.onLine && (
+        <button onClick={() => history.push(ROUTES.BILLING + '?onlineBill=' + crypto.randomUUID())}>
+          {t('offlineCounter.onlineOnly')}
+        </button>
+      )}
+      {draftSaveFailed && <p role="alert">{t('counterWork.storageFailed')}</p>}
+      <p className="mb-2 text-sm">{t('counterWork.shortcuts')}</p>
+
+      {invoiceUnavailable && invoiceError && (
+        <div role="alert" className="mb-3 rounded-xl border border-red-200 p-3">
+          <p>{t('invoiceDetail.invoiceNotFound')}</p>
+          <IonButton fill="outline" onClick={() => void refetchInvoice()}>
+            {t('common.retry')}
+          </IonButton>
+        </div>
+      )}
+      <div className="counter-billing-heading mb-3 flex items-center justify-between gap-3">
+        <h1 className="text-xl font-black text-gray-900 sm:text-2xl">
+          {editInvoiceId ? t('billing.editDraftInvoice') : t('billing.fastBilling')}
+        </h1>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            className="min-h-touch rounded-xl border border-emerald-200 bg-white px-3 text-sm font-bold text-emerald-700 shadow-sm"
+            onClick={() => setShowWhatsAppPaste(true)}
+          >
+            <IonIcon icon={logoWhatsapp} className="mr-1 align-middle" />
+            {t('billing.whatsapp.open')}
+          </button>
+          <button
+            ref={heldBillsTriggerRef}
+            type="button"
+            className="min-h-touch rounded-xl border border-sky-200 bg-white px-3 text-sm font-bold text-sky-700 shadow-sm"
+            onClick={() => setShowHeldBills(true)}
+          >
+            {t('billing.heldBills.title')} ({heldBillsData?.data?.length || 0})
+          </button>
+        </div>
+      </div>
+
+      {heldConflict && (
+        <div
+          role="alert"
+          className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+        >
+          <span>{t('billing.heldBills.conflict')}</span>
+          <button
+            type="button"
+            className="min-h-touch font-bold underline"
+            onClick={() => void reloadHeldBill()}
+          >
+            {t('billing.heldBills.reload')}
+          </button>
+        </div>
+      )}
+
+      {renderCustomerPicker()}
+
+      <div className="counter-billing-layout grid gap-4">
+        {renderProductEntry()}
+
+        <aside className="lg:sticky lg:top-3 lg:self-start">
+          <IonCard className="m-0 rounded-2xl shadow-md">
+            <IonCardContent className="p-4">
+              <h2 className="text-lg font-bold text-gray-900">{t('billing.billSummary')}</h2>
+              {renderBillTotals()}
+
+              {renderPaymentActions()}
+            </IonCardContent>
+          </IonCard>
+        </aside>
+      </div>
+    </main>
+  );
+
   return (
     <>
       <Navbar title={checkoutStatusText()} />
@@ -2712,21 +2849,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
         )}
         {renderPartialCashDialog()}
         {localReceipt && renderOfflineReceipt()}
-        <Loading
-          overlay
-          isOpen={
-            !completionInvoiceId &&
-            (invoiceLoading ||
-              (!invoiceError &&
-                (creating ||
-                  updating ||
-                  finalizing ||
-                  paying ||
-                  cancelling ||
-                  creatingBarcodeProduct)))
-          }
-          message={invoiceLoading ? t('billing.loadingInvoice') : t('billing.processingBill')}
-        />
+        {renderBillingProgress()}
 
         {completionInvoiceId ? (
           <SaleCompletionSheet
@@ -2744,84 +2867,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
             onOutput={(action) => void handleReceiptOutput(action)}
           />
         ) : (
-          <main className="mx-auto max-w-7xl px-3 pb-44 pt-3 sm:px-5 lg:pb-8">
-            {!editInvoiceId && !onlineBill && renderBillTabs()}
-            {onlineBill && <p role="status">{t('offlineCounter.onlineOnlyHelp')}</p>}
-            {(storageError || draftSaveFailed) && !onlineBill && navigator.onLine && (
-              <button
-                onClick={() => history.push(ROUTES.BILLING + '?onlineBill=' + crypto.randomUUID())}
-              >
-                {t('offlineCounter.onlineOnly')}
-              </button>
-            )}
-            {draftSaveFailed && <p role="alert">{t('counterWork.storageFailed')}</p>}
-            <p className="mb-2 text-sm">{t('counterWork.shortcuts')}</p>
-
-            {invoiceUnavailable && invoiceError && (
-              <div role="alert" className="mb-3 rounded-xl border border-red-200 p-3">
-                <p>{t('invoiceDetail.invoiceNotFound')}</p>
-                <IonButton fill="outline" onClick={() => void refetchInvoice()}>
-                  {t('common.retry')}
-                </IonButton>
-              </div>
-            )}
-            <div className="counter-billing-heading mb-3 flex items-center justify-between gap-3">
-              <h1 className="text-xl font-black text-gray-900 sm:text-2xl">
-                {editInvoiceId ? t('billing.editDraftInvoice') : t('billing.fastBilling')}
-              </h1>
-              <div className="flex flex-wrap justify-end gap-2">
-                <button
-                  type="button"
-                  className="min-h-touch rounded-xl border border-emerald-200 bg-white px-3 text-sm font-bold text-emerald-700 shadow-sm"
-                  onClick={() => setShowWhatsAppPaste(true)}
-                >
-                  <IonIcon icon={logoWhatsapp} className="mr-1 align-middle" />
-                  {t('billing.whatsapp.open')}
-                </button>
-                <button
-                  ref={heldBillsTriggerRef}
-                  type="button"
-                  className="min-h-touch rounded-xl border border-sky-200 bg-white px-3 text-sm font-bold text-sky-700 shadow-sm"
-                  onClick={() => setShowHeldBills(true)}
-                >
-                  {t('billing.heldBills.title')} ({heldBillsData?.data?.length || 0})
-                </button>
-              </div>
-            </div>
-
-            {heldConflict && (
-              <div
-                role="alert"
-                className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
-              >
-                <span>{t('billing.heldBills.conflict')}</span>
-                <button
-                  type="button"
-                  className="min-h-touch font-bold underline"
-                  onClick={() => void reloadHeldBill()}
-                >
-                  {t('billing.heldBills.reload')}
-                </button>
-              </div>
-            )}
-
-            {renderCustomerPicker()}
-
-            <div className="counter-billing-layout grid gap-4">
-              {renderProductEntry()}
-
-              <aside className="lg:sticky lg:top-3 lg:self-start">
-                <IonCard className="m-0 rounded-2xl shadow-md">
-                  <IonCardContent className="p-4">
-                    <h2 className="text-lg font-bold text-gray-900">{t('billing.billSummary')}</h2>
-                    {renderBillTotals()}
-
-                    {renderPaymentActions()}
-                  </IonCardContent>
-                </IonCard>
-              </aside>
-            </div>
-          </main>
+          renderActiveBill()
         )}
 
         {!completionInvoiceId && cartItems.length > 0 && renderMobileCheckout()}

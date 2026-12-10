@@ -82,6 +82,12 @@ interface BarcodeLabelOptions {
   qrUrl: string;
 }
 
+function chooseLabelFormat(options: BarcodeLabelOptions): keyof typeof barcodeLabelLayout {
+  if (options.qrUrl.trim()) return 'qr';
+  if (options.netWeight.trim() || options.batchNumber.trim()) return 'extended';
+  return 'standard';
+}
+
 const LABEL_DEFAULTS_KEY = 'kirana_barcode_label_defaults_v1';
 const savedToggleKeys = [
   'showPrice',
@@ -253,14 +259,7 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
   };
   const labelQr = useMemo(() => createLabelQr(labelOptions.qrUrl), [labelOptions.qrUrl]);
   const qrInvalid = Boolean(labelOptions.qrUrl.trim()) && !labelQr;
-  let labelFormat: keyof typeof barcodeLabelLayout;
-  if (labelOptions.qrUrl.trim()) {
-    labelFormat = 'qr';
-  } else if (labelOptions.netWeight.trim() || labelOptions.batchNumber.trim()) {
-    labelFormat = 'extended';
-  } else {
-    labelFormat = 'standard';
-  }
+  const labelFormat = chooseLabelFormat(labelOptions);
   const layout = barcodeLabelLayout[labelFormat];
   const labelsPerPage = layout.perPage;
   const applyPreset = (preset: string) =>
@@ -302,40 +301,48 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
   );
   const packedOnDateValue = parseLabelDate(packedOnDate);
   const expiryDateValue = parseLabelDate(expiryDate);
-  const packedOnError =
-    showPackedOn && !packedOnDateValue ? t('products.packedOnDateRequired') : undefined;
-  let expiryError: string | undefined;
-  if (showExpiry && !expiryDateValue) {
-    expiryError = t('products.expiryDateRequired');
-  } else if (
-    showPackedOn &&
-    showExpiry &&
-    packedOnDateValue &&
-    expiryDateValue &&
-    expiryDate < packedOnDate
-  ) {
-    expiryError = t('products.expiryBeforePackedOn');
-  } else {
-    expiryError = undefined;
+  function validatePrintDates() {
+    const packedOnError =
+      showPackedOn && !packedOnDateValue ? t('products.packedOnDateRequired') : undefined;
+    let expiryError: string | undefined;
+    if (showExpiry && !expiryDateValue) {
+      expiryError = t('products.expiryDateRequired');
+    } else if (
+      showPackedOn &&
+      showExpiry &&
+      packedOnDateValue &&
+      expiryDateValue &&
+      expiryDate < packedOnDate
+    ) {
+      expiryError = t('products.expiryBeforePackedOn');
+    } else {
+      expiryError = undefined;
+    }
+    const datesAreValid = !packedOnError && !expiryError;
+    return { packedOnError, expiryError, datesAreValid };
   }
-  const datesAreValid = !packedOnError && !expiryError;
-  const details = [
-    showSku && variant?.sku ? t('products.barcodeSkuDetail', { value: variant.sku }) : '',
-    showPackedOn && packedOnDateValue
-      ? t('products.barcodePackedOnDetail', {
-          value: dateFormatter.format(packedOnDateValue),
-        })
-      : '',
-    showExpiry && expiryDateValue
-      ? t('products.barcodeExpiryDetail', {
-          value: dateFormatter.format(expiryDateValue),
-        })
-      : '',
-  ].filter(Boolean);
-  if (labelOptions.netWeight.trim())
-    details.push(`${t('products.labelNetWeight')}: ${labelOptions.netWeight.trim()}`);
-  if (labelOptions.batchNumber.trim())
-    details.push(`${t('products.labelBatch')}: ${labelOptions.batchNumber.trim()}`);
+  const { packedOnError, expiryError, datesAreValid } = validatePrintDates();
+  function labelDetails() {
+    const details = [
+      showSku && variant?.sku ? t('products.barcodeSkuDetail', { value: variant.sku }) : '',
+      showPackedOn && packedOnDateValue
+        ? t('products.barcodePackedOnDetail', {
+            value: dateFormatter.format(packedOnDateValue),
+          })
+        : '',
+      showExpiry && expiryDateValue
+        ? t('products.barcodeExpiryDetail', {
+            value: dateFormatter.format(expiryDateValue),
+          })
+        : '',
+    ].filter(Boolean);
+    if (labelOptions.netWeight.trim())
+      details.push(`${t('products.labelNetWeight')}: ${labelOptions.netWeight.trim()}`);
+    if (labelOptions.batchNumber.trim())
+      details.push(`${t('products.labelBatch')}: ${labelOptions.batchNumber.trim()}`);
+    return details;
+  }
+  const details = labelDetails();
   const labelProps: BarcodeLabelProps = {
     qr: labelQr,
     format: labelFormat,

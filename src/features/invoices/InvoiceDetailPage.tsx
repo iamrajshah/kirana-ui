@@ -155,7 +155,14 @@ const InvoiceDetailPage: React.FC = () => {
     </IonHeader>
   );
 
-  if (documentQuery.isLoading || (nonDocument && invoiceQuery.isLoading)) {
+  function getInvoiceRequestState() {
+    if (documentQuery.isLoading || (nonDocument && invoiceQuery.isLoading)) return 'loading';
+    if (documentQuery.error || (nonDocument && (invoiceQuery.error || !invoice)))
+      return 'unavailable';
+    return 'ready';
+  }
+  const requestState = getInvoiceRequestState();
+  if (requestState === 'loading') {
     return (
       <IonPage>
         {header}
@@ -168,7 +175,7 @@ const InvoiceDetailPage: React.FC = () => {
     );
   }
 
-  if (documentQuery.error || (nonDocument && (invoiceQuery.error || !invoice))) {
+  if (requestState === 'unavailable') {
     return (
       <IonPage>
         {header}
@@ -186,16 +193,6 @@ const InvoiceDetailPage: React.FC = () => {
   }
 
   if (receipt && finalizedDocument) {
-    const outputFeedback = getReceiptOutputFeedback(receiptOutput.state);
-    const outputMessage = outputFeedback
-      ? t(
-          {
-            working: 'invoiceDetail.preparingOutput',
-            downloaded: 'invoiceDetail.pdfDownloaded',
-            error: 'invoiceDetail.outputFailed',
-          }[outputFeedback]
-        )
-      : null;
     const mayCollect =
       deviceWrite &&
       devicePaymentWrite &&
@@ -203,6 +200,33 @@ const InvoiceDetailPage: React.FC = () => {
       receipt.customer.kind === 'named' &&
       Boolean(finalizedDocument.customer?.id) &&
       !receipt.cancellationMarker;
+
+    const renderOutputFeedback = () => {
+      const outputFeedback = getReceiptOutputFeedback(receiptOutput.state);
+      const outputMessage = outputFeedback
+        ? t(
+            {
+              working: 'invoiceDetail.preparingOutput',
+              downloaded: 'invoiceDetail.pdfDownloaded',
+              error: 'invoiceDetail.outputFailed',
+            }[outputFeedback]
+          )
+        : null;
+      return (
+        outputMessage && (
+          <p
+            className={
+              receiptOutput.state.phase === 'recoverable-error'
+                ? 'invoice-workspace-output invoice-workspace-output--error'
+                : 'invoice-workspace-output'
+            }
+            role={receiptOutput.state.phase === 'recoverable-error' ? 'alert' : 'status'}
+          >
+            {outputMessage}
+          </p>
+        )
+      );
+    };
 
     const renderOutputActions = () => (
       <div className="invoice-workspace-actions" aria-label={t('invoiceDetail.outputActions')}>
@@ -340,18 +364,7 @@ const InvoiceDetailPage: React.FC = () => {
             )}
 
             {renderOutputActions()}
-            {outputMessage && (
-              <p
-                className={
-                  receiptOutput.state.phase === 'recoverable-error'
-                    ? 'invoice-workspace-output invoice-workspace-output--error'
-                    : 'invoice-workspace-output'
-                }
-                role={receiptOutput.state.phase === 'recoverable-error' ? 'alert' : 'status'}
-              >
-                {outputMessage}
-              </p>
-            )}
+            {renderOutputFeedback()}
 
             <div className="invoice-workspace-grid">
               <section

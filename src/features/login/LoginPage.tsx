@@ -114,21 +114,19 @@ export const LoginPage: React.FC = () => {
       const device = await getDeviceDescriptor();
       const response = await login({ ...credentials, device, replaceDeviceId }).unwrap();
 
-      if (response.success && response.data) {
-        if (linkRequired && googleCredential) {
-          await dispatch(setCredentials(response.data));
-          const linked = await linkGoogle({ ...googleCredential, device }).unwrap();
-          await dispatch(setCredentials(linked.data.auth));
-          history.replace(
-            linked.data.auth.isFirstLogin ? ROUTES.CHANGE_PASSWORD : ROUTES.DASHBOARD
-          );
-          return;
-        }
-        await dispatch(setCredentials(response.data));
-        history.replace(response.data.isFirstLogin ? ROUTES.CHANGE_PASSWORD : ROUTES.DASHBOARD);
-      } else {
+      if (!response.success || !response.data) {
         setError(response.message || t('auth.loginError'));
+        return;
       }
+      if (linkRequired && googleCredential) {
+        await dispatch(setCredentials(response.data));
+        const linked = await linkGoogle({ ...googleCredential, device }).unwrap();
+        await dispatch(setCredentials(linked.data.auth));
+        history.replace(linked.data.auth.isFirstLogin ? ROUTES.CHANGE_PASSWORD : ROUTES.DASHBOARD);
+        return;
+      }
+      await dispatch(setCredentials(response.data));
+      history.replace(response.data.isFirstLogin ? ROUTES.CHANGE_PASSWORD : ROUTES.DASHBOARD);
     } catch (err: unknown) {
       if (handleDeviceLimit(err, (deviceId) => handleLogin(deviceId))) return;
       setError(loginErrorMessage(err));

@@ -50,6 +50,10 @@ const validCount = (quantity: string) =>
 const physicalQuantity = (item: Inventory) => item.physical_quantity ?? item.quantity;
 const saleableQuantity = (item: Inventory) => item.saleable_quantity ?? item.quantity;
 
+function inventoryChanged(error: unknown) {
+  return typeof error === 'object' && error !== null && 'status' in error && error.status === 409;
+}
+
 function stockEditError(quantity: string, threshold: string) {
   const invalid = (value: string) => !Number.isSafeInteger(Number(value)) || Number(value) < 0;
   if (!quantity.trim() || invalid(quantity)) return 'inventory.validQuantityRequired';
@@ -206,8 +210,7 @@ export const InventoryPage: React.FC = () => {
       setShowModal(false);
     } catch (error: unknown) {
       console.error('❌ Error updating inventory:', error);
-      const conflict =
-        typeof error === 'object' && error !== null && 'status' in error && error.status === 409;
+      const conflict = inventoryChanged(error);
       if (conflict) {
         setShowModal(false);
         if (skip === 0) void refetch();

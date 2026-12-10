@@ -55,6 +55,11 @@ import './stock-workspace.css';
 const PAGE_SIZE = 50;
 const ProductTaxWorkspace = lazy(() => import('./ProductTaxWorkspace'));
 
+function isValidUnitCost(value: string) {
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount >= 0;
+}
+
 function validateProductPricing(productName: string, price: string, mrpPrice: string) {
   if (!productName.trim()) return 'products.productNameRequired';
 
@@ -254,16 +259,11 @@ export const ProductsPage: React.FC = () => {
         return;
       }
 
-      if (
-        purchasePrice !== '' &&
-        (!Number.isFinite(Number(purchasePrice)) || Number(purchasePrice) < 0)
-      ) {
+      if (!isValidUnitCost(purchasePrice) || !isValidUnitCost(extraCost)) {
         setErrorMessage(t('products.purchaseCostInvalid'));
         setShowError(true);
         return;
       }
-      if (!Number.isFinite(Number(extraCost || 0)) || Number(extraCost || 0) < 0)
-        throw new Error(t('products.purchaseCostInvalid'));
       await createProduct({
         name: productName,
         image_url: imageUrl.trim() || null,

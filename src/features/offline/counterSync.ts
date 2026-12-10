@@ -434,6 +434,49 @@ export function useCounterSync() {
       return j;
     }
 
+    async function prepareAvailableCounter(j: Journal) {
+      if (navigator.onLine && !j.paused) {
+        await prepare(
+          key,
+          j.preferences?.units ?? 5,
+          j.preferences?.collectExisting ?? false,
+          true
+        );
+      }
+    }
+
+    async function verifyActiveGrant(grant: string, j: Journal) {
+      if (!navigator.onLine) throw new TypeError('Offline');
+      const head = await request<{ id: string; last_seq: number } | null>(key, 'status');
+      if (stopped) return false;
+      if (head?.id !== grant)
+        throw Object.assign(Error('This counter needs reconciliation with the server'), {
+          status: 409,
+        });
+      if (j.offlineSince && !j.recoveredAt)
+        await changeJournal(key, (v) => {
+          v.recoveredAt = Date.now();
+        });
+      return true;
+    }
+
+    function scheduleNextRun() {
+      if (!stopped) {
+        clearTimeout(timer);
+        const retryDelay = () => {
+          if (again) {
+            return 0;
+          }
+          if (failures) {
+            return Math.min(60000, 2500 * 2 ** Math.min(5, failures));
+          }
+          return 20000;
+        };
+        timer = setTimeout(start, retryDelay());
+        again = false;
+      }
+    }
+
     async function run() {
       if (stopped) return;
       if (running) {
@@ -446,13 +489,7 @@ export function useCounterSync() {
         j = await readJournal(key);
         j = await retireSettledIntents(j);
         if (!j.snapshot) {
-          if (navigator.onLine && !j.paused)
-            await prepare(
-              key,
-              j.preferences?.units ?? 5,
-              j.preferences?.collectExisting ?? false,
-              true
-            );
+          await prepareAvailableCounter(j);
           return;
         }
         if (j.recoveryHold) {
@@ -465,18 +502,8 @@ export function useCounterSync() {
           again = true;
           return;
         }
-        if (!navigator.onLine) throw new TypeError('Offline');
-        const head = await request<{ id: string; last_seq: number } | null>(key, 'status');
-        if (stopped) return;
-        if (head?.id !== j.snapshot.id)
-          throw Object.assign(Error('This counter needs reconciliation with the server'), {
-            status: 409,
-          });
-        if (j.offlineSince && !j.recoveredAt)
-          await changeJournal(key, (v) => {
-            v.recoveredAt = Date.now();
-          });
         const grant = j.snapshot.id;
+        if (!(await verifyActiveGrant(grant, j))) return;
         if (!(await uploadOutstandingReceipts(grant))) return;
         j = await readJournal(key);
         if (j.entries.length > j.acknowledged) {
@@ -492,20 +519,7 @@ export function useCounterSync() {
         await recordSyncFailure(key, j, e);
       } finally {
         running = false;
-        if (!stopped) {
-          clearTimeout(timer);
-          const retryDelay = () => {
-            if (again) {
-              return 0;
-            }
-            if (failures) {
-              return Math.min(60000, 2500 * 2 ** Math.min(5, failures));
-            }
-            return 20000;
-          };
-          timer = setTimeout(start, retryDelay());
-          again = false;
-        }
+        scheduleNextRun();
       }
     }
     const start = () => {

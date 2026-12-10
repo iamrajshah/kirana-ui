@@ -388,6 +388,16 @@ function reconcileCommercialDenial(
   }
 }
 
+function shouldReportRequestError(
+  error: FetchBaseQueryError,
+  api: QueryApi,
+  suppressErrorToast: boolean,
+  skipReauth: boolean
+) {
+  if (suppressErrorToast || (skipReauth && error.status === 401)) return false;
+  return api.type !== 'query' || navigator.onLine || error.status !== 'FETCH_ERROR';
+}
+
 const baseQueryWithReauth: BaseQueryFn<ApiRequestArgs, unknown, FetchBaseQueryError> = async (
   args,
   api,
@@ -421,11 +431,7 @@ const baseQueryWithReauth: BaseQueryFn<ApiRequestArgs, unknown, FetchBaseQueryEr
         if (refreshed) {
           result = await baseQuery(requestArgs, api, extraOptions);
         }
-      } else if (
-        !suppressErrorToast &&
-        !(skipReauth && result.error.status === 401) &&
-        !(api.type === 'query' && !navigator.onLine && result.error.status === 'FETCH_ERROR')
-      ) {
+      } else if (shouldReportRequestError(result.error, api, suppressErrorToast, skipReauth)) {
         notifyApiError(result.error);
       }
     }
