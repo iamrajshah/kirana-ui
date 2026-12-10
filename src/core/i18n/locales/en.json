@@ -2,19 +2,6 @@
   "offlineCounter": {
     "title": "Offline counter"
   },
-  "commercial": {
-    "suspended": "Shop access is suspended. Contact support.",
-    "readOnly": "Your shop is read-only. Please renew to make changes.",
-    "expired": "Your demo has expired. Choose a plan to continue.",
-    "upgrade": "Upgrade your plan to use this feature.",
-    "limit": "Your plan limit has been reached. Upgrade or deactivate an existing record.",
-    "stale": "Shop access changed. Refresh and try again.",
-    "provisioning": "Shop setup is still in progress. Please wait for setup to finish.",
-    "roleDenied": "Your staff role does not allow this operation. Contact your owner.",
-    "demoDocumentMarker": "DEMO — NOT A VALID BUSINESS DOCUMENT",
-    "deviceDenied": "This feature is view only on this device. Use an enabled device to make changes.",
-    "deviceViewOnly": "View only on this device. Changes are available on an enabled device."
-  },
   "security": {
     "title": "Devices & security",
     "description": "Review devices signed in to this account. Shop owners can manage devices only for staff in this shop.",

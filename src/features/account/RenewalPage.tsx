@@ -214,6 +214,7 @@ export const RenewalPage: React.FC = () => {
                 </p>
               ) : null}
               <button
+                type="submit"
                 className="rounded-lg bg-[var(--ion-color-primary)] px-5 py-3 font-semibold text-white disabled:opacity-60"
                 disabled={busy}
               >

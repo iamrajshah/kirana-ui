@@ -99,7 +99,7 @@ export const PaymentPage: React.FC = () => {
   };
 
   const handleAllocationChange = (invoice_id: string, amount: string) => {
-    const numAmount = parseFloat(amount) || 0;
+    const numAmount = Number.parseFloat(amount) || 0;
     setAllocations((prev) =>
       prev.map((a) => (a.invoice_id === invoice_id ? { ...a, allocated_amount: numAmount } : a))
     );
@@ -110,7 +110,7 @@ export const PaymentPage: React.FC = () => {
   };
 
   const handleAutoAllocate = () => {
-    const paymentAmount = parseFloat(totalPaymentAmount) || 0;
+    const paymentAmount = Number.parseFloat(totalPaymentAmount) || 0;
     if (paymentAmount <= 0 || allocations.length === 0) return;
 
     let remainingAmount = paymentAmount;
@@ -136,7 +136,7 @@ export const PaymentPage: React.FC = () => {
         : undefined;
 
   const handleSubmitPayment = async () => {
-    const paymentAmount = parseFloat(totalPaymentAmount) || 0;
+    const paymentAmount = Number.parseFloat(totalPaymentAmount) || 0;
 
     setAttempted(true);
     if (customerError || amountError) return;
@@ -358,13 +358,13 @@ export const PaymentPage: React.FC = () => {
                     </div>
                     <div className="flex justify-between text-sm mt-1 text-gray-600">
                       <span>{t('foundation.payments.paymentAmount')}</span>
-                      <span>{formatCurrency(parseFloat(totalPaymentAmount) || 0)}</span>
+                      <span>{formatCurrency(Number.parseFloat(totalPaymentAmount) || 0)}</span>
                     </div>
                     <div
                       className="flex justify-between text-sm mt-1 font-medium"
                       style={{
                         color:
-                          getTotalAllocated() > (parseFloat(totalPaymentAmount) || 0)
+                          getTotalAllocated() > (Number.parseFloat(totalPaymentAmount) || 0)
                             ? '#eb445a'
                             : '#2dd36f',
                       }}
@@ -372,7 +372,7 @@ export const PaymentPage: React.FC = () => {
                       <span>{t('foundation.payments.remaining')}</span>
                       <span>
                         {formatCurrency(
-                          (parseFloat(totalPaymentAmount) || 0) - getTotalAllocated()
+                          (Number.parseFloat(totalPaymentAmount) || 0) - getTotalAllocated()
                         )}
                       </span>
                     </div>

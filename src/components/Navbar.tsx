@@ -42,7 +42,6 @@ export const Navbar: React.FC<NavbarProps> = ({ title, backHref }) => {
   const [showPopover, setShowPopover] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [logoutRequest, logoutState] = useLogoutMutation();
-  const popoverRef = useRef<HTMLDivElement>(null);
   const pendingAccountRoute = useRef<string | null>(null);
 
   const handleLogout = async () => {
@@ -97,19 +96,21 @@ export const Navbar: React.FC<NavbarProps> = ({ title, backHref }) => {
             slot="end"
             className="bazaar-navbar__account mr-1 flex items-center gap-1 sm:mr-3 sm:gap-2"
           >
-            <div
-              ref={popoverRef}
+            <button
+              type="button"
+              aria-expanded={showPopover}
+              aria-haspopup="dialog"
               onClick={handleUserClick}
               className="bazaar-navbar__store hidden cursor-pointer rounded px-2 py-1 text-right transition-colors sm:block"
             >
-              <div className="bazaar-navbar__store-name">
+              <span className="bazaar-navbar__store-name">
                 {user.tenant?.name || t('common.store')}
-              </div>
-              <div className="bazaar-navbar__user-name">
+              </span>
+              <span className="bazaar-navbar__user-name">
                 {user.name || user.email}
                 <IonIcon icon={chevronDown} />
-              </div>
-            </div>
+              </span>
+            </button>
             <IonButtons>
               <IonButton
                 onClick={handleUserClick}

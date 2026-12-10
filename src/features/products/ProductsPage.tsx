@@ -174,7 +174,7 @@ export const ProductsPage: React.FC = () => {
   }, [visibleProducts, t]);
 
   const categoryNames = useMemo(() => {
-    return Object.keys(groupedProducts).sort();
+    return Object.keys(groupedProducts).sort((a, b) => a.localeCompare(b));
   }, [groupedProducts]);
 
   const loadMore = (event: CustomEvent) => {
@@ -227,12 +227,12 @@ export const ProductsPage: React.FC = () => {
         return;
       }
 
-      if (!price || parseFloat(price) <= 0) {
+      if (!price || Number.parseFloat(price) <= 0) {
         setErrorMessage(t('products.validPriceRequired'));
         setShowError(true);
         return;
       }
-      if (mrpPrice && parseFloat(mrpPrice) < parseFloat(price)) {
+      if (mrpPrice && Number.parseFloat(mrpPrice) < Number.parseFloat(price)) {
         setErrorMessage(t('products.mrpBelowSellingPrice'));
         setShowError(true);
         return;
@@ -277,9 +277,9 @@ export const ProductsPage: React.FC = () => {
           brand: brand || null,
           size: size || null,
           packaging: (packaging as Packaging | null) || null,
-          price: parseFloat(price),
-          selling_price: parseFloat(price),
-          mrp_price: mrpPrice ? parseFloat(mrpPrice) : null,
+          price: Number.parseFloat(price),
+          selling_price: Number.parseFloat(price),
+          mrp_price: mrpPrice ? Number.parseFloat(mrpPrice) : null,
           gst_percent: parsedGstPercent,
           uqc_code: (uqcCode as UqcCode) || null,
           unit_label: unitLabel.trim() || null,
@@ -542,7 +542,7 @@ export const ProductsPage: React.FC = () => {
                 createLabel={t('products.addNewCategory')}
                 value={categoryId?.toString() || ''}
                 onChange={(value) => {
-                  setCategoryId(value ? parseInt(value) : null);
+                  setCategoryId(value ? Number.parseInt(value) : null);
                   const category = categories.find((entry) => String(entry.id) === value);
                   applyDefaults(category);
                 }}

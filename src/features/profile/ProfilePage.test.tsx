@@ -53,8 +53,10 @@ describe('ProfilePage', () => {
     render(<ProfilePage />);
 
     expect(screen.getByText('profile.emailReadOnly')).toBeTruthy();
-    const emailInput = document.querySelector('ion-input[type="email"]');
-    expect(emailInput?.hasAttribute('disabled')).toBe(true);
+    const emailInput = Array.from(document.querySelectorAll('ion-input')).find(
+      (input) => input.type === 'email'
+    );
+    expect(emailInput?.disabled).toBe(true);
   });
 
   it('keeps firm management owner-only', () => {

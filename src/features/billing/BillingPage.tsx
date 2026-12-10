@@ -252,7 +252,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
   const [showCustomerSearch, setShowCustomerSearch] = useState(false);
   const customerBanner = useRef<HTMLElement>(null);
   const khataHintId = useId();
-  const customerPickerFrame = useRef<number>();
+  const customerPickerFrame = useRef<number>(undefined);
   useEffect(
     () => () => {
       if (customerPickerFrame.current !== undefined)
@@ -331,7 +331,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
   const [showCounterDialog, setShowCounterDialog] = useState(false);
   const counterLabelRequestRef = useRef<((value: string | null) => void) | null>(null);
   const [activeHeldVersion, setActiveHeldVersion] = useState<number | undefined>();
-  const activeHeldVersionRef = useRef<number | undefined>();
+  const activeHeldVersionRef = useRef<number | undefined>(undefined);
   const [heldConflict, setHeldConflict] = useState(false);
   const loadedInvoiceSnapshotRef = useRef<string | null>(null);
   const heldBillsTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1371,7 +1371,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     return result.data.id;
   };
 
-  const handoff = useRef<{ id: string; seq: number }>();
+  const handoff = useRef<{ id: string; seq: number }>(undefined);
   const [recoveredConflict, setRecoveredConflict] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const checkoutDraft = (tender: CheckoutDraft['tender']): CheckoutDraft => ({
@@ -1462,7 +1462,6 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
   const handleCheckout = async (quickMode?: PaymentMode) => {
     if (!deviceWrite || checkoutInFlight.current) return;
     if (!validateBillReady()) return;
-    let invoiceId: string | null = null;
     const previousBalanceAtCheckout = previousCustomerBalance;
     checkoutInFlight.current = true;
     setCheckoutPending(true);
@@ -1480,7 +1479,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
       const quote = await fetchCheckoutQuote();
       if (!quote || !(await reserveOnlineIntent(quickMode === 'CASH' ? 'cash' : 'electronic')))
         return;
-      invoiceId = await createFinalInvoice(quote);
+      const invoiceId = await createFinalInvoice(quote);
       const payable = Number(quote.total_amount);
       rememberPendingCheckout(invoiceId, payable, previousBalanceAtCheckout);
       if (quickMode) {

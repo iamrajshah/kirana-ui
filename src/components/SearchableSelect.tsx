@@ -129,7 +129,7 @@ export function SearchableSelect<T extends string | readonly string[]>({
     if (row.bottom > bounds.bottom) popup.scrollTop += row.bottom - bounds.bottom;
     else if (row.top < bounds.top) popup.scrollTop -= bounds.top - row.top;
   }, [id, highlight, open]);
-  const selectedCache = useRef<{ value: string; label: string }>();
+  const selectedCache = useRef<{ value: string; label: string }>(undefined);
   const selected =
     options.find((option) => option.value === value) ??
     (selectedCache.current?.value === value ? selectedCache.current : undefined);
@@ -276,6 +276,7 @@ export function SearchableSelect<T extends string | readonly string[]>({
             id={`${id}-popup`}
             ref={popupRef}
             data-selection-popup="true"
+            role="presentation"
             onMouseDown={(event) => event.preventDefault()}
             className="selection-popup"
             style={{

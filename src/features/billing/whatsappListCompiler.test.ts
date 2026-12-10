@@ -19,6 +19,11 @@ describe('WhatsApp list compiler', () => {
     expect(line).toMatchObject({ quantity: 2, selectedVariantId: '1' });
   });
 
+  it.each(['Tata Salt x3', 'Tata Salt   ×  3'])('reads a quantity suffix in %s', (text) => {
+    const [line] = compileWhatsAppList(text, [product('1', 'Tata Salt')]);
+    expect(line).toMatchObject({ quantity: 3, selectedVariantId: '1' });
+  });
+
   it('uses brand and size to match a shopkeeper-style line', () => {
     const [line] = compileWhatsAppList('Gemini oil 1L', [
       product('1', 'Oil', { brand: 'Gemini', size: '1L' }),

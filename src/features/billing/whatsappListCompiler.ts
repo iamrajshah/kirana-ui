@@ -17,10 +17,16 @@ const normalize = (value: string): string =>
 
 const parseLine = (source: string): { query: string; quantity: number } => {
   const trimmed = source.replace(/^\s*[-•]\s*/, '').trim();
-  const leading = trimmed.match(/^(\d{1,3})\s*(?:x|×|\*)\s*(.+)$/i);
-  const trailing = trimmed.match(/^(.+?)\s+(?:x|×|\*)\s*(\d{1,3})$/i);
-  if (leading) return { query: leading[2], quantity: Math.max(1, Number(leading[1])) };
-  if (trailing) return { query: trailing[1], quantity: Math.max(1, Number(trailing[2])) };
+  const leading = trimmed.match(/^(\d{1,3})\s*[x×*]/i);
+  if (leading) {
+    const query = trimmed.slice(leading[0].length).trimStart();
+    if (query) return { query, quantity: Math.max(1, Number(leading[1])) };
+  }
+  const trailing = trimmed.match(/[x×*]\s*(\d{1,3})$/i);
+  if (trailing?.index && /\s/.test(trimmed[trailing.index - 1])) {
+    const query = trimmed.slice(0, trailing.index).trimEnd();
+    if (query) return { query, quantity: Math.max(1, Number(trailing[1])) };
+  }
   return { query: trimmed, quantity: 1 };
 };
 

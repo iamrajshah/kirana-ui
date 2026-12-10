@@ -58,7 +58,7 @@ export const recognizePurchaseBillImage = async (
 ): Promise<PurchaseBillOcrResult> => {
   if (options.signal?.aborted) throw abortError();
   const assetRoot = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/ocr`;
-  const { createWorker, OEM } = await import('tesseract.js');
+  const { default: { createWorker, OEM } } = await import('tesseract.js');
   let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
   let terminating = false;
   const terminate = async () => {

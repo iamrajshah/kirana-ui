@@ -1,3 +1,4 @@
+import { secureId } from '@utils/secureId';
 import { Capacitor } from '@capacitor/core';
 import { KiranaNativeAuth } from './nativeAuthPlugin';
 
@@ -10,14 +11,10 @@ export type DeviceDescriptor = {
   name: string;
 };
 
-const newInstallationId = () =>
-  globalThis.crypto?.randomUUID?.() ??
-  `kirana-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-
 const installationId = () => {
   const existing = localStorage.getItem(INSTALLATION_ID_KEY);
   if (existing) return existing;
-  const created = newInstallationId();
+  const created = secureId();
   localStorage.setItem(INSTALLATION_ID_KEY, created);
   return created;
 };

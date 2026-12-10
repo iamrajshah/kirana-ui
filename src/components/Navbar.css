@@ -45,6 +45,7 @@
 }
 
 .bazaar-navbar__store-name {
+  display: block;
   max-width: 190px;
   overflow: hidden;
   color: var(--ion-text-color);

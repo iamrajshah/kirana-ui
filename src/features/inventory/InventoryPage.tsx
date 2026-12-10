@@ -156,7 +156,7 @@ export const InventoryPage: React.FC = () => {
   }, [visibleInventory, t]);
 
   const categoryNames = useMemo(() => {
-    return Object.keys(groupedInventory).sort();
+    return Object.keys(groupedInventory).sort((a, b) => a.localeCompare(b));
   }, [groupedInventory]);
 
   const handleEditClick = (item: Inventory) => {
@@ -194,7 +194,7 @@ export const InventoryPage: React.FC = () => {
         ...(needsCount
           ? { expected_version: selectedItem.version, count_reason: countReason.trim() }
           : {}),
-        low_stock_threshold: lowStockThreshold ? parseInt(lowStockThreshold) : undefined,
+        low_stock_threshold: lowStockThreshold ? Number.parseInt(lowStockThreshold) : undefined,
       }).unwrap();
 
       // Quantity is part of the server sort order. Restart from page zero so an

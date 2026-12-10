@@ -77,21 +77,19 @@ export const MobileSignup: React.FC<{
       setBusy(false);
     }
   };
+  const submitFromField = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' || token) return;
+    event.preventDefault();
+    void submit(challenge ? 'verify' : 'request');
+  };
+
   return (
     <section className="mobile-signup" aria-label={t('mobileSignup.title')}>
       <button type="button" onClick={() => setOpen(!open)}>
         {t('mobileSignup.title')}
       </button>
       {open && (
-        <div
-          className="mobile-signup__panel"
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !token) {
-              event.preventDefault();
-              void submit(challenge ? 'verify' : 'request');
-            }
-          }}
-        >
+        <div className="mobile-signup__panel">
           <p>{t('mobileSignup.help')}</p>
           {!token && (
             <>
@@ -99,6 +97,7 @@ export const MobileSignup: React.FC<{
                 {t('mobileSignup.name')}
                 <FieldFeedback error={fieldError(validationError, 'name')}>
                   <input
+                    onKeyDown={submitFromField}
                     value={name}
                     disabled={busy || !!challenge}
                     onChange={(e) => setName(e.target.value)}
@@ -110,6 +109,7 @@ export const MobileSignup: React.FC<{
                 {t('mobileSignup.phone')}
                 <FieldFeedback error={fieldError(validationError, 'phone')}>
                   <input
+                    onKeyDown={submitFromField}
                     value={phone}
                     disabled={busy || !!challenge}
                     onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
@@ -122,6 +122,7 @@ export const MobileSignup: React.FC<{
                 {t('mobileSignup.email')}
                 <FieldFeedback error={fieldError(validationError, 'email')}>
                   <input
+                    onKeyDown={submitFromField}
                     value={email}
                     disabled={busy || !!challenge}
                     onChange={(e) => setEmail(e.target.value)}
@@ -134,6 +135,7 @@ export const MobileSignup: React.FC<{
                 {t('mobileSignup.password')}
                 <FieldFeedback error={fieldError(validationError, 'password')}>
                   <input
+                    onKeyDown={submitFromField}
                     value={password}
                     disabled={busy || !!challenge}
                     onChange={(e) => setPassword(e.target.value)}
@@ -147,6 +149,7 @@ export const MobileSignup: React.FC<{
                   {t('mobileSignup.code')}
                   <FieldFeedback error={fieldError(validationError, 'otp')}>
                     <input
+                      onKeyDown={submitFromField}
                       value={otp}
                       onChange={(e) => setOtp(e.target.value)}
                       inputMode="numeric"

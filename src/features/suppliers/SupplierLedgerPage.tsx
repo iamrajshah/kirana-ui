@@ -214,7 +214,7 @@ const SupplierLedgerPage: React.FC = () => {
   };
 
   const handleMakePayment = async () => {
-    if (!amount || parseFloat(amount) <= 0) {
+    if (!amount || Number.parseFloat(amount) <= 0) {
       notificationService.warning(t('suppliers.enterValidAmount'));
       return;
     }
@@ -222,13 +222,13 @@ const SupplierLedgerPage: React.FC = () => {
       notificationService.warning(t('suppliers.selectPaymentFirm'));
       return;
     }
-    if (!paymentFitsFirmBalance(firmBalances, paymentFirmId, parseFloat(amount))) {
+    if (!paymentFitsFirmBalance(firmBalances, paymentFirmId, Number.parseFloat(amount))) {
       notificationService.warning(t('suppliers.paymentExceedsFirmBalance'));
       return;
     }
 
     const payload = paymentAttempt.current.begin(
-      buildSupplierPaymentPayload(id!, paymentFirmId, parseFloat(amount), paymentMode, notes)
+      buildSupplierPaymentPayload(id!, paymentFirmId, Number.parseFloat(amount), paymentMode, notes)
     );
     if (!payload) return;
     let succeeded = false;
@@ -667,7 +667,7 @@ const SupplierLedgerPage: React.FC = () => {
             <Button
               onClick={handleMakePayment}
               loading={processingPayment}
-              disabled={!paymentFirmId || !amount || parseFloat(amount) <= 0}
+              disabled={!paymentFirmId || !amount || Number.parseFloat(amount) <= 0}
               fullWidth
               size="large"
             >

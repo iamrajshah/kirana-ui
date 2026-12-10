@@ -41,7 +41,7 @@ const optionalFiles = async (directory) => {
 
 const attributesForTag = (tag) =>
   Object.fromEntries(
-    [...tag.matchAll(/([\w:-]+)\s*=\s*["']([^"']*)["']/g)].map((match) => [
+    [...tag.matchAll(/\s([\w:-]+)\s*=\s*["']([^"']*)["']/g)].map((match) => [
       match[1].toLowerCase(),
       match[2],
     ])

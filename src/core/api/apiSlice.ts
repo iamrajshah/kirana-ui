@@ -137,7 +137,7 @@ const synchronizeSessionState = (
 ): Promise<void> => {
   const key = `${expected.sessionVersion}:${expected.userId}:${expected.refreshToken}:${observedAccessVersion ?? 'refresh'}`;
   const existing = contextRefreshes.get(key);
-  if (existing) return existing;
+  if (existing !== undefined) return existing;
 
   const synchronization = (async () => {
     if (!isCurrentSession(api, expected)) return;

@@ -1,5 +1,5 @@
-import { gcm } from '@noble/ciphers/aes';
-import { bytesToHex, hexToBytes } from '@noble/ciphers/utils';
+import { gcm } from '@noble/ciphers/aes.js';
+import { bytesToHex, hexToBytes } from '@noble/ciphers/utils.js';
 import { currentDeviceProfile } from '@core/commercial/deviceAccess';
 import { API_BASE_URL } from '@core/constants';
 import { isNativeMobile } from '@core/auth/deviceIdentity';
@@ -168,12 +168,10 @@ function migrateDrafts(scope: string) {
     const existing = billingStorage.getItem(name); // Authenticate existing ciphertext before mounting an editable form.
     const clear = localStorage.getItem(name);
     if (clear === null) continue;
-    const parsed = JSON.parse(clear);
-    if (
-      name !== workspace &&
-      (String(parsed.userId) !== staff || String(parsed.tenantId) !== tenant)
-    )
-      continue;
+    if (name !== workspace) {
+      const parsed = JSON.parse(clear);
+      if (String(parsed.userId) !== staff || String(parsed.tenantId) !== tenant) continue;
+    }
     if (existing !== null && existing !== clear) throw Error('Two saved bills need reconciliation');
     billingStorage.setItem(name, clear);
     if (billingStorage.getItem(name) !== clear) throw Error('Could not secure saved billing data');

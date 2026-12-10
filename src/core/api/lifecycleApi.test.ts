@@ -140,7 +140,7 @@ describe('account membership selection', () => {
       .dispatch(lifecycleApi.endpoints.selectAccountMembership.initiate({ userId: 'user-b' }))
       .unwrap();
     resolveTenantA(response({ data: { tenant: 'tenant-a' } }));
-    await expect(pendingTenantA.unwrap()).resolves.toBeUndefined();
+    await expect(pendingTenantA.unwrap()).rejects.toMatchObject({ name: 'AbortError' });
 
     expect(store.getState().auth.user?.tenant?.id).toBe('tenant-b');
     expect(tenantProbeApi.endpoints.tenantProbe.select()(store.getState()).data).toBeUndefined();

@@ -3,8 +3,12 @@ const fs = require('fs'),
   assert = require('assert/strict'),
   X = require(process.env.XLSX_MODULE || 'xlsx');
 const path = require('node:path');
-const out = path.resolve(process.env.EVIDENCE_DIR || '/tmp/kirana-master-import-browser');
-fs.mkdirSync(out, { recursive: true });
+const { tmpdir } = require('node:os');
+const out = process.env.EVIDENCE_DIR
+  ? path.resolve(process.env.EVIDENCE_DIR)
+  : fs.mkdtempSync(path.join(tmpdir(), 'kirana-master-import-'));
+fs.mkdirSync(out, { recursive: true, mode: 0o700 });
+console.log('Browser evidence directory:', out);
 const base = process.env.POS_QA_URL;
 const email = process.env.KIRANA_QA_EMAIL;
 const password = process.env.KIRANA_QA_PASSWORD;

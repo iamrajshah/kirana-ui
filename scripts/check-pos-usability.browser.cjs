@@ -510,4 +510,7 @@ const supplier = { id: '31', name: 'QA Supplier', phone: '9000000003', credit_ba
   } finally {
     await b.close();
   }
-})();
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

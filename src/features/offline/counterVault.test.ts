@@ -40,6 +40,13 @@ describe('shared web counter encryption', () => {
     await unlock('12/8/another-device');
     expect(billingStorage.getItem(draft)).toBeNull();
   });
+  it('preserves unreadable legacy workspace bytes when unlocking the journal', async () => {
+    const draft = 'kirana:bill-workspaces:v1:12:7';
+    localStorage.setItem(draft, '{incomplete');
+    await unlock();
+    expect(billingStorage.getItem(draft)).toBe('{incomplete');
+    expect(localStorage.getItem(draft)).toBeNull();
+  });
   it('uses fresh nonces and rejects altered or relocated ciphertext', async () => {
     await unlock();
     const a = seal(scope, 'journal', 'QA customer');

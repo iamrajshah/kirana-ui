@@ -10,7 +10,7 @@ vi.mock('@core/hooks', () => ({ useAppSelector: () => identity }));
 const device = vi.hoisted(() => ({ write: true }));
 const query = vi.hoisted(() => ({ data: undefined as unknown, isError: false, refetch: vi.fn() }));
 const createPayment = vi.hoisted(() => vi.fn());
-const dismissPaymentModal = vi.hoisted(() => vi.fn<[], Promise<void>>());
+const dismissPaymentModal = vi.hoisted(() => vi.fn<() => Promise<void>>());
 const pendingInvoicesQuery = vi.hoisted(() => ({
   data: undefined as unknown,
   isLoading: false,
@@ -146,7 +146,7 @@ beforeEach(() => {
   query.refetch.mockClear();
   createPayment.mockClear();
   dismissPaymentModal.mockReset();
-  dismissPaymentModal.mockResolvedValue();
+  dismissPaymentModal.mockResolvedValue(undefined);
   customersQuery.data = { data: [] };
   searchCustomers.mockClear();
   pendingInvoicesQuery.data = undefined;

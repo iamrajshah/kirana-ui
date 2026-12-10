@@ -36,7 +36,7 @@ let googleIdentityLoad: Promise<GoogleAccounts> | null = null;
 
 const loadGoogleIdentityServices = (): Promise<GoogleAccounts> => {
   if (window.google?.accounts) return Promise.resolve(window.google.accounts);
-  if (googleIdentityLoad) return googleIdentityLoad;
+  if (googleIdentityLoad !== null) return googleIdentityLoad;
 
   const pending = new Promise<GoogleAccounts>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>(

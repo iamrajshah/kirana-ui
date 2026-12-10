@@ -18,7 +18,7 @@ parser.add_argument('--log', type=Path, required=True)
 parser.add_argument('--list-only', action='store_true')
 args = parser.parse_args()
 source = Path(__file__).resolve().parent.parent / 'ios/App/KiranaFlowUITests/KiranaFlowUITests.swift'
-methods = re.findall(r'func\s+(test\d+[A-Za-z0-9_]*)\s*\(', source.read_text())
+methods = re.findall(r'func\s+(test\d[A-Za-z0-9_]*)\s*\(', source.read_text())
 selected = []
 for number in args.cases.split(','):
     if not re.fullmatch(r'\d{2}', number):

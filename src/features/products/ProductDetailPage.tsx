@@ -117,7 +117,7 @@ export const ProductDetailPage: React.FC = () => {
       setEditImageUrl(data.data.image_url || '');
       setEditCategoryId(
         typeof data.data.category_id === 'string'
-          ? parseInt(data.data.category_id)
+          ? Number.parseInt(data.data.category_id)
           : data.data.category_id
       );
       setEditHsnCode(data.data.hsn_code || '');
@@ -148,14 +148,14 @@ export const ProductDetailPage: React.FC = () => {
   const handleUpdateVariantPrice = async () => {
     if (!editingVariant) return;
 
-    const sellingPrice = parseFloat(editSellingPrice);
-    if (isNaN(sellingPrice) || sellingPrice <= 0) {
+    const sellingPrice = Number.parseFloat(editSellingPrice);
+    if (Number.isNaN(sellingPrice) || sellingPrice <= 0) {
       setErrorMessage(t('errors.validPrice'));
       setShowError(true);
       return;
     }
-    const mrpPrice = editMrpPrice ? parseFloat(editMrpPrice) : null;
-    if (mrpPrice !== null && (isNaN(mrpPrice) || mrpPrice < sellingPrice)) {
+    const mrpPrice = editMrpPrice ? Number.parseFloat(editMrpPrice) : null;
+    if (mrpPrice !== null && (Number.isNaN(mrpPrice) || mrpPrice < sellingPrice)) {
       setErrorMessage(t('products.mrpBelowSellingPrice'));
       setShowError(true);
       return;
@@ -844,7 +844,7 @@ export const ProductDetailPage: React.FC = () => {
                   <Button
                     onClick={handleUpdateVariantPrice}
                     disabled={
-                      updatingVariant || !editSellingPrice || parseFloat(editSellingPrice) <= 0
+                      updatingVariant || !editSellingPrice || Number.parseFloat(editSellingPrice) <= 0
                     }
                     loading={updatingVariant}
                   >
