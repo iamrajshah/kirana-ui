@@ -18,10 +18,10 @@
     "format": "prettier --write \"src/**/*.{ts,tsx,json,css}\"",
     "ionic:serve": "vite",
     "ionic:build": "vite build",
-    "postinstall": "npm run patch:android-dependencies && npm run prepare:ocr-assets",
+    "postinstall": "node scripts/patch-capacitor-cli-templates.mjs && npm run patch:android-dependencies && npm run prepare:ocr-assets",
     "prepare:ocr-assets": "node scripts/prepare-ocr-assets.mjs",
     "patch:android-dependencies": "node scripts/patch-capacitor-share-android.mjs",
-    "test:android-compat": "node --test scripts/patch-capacitor-share-android.checks.mjs",
+    "test:android-compat": "node --test scripts/patch-capacitor-share-android.checks.mjs scripts/capacitor-cli-templates.checks.mjs",
     "android:sync": "npm run patch:android-dependencies && npm run build && cap sync android",
     "android:verify": "npm run test:android-compat && cd android && ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug",
     "ios:sync": "npm run build && cap sync ios",
@@ -84,7 +84,13 @@
     "vitest": "^5.1.2"
   },
   "overrides": {
-    "@stencil/core": "4.12.2"
+    "@stencil/core": "4.12.2",
+    "@capacitor/cli": {
+      "tar": "8.1.7",
+      "rimraf": {
+        "glob": "15.0.3"
+      }
+    }
   },
   "engines": {
     "node": "26.x"
