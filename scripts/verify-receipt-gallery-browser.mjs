@@ -15,6 +15,7 @@ const browser = await chromium.launch({
   headless: true,
   ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
 });
+const paperWidths = { '58': 164.41, '80': 226.77, A4: 595.28 };
 const results = [];
 try {
   for (const template of ['CLASSIC', 'MODERN', 'COMPACT', 'LOGO_LEFT', 'BRAND_CENTRE', 'DETAILED'])
@@ -43,7 +44,7 @@ try {
       await fs.writeFile(`${out}/${template}-${paper}.pdf`, buffer);
       const media = buffer.toString('latin1').match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)/);
       const width = Number(media?.[1]);
-      const expected = paper === '58' ? 164.41 : paper === '80' ? 226.77 : 595.28;
+      const expected = paperWidths[paper];
       const imageLoaded = await page
         .locator('.sale-receipt__logo')
         .evaluate((img) => img.complete && img.naturalWidth > 0);
