@@ -18,6 +18,7 @@ import {
   readJournal,
   type Entry,
   type Snapshot,
+  type Journal,
 } from './counterJournal';
 
 const api = apiSlice.injectEndpoints({
@@ -252,6 +253,27 @@ export function useBillingVault() {
 }
 window.addEventListener('kirana-lock-counter', lockCounterVault);
 
+function legacyCleanupCandidates(scope: string, intents: string[]): string[] {
+  const [shop, user] = scope.split('/');
+  try {
+    const saved = billingStorage.getItem(
+      'kirana:bill-workspaces:v1:' + encodeURIComponent(shop) + ':' + encodeURIComponent(user)
+    );
+    if (saved === null) return intents;
+    const workspace = JSON.parse(saved);
+    if (workspace?.version !== 1 || !Array.isArray(workspace.bills)) return [];
+    const referenced = new Set<string>();
+    for (const bill of workspace.bills) {
+      if (typeof bill?.requestKey !== 'string' || !bill.requestKey) return [];
+      referenced.add(bill.requestKey.replace(/^online:/, ''));
+    }
+    return intents.filter((id) => !referenced.has(id));
+  } catch {
+    // Keep every legacy marker if this counter cannot verify the saved draft keys.
+    return [];
+  }
+}
+
 export function useCounterSync() {
   const vault = useBillingVault();
   const key = vault.ready ? vault.scope : '';
@@ -270,26 +292,26 @@ export function useCounterSync() {
         return;
       }
       running = true;
+      let j: Journal | undefined;
       try {
-        let j = await readJournal(key);
-        if (navigator.onLine && j.onlineIntents?.length) {
-          // Never retire a marker referenced by a recoverable draft or without a committed invoice.
-          const [shop, user] = key.split('/');
-          const saved = billingStorage.getItem(
-            'kirana:bill-workspaces:v1:' + encodeURIComponent(shop) + ':' + encodeURIComponent(user)
-          );
-          const bills = JSON.parse(saved ?? '{"bills":[]}').bills as { requestKey: string }[];
-          const referenced = new Set(bills.map((b) => b.requestKey.replace(/^online:/, '')));
-          const candidates = j.onlineIntents.filter((id) => !referenced.has(id));
+        j = await readJournal(key);
+        if (navigator.onLine && j.entries.length === j.acknowledged && j.onlineIntents?.length) {
+          const candidates = legacyCleanupCandidates(key, j.onlineIntents);
           const batch = candidates.slice(legacyCursor, legacyCursor + 100);
           legacyCursor = legacyCursor + 100 >= candidates.length ? 0 : legacyCursor + 100;
           if (batch.length) {
             const settled = new Set(
-              await request<string[]>(key, 'settled-intents', { keys: batch })
+              await request<string[]>(key, 'settled-intents', { keys: batch }).catch(() => [])
             );
             if (settled.size)
               j = await changeJournal(key, (v) => {
-                v.onlineIntents = v.onlineIntents?.filter((id) => !settled.has(id));
+                const retired = new Set(
+                  legacyCleanupCandidates(
+                    key,
+                    batch.filter((id) => settled.has(id))
+                  )
+                );
+                v.onlineIntents = v.onlineIntents?.filter((id) => !retired.has(id));
               });
           }
         }
@@ -411,7 +433,7 @@ export function useCounterSync() {
       } catch (e) {
         if (stopped) return;
         failures++;
-        if (!(await readJournal(key)).snapshot) {
+        if (!j?.snapshot) {
           window.dispatchEvent(
             new CustomEvent('kirana-counter-unavailable', { detail: { key, reason: message(e) } })
           );
@@ -444,7 +466,14 @@ export function useCounterSync() {
     }
     const start = () => {
       clearTimeout(timer);
-      void run().catch(() => {});
+      void run().catch((e) => {
+        if (!stopped)
+          window.dispatchEvent(
+            new CustomEvent('kirana-counter-unavailable', {
+              detail: { key, reason: message(e) },
+            })
+          );
+      });
     };
     start();
     const reconnect = () => {
