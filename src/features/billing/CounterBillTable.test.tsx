@@ -6,7 +6,7 @@ import { CounterBillTable } from './CounterBillTable';
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values?: Record<string, unknown>) =>
-      `${key}${values?.product ? ` ${values.product}` : ''}`,
+      values?.product ? `${key} ${values.product}` : key,
   }),
 }));
 afterEach(cleanup);

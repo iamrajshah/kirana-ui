@@ -37,7 +37,7 @@ export default function CounterPage() {
   const key = useCounterKey();
   return <CounterWorkspace key={key} owner={key} />;
 }
-function CounterWorkspace({ owner: key }: { owner: string }) {
+function CounterWorkspace({ owner: key }: Readonly<{ owner: string }>) {
   const history = useHistory();
   const location = useLocation<{ fromBilling?: boolean }>();
   const [j, setJ] = useState<Journal>(blank(''));

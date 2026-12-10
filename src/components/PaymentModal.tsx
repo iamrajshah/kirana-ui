@@ -20,6 +20,8 @@ import type { PaymentMode } from '@core/types';
 import type { SplitPaymentTender } from '@core/api/paymentApi';
 import { useTranslation } from 'react-i18next';
 
+const isPositivePayment = (amount: number) => Number.isFinite(amount) && amount > 0;
+
 interface PaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -105,8 +107,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   const previousOutstanding = Math.max(0, previousBalance);
   const customerAdvance = Math.max(0, -previousBalance);
   const totalCustomerDue = previousOutstanding + balanceAmount;
-  const effectivePaymentType =
-    paymentType === 'split' ? 'split' : allowPartial ? paymentType : 'full';
+  const effectivePaymentType = paymentType === 'split' || allowPartial ? paymentType : 'full';
   const balancePaise = Math.round(balanceAmount * 100);
   const splitTotalPaise = splitTenders.reduce(
     (total, tender) => total + Math.round((Number.parseFloat(tender.amount) || 0) * 100),
@@ -124,7 +125,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   const amountError =
     Number(amount) > balanceAmount
       ? t('payment.amountExceedsBalance')
-      : validateAmounts && !(Number(amount) > 0)
+      : validateAmounts && !isPositivePayment(Number(amount))
         ? t('payments.invalidAmount')
         : undefined;
 
@@ -163,7 +164,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
       return;
     }
 
-    const payAmount = effectivePaymentType === 'full' ? balanceAmount : Number.parseFloat(amount) || 0;
+    const payAmount =
+      effectivePaymentType === 'full' ? balanceAmount : Number.parseFloat(amount) || 0;
 
     if (payAmount <= 0) {
       return;
@@ -450,7 +452,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                     min={0}
                     value={tender.amount}
                     error={
-                      (validateAmounts && !(Math.round(Number(tender.amount) * 100) > 0)
+                      (validateAmounts &&
+                      !isPositivePayment(Math.round(Number(tender.amount) * 100))
                         ? t('payments.invalidAmount')
                         : undefined) ?? fieldError(splitValidationError, `tenders.${index}.amount`)
                     }

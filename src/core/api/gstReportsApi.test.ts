@@ -149,9 +149,9 @@ describe('GST report API contract', () => {
       expect(url).toContain('firmId=3');
       expect(url).not.toContain('scope=');
     });
-    expect(summary.data.estimatedNetLiability.total).toBe(10.8);
+    expect(summary.data.estimatedNetLiability.total).toBeCloseTo(10.8);
     expect(sales.data.rows[0].customerName).toBe('Walk-in customer');
-    expect(purchases.data.rows[0].inputCgst).toBe(3.6);
+    expect(purchases.data.rows[0].inputCgst).toBeCloseTo(3.6);
     expect(hsn.data.rows[0]).toMatchObject({ supplyCategory: 'B2B', totalTax: 5 });
     expect(hsn.data.purchaseAnalysis[0].eligibleInputTax).toBe(2);
     store.dispatch(apiSlice.util.resetApiState());

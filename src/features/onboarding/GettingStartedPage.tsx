@@ -29,10 +29,10 @@ export const GettingStartedPage: React.FC = () => {
 function OnboardingChecklist({
   allowed,
   storageKey,
-}: {
+}: Readonly<{
   allowed: ReadonlySet<string>;
   storageKey: string;
-}) {
+}>) {
   const { t } = useTranslation();
   const history = useHistory();
   const [completed, setCompleted] = useState<string[]>(() => {

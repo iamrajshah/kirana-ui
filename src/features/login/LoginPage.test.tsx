@@ -138,26 +138,11 @@ vi.mock('@components', () => ({
       />
     </label>
   ),
-  Button: ({
-    children,
-    loading,
-    fullWidth,
-    size,
-    ...props
-  }: PropsWithChildren<{
-    loading?: boolean;
-    fullWidth?: boolean;
-    size?: string;
-    type?: 'submit';
-  }>) => {
-    void fullWidth;
-    void size;
-    return (
-      <button {...props} disabled={loading}>
-        {loading ? 'loading' : children}
-      </button>
-    );
-  },
+  Button: ({ children, loading, type }: React.ComponentProps<'button'> & { loading?: boolean }) => (
+    <button type={type} disabled={loading}>
+      {loading ? 'loading' : children}
+    </button>
+  ),
 }));
 vi.mock('@ionic/react', () => {
   const Container = ({ children }: PropsWithChildren) => <div>{children}</div>;

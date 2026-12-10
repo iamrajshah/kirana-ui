@@ -2246,7 +2246,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
                         {t('billing.barcodeScannerHint')}
                       </p>
                       <BarcodeScannerComponent
-                        onScan={(barcode) => void addScannedBarcode(barcode)}
+                        onScan={addScannedBarcode}
                         onError={(message) => notificationService.error(message)}
                       />
                     </div>
@@ -2255,7 +2255,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
                     className="counter-barcode-form mt-2 flex gap-2"
                     onSubmit={(event) => {
                       event.preventDefault();
-                      void addScannedBarcode(barcodeInput);
+                      addScannedBarcode(barcodeInput);
                     }}
                   >
                     <input

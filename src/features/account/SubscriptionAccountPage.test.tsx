@@ -26,7 +26,7 @@ const session = {
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values?: Record<string, unknown>) =>
-      `${key}${values?.plan ? `:${values.plan}` : ''}${values?.version ? `:${values.version}` : ''}`,
+      [key, values?.plan, values?.version].filter(Boolean).join(':'),
   }),
 }));
 vi.mock('@core/hooks', () => ({ useAppSelector: () => session }));
@@ -126,10 +126,11 @@ vi.mock('@ionic/react', () => {
   return { IonPage: Box, IonContent: Box };
 });
 vi.mock('@components', () => ({
-  Button: ({ children, loading, ...props }: PropsWithChildren<Record<string, unknown>>) => {
-    void loading;
-    return <button {...props}>{children}</button>;
-  },
+  Button: ({ children, loading, type }: React.ComponentProps<'button'> & { loading?: boolean }) => (
+    <button type={type} disabled={loading}>
+      {children}
+    </button>
+  ),
 }));
 
 afterEach(() => {

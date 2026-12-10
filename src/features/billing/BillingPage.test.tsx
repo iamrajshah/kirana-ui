@@ -1,7 +1,12 @@
 vi.mock('../offline/CounterReceipt', () => ({ CounterReceipt: () => null }));
 vi.mock('../offline/printReceipt', () => ({ printReceipt: vi.fn() }));
-vi.mock('../offline/counterSync', () => ({ useBillingVault: () => ({ scope: '' }), useCounterKey: () => '' }));
-vi.mock('../offline/useOfflineBilling', () => ({ useOfflineBilling: () => ({ owner:'', active:false }) }));
+vi.mock('../offline/counterSync', () => ({
+  useBillingVault: () => ({ scope: '' }),
+  useCounterKey: () => '',
+}));
+vi.mock('../offline/useOfflineBilling', () => ({
+  useOfflineBilling: () => ({ owner: '', active: false }),
+}));
 vi.mock('../offline/counterVault', () => ({ billingStorage: localStorage }));
 import React, { type ButtonHTMLAttributes, type PropsWithChildren, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -321,7 +326,9 @@ vi.mock('@ionic/react', () => {
     IonIcon: () => null,
     IonPage: Container,
     IonContent: ({ children, onIonScroll }: PropsWithChildren<{ onIonScroll?: () => void }>) => (
-      <div data-testid="billing-scroll" onScroll={onIonScroll}>{children}</div>
+      <div data-testid="billing-scroll" onScroll={onIonScroll}>
+        {children}
+      </div>
     ),
     IonCard: Container,
     IonCardContent: Container,
@@ -790,7 +797,7 @@ describe('BillingPage', () => {
 
     it('asks for the counter inside the app before holding a new bill', async () => {
       mocks.search = '';
-      let resolveHold: (value: { data: { id: string; version: number } }) => void = () => undefined;
+      let resolveHold!: (value: { data: { id: string; version: number } }) => void;
       mocks.createInvoice.mockReturnValueOnce(
         new Promise((resolve) => {
           resolveHold = resolve;
@@ -907,7 +914,7 @@ describe('BillingPage', () => {
     });
 
     it('ignores a stale heartbeat conflict after the local save advances the bill version', async () => {
-      let rejectRenewal: (reason: unknown) => void = () => undefined;
+      let rejectRenewal!: (reason: unknown) => void;
       mocks.renewHeldBill.mockReturnValueOnce(
         new Promise((_resolve, reject) => {
           rejectRenewal = reject;
@@ -1083,7 +1090,7 @@ describe('BillingPage', () => {
     });
 
     it('pauses for an unknown code without discarding the remaining queued product', async () => {
-      let resolveFirst: (value: { success: boolean; found: boolean }) => void = () => undefined;
+      let resolveFirst!: (value: { success: boolean; found: boolean }) => void;
       mocks.scanBarcode.mockReturnValueOnce(
         new Promise((resolve) => {
           resolveFirst = resolve;
@@ -1144,7 +1151,7 @@ describe('BillingPage', () => {
     });
 
     it('queues rapid scans and prevents checkout until all lookups finish', async () => {
-      let resolveFirstLookup: (value: typeof matchedBarcode) => void = () => undefined;
+      let resolveFirstLookup!: (value: typeof matchedBarcode) => void;
       const firstLookup = new Promise<typeof matchedBarcode>((resolve) => {
         resolveFirstLookup = resolve;
       });
@@ -1190,7 +1197,7 @@ describe('BillingPage', () => {
     });
 
     it('continues with the next queued scan when the first lookup fails', async () => {
-      let rejectFirstLookup: (reason?: unknown) => void = () => undefined;
+      let rejectFirstLookup!: (reason?: unknown) => void;
       const firstLookup = new Promise<never>((_resolve, reject) => {
         rejectFirstLookup = reject;
       });

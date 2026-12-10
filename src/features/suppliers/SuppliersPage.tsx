@@ -153,14 +153,11 @@ const SuppliersPage: React.FC = () => {
     setFormErrors({});
     const normalizedGstin = gstin.trim().toUpperCase();
     const normalizedStateCode = stateCode.trim();
-    if (
-      normalizedGstin &&
-      !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(normalizedGstin)
-    ) {
+    if (normalizedGstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(normalizedGstin)) {
       setTaxIdentityError(t('suppliers.invalidGstin'));
       return;
     }
-    if (normalizedStateCode && !/^(0[1-9]|[12][0-9]|3[0-8])$/.test(normalizedStateCode)) {
+    if (normalizedStateCode && !/^(0[1-9]|[12]\d|3[0-8])$/.test(normalizedStateCode)) {
       setTaxIdentityError(t('suppliers.invalidStateCode'));
       return;
     }

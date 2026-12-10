@@ -21,15 +21,13 @@ const installationId = () => {
 
 const webDeviceName = () => {
   const agent = navigator.userAgent;
-  const browser = agent.includes('Edg/')
-    ? 'Edge'
-    : agent.includes('Chrome/')
-      ? 'Chrome'
-      : agent.includes('Firefox/')
-        ? 'Firefox'
-        : agent.includes('Safari/')
-          ? 'Safari'
-          : 'Browser';
+  const browsers = [
+    ['Edg/', 'Edge'],
+    ['Chrome/', 'Chrome'],
+    ['Firefox/', 'Firefox'],
+    ['Safari/', 'Safari'],
+  ];
+  const browser = browsers.find(([signature]) => agent.includes(signature))?.[1] ?? 'Browser';
   return `Web · ${browser}`;
 };
 

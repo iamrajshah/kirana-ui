@@ -41,7 +41,7 @@ const uqcCodes = [
   'PCS',
   'SET',
 ];
-export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }) {
+export default function ProductTaxWorkspace({ onClose }: Readonly<{ onClose: () => void }>) {
   const { t } = useTranslation();
   const [skip, setSkip] = useState(0);
   const [search, setSearch] = useState('');
@@ -224,7 +224,9 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
             onChange={(event) => setSearch(event.target.value)}
           />
         </label>
-        <button type="submit" disabled={dirty || busy}>{t('common.search')}</button>
+        <button type="submit" disabled={dirty || busy}>
+          {t('common.search')}
+        </button>
         <label>
           <input
             type="checkbox"
@@ -324,7 +326,7 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
                     {key === 'uqcCode' ? (
                       <SelectionControl
                         error={invalidFields[row.variantId]?.[key]}
-                        aria-label={`${t(`taxWorkspace.${key}`)} ${row.sku ?? row.variantId}`}
+                        aria-label={[t(`taxWorkspace.${key}`), row.sku ?? row.variantId].join(' ')}
                         disabled={busy || !!review || isFetching}
                         value={(drafts[row.variantId] ?? taxDraft(row.values))[key]}
                         onChange={(event) => edit(row.variantId, key, event.target.value)}
@@ -337,7 +339,9 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
                     ) : (
                       <FieldFeedback error={invalidFields[row.variantId]?.[key]}>
                         <input
-                          aria-label={`${t(`taxWorkspace.${key}`)} ${row.sku ?? row.variantId}`}
+                          aria-label={[t(`taxWorkspace.${key}`), row.sku ?? row.variantId].join(
+                            ' '
+                          )}
                           inputMode={
                             key === 'hsnCode' ? 'numeric' : key === 'unitLabel' ? 'text' : 'decimal'
                           }

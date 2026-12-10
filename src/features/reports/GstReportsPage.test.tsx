@@ -250,7 +250,7 @@ describe('GST / CA report route', () => {
     expect(await screen.findByText('SUP-1')).toBeTruthy();
     expect(screen.getByText('gstReports.taxSnapshotIncomplete')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'gstReports.tabs.HSN' }));
-    expect((await screen.findAllByText('1512')).length).toBe(2);
+    expect(await screen.findAllByText('1512')).toHaveLength(2);
     expect(screen.getByText('gstReports.supplyCategory.B2B')).toBeTruthy();
     expect(screen.getByText('gstReports.outwardHsnTable')).toBeTruthy();
     expect(screen.getByText('gstReports.inwardHsnAnalysis')).toBeTruthy();

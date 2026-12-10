@@ -2,7 +2,7 @@ import React from 'react';
 import i18n from './counterTranslations';
 import { priceBill, type Snapshot, type Entry } from './counterJournal';
 const money = (paise: number) => '₹' + (paise / 100).toFixed(2);
-export function CounterReceipt({ s, e }: { s: Snapshot; e: Entry }) {
+export function CounterReceipt({ s, e }: Readonly<{ s: Snapshot; e: Entry }>) {
   const customer = s.customers.find((c) => c.id === e.customer);
   const priced = priceBill(s, e.lines, e.billDiscount).map((line, i) => ({
     ...line,

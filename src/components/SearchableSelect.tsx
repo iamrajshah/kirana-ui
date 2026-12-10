@@ -40,7 +40,7 @@ export function SearchableSelect<T extends string | readonly string[]>({
   required,
   placeholder,
   error,
-}: Props<T>) {
+}: Readonly<Props<T>>) {
   const { t } = useTranslation();
   const generatedId = useId();
   const id = suppliedId ?? generatedId;

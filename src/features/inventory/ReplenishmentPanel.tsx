@@ -4,7 +4,7 @@ import { Button, Input, Loading } from '@components';
 import { useGetLowStockQuery } from '@core/api/inventoryApi';
 import { formatNumber } from '@utils/helpers';
 
-export function ReplenishmentPanel({ onClose }: { onClose: () => void }) {
+export function ReplenishmentPanel({ onClose }: Readonly<{ onClose: () => void }>) {
   const { t } = useTranslation();
   const { data, isLoading, isError, refetch } = useGetLowStockQuery(undefined, {
     refetchOnMountOrArgChange: true,

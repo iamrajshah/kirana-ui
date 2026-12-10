@@ -31,6 +31,7 @@ import {
 } from '@core/constants/gstMasterData';
 import {
   type PurchaseImportDraft,
+  type ConfirmPurchaseImportInput,
   type PurchaseImportLine,
   useConfirmPurchaseImportMutation,
   useExtractPurchaseBillMutation,
@@ -53,6 +54,8 @@ import './PurchaseBillImportPage.css';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const ACCEPTED_FILE_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
 
+type ImportPaymentMode = NonNullable<ConfirmPurchaseImportInput['payment_mode']>;
+
 type EditableDraft = PurchaseImportDraft & { items: PurchaseImportLine[] };
 
 interface PurchaseImportRecoveryState {
@@ -64,7 +67,7 @@ interface PurchaseImportRecoveryState {
   firmWasOverridden: boolean;
   pricesIncludeTax: boolean;
   paymentAmount: string;
-  paymentMode: 'CASH' | 'UPI' | 'CARD' | 'BANK';
+  paymentMode: ImportPaymentMode;
 }
 
 const PURCHASE_IMPORT_RECOVERY_PREFIX = 'kirana.purchase-import-draft';
@@ -178,7 +181,7 @@ const PurchaseBillImportPage: React.FC = () => {
   const [pricesIncludeTax, setPricesIncludeTax] = useState(true);
   const [confirmedMismatch, setConfirmedMismatch] = useState(false);
   const [paymentAmount, setPaymentAmount] = useState('0');
-  const [paymentMode, setPaymentMode] = useState<'CASH' | 'UPI' | 'CARD' | 'BANK'>('CASH');
+  const [paymentMode, setPaymentMode] = useState<ImportPaymentMode>('CASH');
   const mappingFocus = useDisclosureFocus();
   const [mappingLineId, setMappingLineId] = useState<string | null>(null);
   const [mappingSearch, setMappingSearch] = useState('');
@@ -1135,7 +1138,7 @@ const PurchaseBillImportPage: React.FC = () => {
                       value={paymentMode}
                       interface="popover"
                       onIonChange={(event) =>
-                        setPaymentMode(event.detail.value as 'CASH' | 'UPI' | 'CARD' | 'BANK')
+                        setPaymentMode(event.detail.value as ImportPaymentMode)
                       }
                     >
                       {(['CASH', 'UPI', 'CARD', 'BANK'] as const).map((mode) => (

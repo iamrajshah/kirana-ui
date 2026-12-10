@@ -272,31 +272,23 @@ const CreatePurchasePage: React.FC = () => {
     setCart(cart.map((item) => (item.variant_id === variantId ? { ...item, unit_price } : item)));
   };
 
-  const updateTaxField = (
+  const updateCartField = <
+    K extends keyof Pick<
+      CartItem,
+      | 'gst_rate'
+      | 'hsn_code'
+      | 'batch_number'
+      | 'manufacturing_date'
+      | 'expiry_date'
+      | 'purchase_unit_label'
+    >,
+  >(
     variantId: string,
-    field: 'gst_rate' | 'hsn_code',
-    value: number | string
+    field: K,
+    value: CartItem[K]
   ) => {
-    setCart(
-      cart.map((item) => (item.variant_id === variantId ? { ...item, [field]: value } : item))
-    );
-  };
-
-  const updateBatchField = (
-    variantId: string,
-    field: 'batch_number' | 'manufacturing_date' | 'expiry_date',
-    value: string
-  ) => {
-    setCart(
-      cart.map((item) => (item.variant_id === variantId ? { ...item, [field]: value } : item))
-    );
-  };
-
-  const updatePurchaseUnitLabel = (variantId: string, purchaseUnitLabel: string) => {
-    setCart(
-      cart.map((item) =>
-        item.variant_id === variantId ? { ...item, purchase_unit_label: purchaseUnitLabel } : item
-      )
+    setCart((current) =>
+      current.map((item) => (item.variant_id === variantId ? { ...item, [field]: value } : item))
     );
   };
 
@@ -714,7 +706,11 @@ const CreatePurchasePage: React.FC = () => {
                                   value={item.purchase_unit_label}
                                   maxLength={30}
                                   onChange={(event) =>
-                                    updatePurchaseUnitLabel(item.variant_id, event.target.value)
+                                    updateCartField(
+                                      item.variant_id,
+                                      'purchase_unit_label',
+                                      event.target.value
+                                    )
                                   }
                                 />
                               </FieldFeedback>
@@ -770,7 +766,7 @@ const CreatePurchasePage: React.FC = () => {
                                 value={item.batch_number}
                                 maxLength={80}
                                 onChange={(event) =>
-                                  updateBatchField(
+                                  updateCartField(
                                     item.variant_id,
                                     'batch_number',
                                     event.target.value
@@ -790,7 +786,7 @@ const CreatePurchasePage: React.FC = () => {
                                 value={item.manufacturing_date}
                                 max={item.expiry_date || undefined}
                                 onChange={(event) =>
-                                  updateBatchField(
+                                  updateCartField(
                                     item.variant_id,
                                     'manufacturing_date',
                                     event.target.value
@@ -813,7 +809,7 @@ const CreatePurchasePage: React.FC = () => {
                                     : addCalendarDays(kolkataCalendarDate(), 1)
                                 }
                                 onChange={(event) =>
-                                  updateBatchField(
+                                  updateCartField(
                                     item.variant_id,
                                     'expiry_date',
                                     event.target.value
@@ -844,7 +840,7 @@ const CreatePurchasePage: React.FC = () => {
                               aria-label={`${item.product_name} ${t('purchases.gstRate')}`}
                               value={item.gst_rate}
                               onChange={(event) =>
-                                updateTaxField(
+                                updateCartField(
                                   item.variant_id,
                                   'gst_rate',
                                   Number(event.target.value)
@@ -867,7 +863,7 @@ const CreatePurchasePage: React.FC = () => {
                               inputMode="numeric"
                               maxLength={8}
                               onChange={(event) =>
-                                updateTaxField(
+                                updateCartField(
                                   item.variant_id,
                                   'hsn_code',
                                   event.target.value.replace(/\D/g, '').slice(0, 8)

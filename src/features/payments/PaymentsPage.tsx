@@ -119,7 +119,7 @@ export const PaymentsPage: React.FC = () => {
 
   const customerError = !customerId ? t('payments.selectCustomerError') : undefined;
   const amountError =
-    !(Number(amount) > 0) || !Number.isFinite(Number(amount))
+    !Number.isFinite(Number(amount)) || Number(amount) <= 0
       ? t('payments.invalidAmount')
       : undefined;
 

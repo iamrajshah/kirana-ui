@@ -15,12 +15,12 @@ export function QuickProductCreate({
   focusName,
   onCreated,
   onClose,
-}: {
+}: Readonly<{
   initialName: string;
   focusName?: (node: HTMLInputElement | null) => void;
   onCreated: (variant: BillingSearchVariant) => void;
   onClose: () => void;
-}) {
+}>) {
   const { t } = useTranslation();
   const [name, setName] = useState(initialName.trim());
   const [price, setPrice] = useState('');

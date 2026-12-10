@@ -19,7 +19,7 @@ interface AuthState {
 
 interface CredentialsPayload {
   user: User;
-  tenant?: User['tenant'];
+  tenant?: NonNullable<User['tenant']>;
   tokens?: {
     access_token?: string;
     accessToken?: string;

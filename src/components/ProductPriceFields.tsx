@@ -11,7 +11,7 @@ export function ProductPriceFields({
   onPurchase,
   onExtra,
   errors,
-}: {
+}: Readonly<{
   errors?: Partial<Record<'mrp' | 'selling' | 'purchase' | 'extra', string>>;
   mrp: string;
   selling: string;
@@ -21,7 +21,7 @@ export function ProductPriceFields({
   onSelling: (v: string) => void;
   onPurchase: (v: string) => void;
   onExtra: (v: string) => void;
-}) {
+}>) {
   const { t } = useTranslation();
   const cost =
     purchase.trim() && Number.isFinite(Number(purchase)) && Number.isFinite(Number(extra || 0))

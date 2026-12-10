@@ -174,7 +174,7 @@ export const HeldBillsPanel: React.FC<HeldBillsPanelProps> = ({
                   </p>
                   <p className="held-bill-card__holder">
                     {bill.holder
-                      ? `${bill.holder.name}${bill.held_counter ? ` · ${bill.held_counter}` : ''}`
+                      ? [bill.holder.name, bill.held_counter].filter(Boolean).join(' · ')
                       : t('billing.heldBills.availableAnyCounter')}
                   </p>
 

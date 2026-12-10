@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { useProductBarcodeCapture } from './useProductBarcodeCapture';
-function Form({ enabled = true }: { enabled?: boolean }) {
+function Form({ enabled = true }: Readonly<{ enabled?: boolean }>) {
   const root = useRef<HTMLDivElement>(null);
   const [code, setCode] = useState('');
   useProductBarcodeCapture(enabled, setCode, root);

@@ -17,10 +17,10 @@ const lookup = apiSlice.injectEndpoints({
 export function OnlineBillRecovery({
   billKey,
   children,
-}: {
+}: Readonly<{
   billKey: string;
   children: React.ReactNode;
-}) {
+}>) {
   const result = lookup.useOnlineCheckoutOutcomeQuery(billKey, { refetchOnMountOrArgChange: true });
   if (result.isFetching || result.isError || result.currentData?.data)
     return (

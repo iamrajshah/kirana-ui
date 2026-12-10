@@ -26,6 +26,11 @@ const planAudience: Record<string, string> = {
   BUSINESS: 'multiFirmShop',
 };
 
+const planInquiryEmail = (email: string, planName: string) => {
+  const subject = encodeURIComponent(`Kirana ${planName} plan`);
+  return `mailto:${email}?subject=${subject}`;
+};
+
 const priceFor = (
   item: { quarterlyPricePaise: number; halfYearlyPricePaise: number; yearlyPricePaise: number },
   billing: BillingPeriod
@@ -227,7 +232,7 @@ export const SubscriptionAccountPage: React.FC = () => {
                     </p>
                     <a
                       className="mt-5 inline-flex justify-center rounded-lg bg-[var(--ion-color-primary)] px-4 py-3 font-semibold text-white"
-                      href={`mailto:${product.support.email}?subject=${encodeURIComponent(`Kirana ${plan.name} plan`)}`}
+                      href={planInquiryEmail(product.support.email, plan.name)}
                     >
                       {t('account.contactToBuy')}
                     </a>

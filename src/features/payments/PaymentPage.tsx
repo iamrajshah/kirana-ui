@@ -129,7 +129,7 @@ export const PaymentPage: React.FC = () => {
 
   const customerError = !selectedCustomerId ? t('payments.selectCustomerError') : undefined;
   const amountError =
-    !(Number(totalPaymentAmount) > 0) || !Number.isFinite(Number(totalPaymentAmount))
+    !Number.isFinite(Number(totalPaymentAmount)) || Number(totalPaymentAmount) <= 0
       ? t('payments.invalidAmount')
       : getTotalAllocated() > Number(totalPaymentAmount)
         ? t('foundation.payments.allocationExceedsPayment')

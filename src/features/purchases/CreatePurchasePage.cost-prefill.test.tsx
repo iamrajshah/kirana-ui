@@ -160,7 +160,7 @@ beforeEach(() => {
           data: fixtures.filter((item) => item.product_name.toLowerCase().includes(term)),
         });
       }
-      const productId = url.pathname.match(/\/products\/(\d+)\/purchase-costs$/)?.[1];
+      const productId = /\/products\/(\d+)\/purchase-costs$/.exec(url.pathname)?.[1];
       return productId ? costReply(productId) : json({ message: 'Unexpected test request' }, 500);
     })
   );
