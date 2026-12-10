@@ -1,3 +1,4 @@
+import { secureId } from '@utils/secureId';
 import { FieldFeedback } from '@components/FieldFeedback';
 import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
@@ -89,11 +90,7 @@ const ExpiryAlertsPage: React.FC = () => {
     setDisposition(batch.state === 'EXPIRED' ? 'EXPIRED' : 'OTHER');
     setConfirmedAdjustment(false);
     setAdjustError('');
-    setAdjustmentKey(
-      typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `expiry-${Date.now()}-${Math.random().toString(36).slice(2)}`
-    );
+    setAdjustmentKey(secureId());
   };
 
   const closeAdjustment = () => {

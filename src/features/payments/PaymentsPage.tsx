@@ -451,6 +451,7 @@ export const PaymentsPage: React.FC = () => {
                           key={customer.id}
                           type="button"
                           role="option"
+                          aria-label={[customer.name, customer.phone].filter(Boolean).join(' ')}
                           aria-selected={index === highlight}
                           onClick={() => {
                             setSelectedCustomer(customer);
@@ -524,7 +525,7 @@ export const PaymentsPage: React.FC = () => {
               />
               <Button
                 onClick={() => {
-                  handleCreatePayment();
+                  void handleCreatePayment();
                 }}
                 disabled={!deviceWrite}
                 loading={creating}

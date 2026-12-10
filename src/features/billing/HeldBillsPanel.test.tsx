@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   bills: [] as Array<Record<string, unknown>>,
 }));
 
-const trigger = (operation: ReturnType<typeof vi.fn>) => (payload: unknown) => ({
+const trigger = (operation: (payload: unknown) => unknown) => (payload: unknown) => ({
   unwrap: () => operation(payload),
 });
 

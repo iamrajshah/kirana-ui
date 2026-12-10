@@ -252,6 +252,7 @@ const browserArgs = {
       blocked = false,
       release;
     const gate = new Promise((r) => (release = r));
+    const retryStarted = Promise.withResolvers();
     await context.route('**/offline-counter/*/receipts', async (route) => {
       if (!lost) {
         const posted = await route.fetch();
@@ -262,6 +263,7 @@ const browserArgs = {
       }
       if (!blocked) {
         blocked = true;
+        retryStarted.resolve();
         await gate;
       }
       await route.continue();
@@ -272,7 +274,10 @@ const browserArgs = {
     });
     if (apiOutage) await context.unroute(api + '/**', denyApi);
     else await context.setOffline(false);
-    for (let n = 0; n < 220 && !blocked; n++) await page.waitForTimeout(500);
+    await Promise.race([
+      retryStarted.promise,
+      require('node:timers/promises').setTimeout(110000, undefined, { ref: false }),
+    ]);
     if (!lost || !blocked)
       console.error(
         'Sync state:',

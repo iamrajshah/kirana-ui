@@ -97,7 +97,7 @@ export const WorkspaceGate = ({ children }: { children: React.ReactNode }) => {
         <div
           className="pos-workspace-content"
           hidden={!active}
-          {...(!active ? { inert: '' } : {})}
+          inert={!active}
           aria-hidden={!active}
         >
           {children}

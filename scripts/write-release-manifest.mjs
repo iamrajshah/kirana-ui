@@ -12,7 +12,10 @@ let revision = environmentRevision?.trim();
 
 if (!revision) {
   try {
-    revision = execFileSync('git', ['rev-parse', 'HEAD'], {
+    const git = process.platform === 'win32'
+      ? resolve(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'cmd', 'git.exe')
+      : '/usr/bin/git';
+    revision = execFileSync(git, ['rev-parse', 'HEAD'], {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],

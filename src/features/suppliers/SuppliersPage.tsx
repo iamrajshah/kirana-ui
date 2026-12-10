@@ -189,7 +189,7 @@ const SuppliersPage: React.FC = () => {
           email: email.trim() || undefined,
           address: address.trim() || undefined,
           ...taxIdentity,
-          default_purchase_firm_id: defaultFirmId ? parseInt(defaultFirmId) : null,
+          default_purchase_firm_id: defaultFirmId ? Number.parseInt(defaultFirmId) : null,
         }).unwrap();
         notificationService.success(t('suppliers.supplierUpdated'));
       } else {
@@ -199,7 +199,7 @@ const SuppliersPage: React.FC = () => {
           email: email.trim() || undefined,
           address: address.trim() || undefined,
           ...taxIdentity,
-          default_purchase_firm_id: defaultFirmId ? parseInt(defaultFirmId) : null,
+          default_purchase_firm_id: defaultFirmId ? Number.parseInt(defaultFirmId) : null,
         }).unwrap();
         notificationService.success(t('suppliers.supplierCreated'));
       }
@@ -256,7 +256,7 @@ const SuppliersPage: React.FC = () => {
   };
 
   const handleSubmitPayment = async () => {
-    if (!paymentAmount || parseFloat(paymentAmount) <= 0) {
+    if (!paymentAmount || Number.parseFloat(paymentAmount) <= 0) {
       notificationService.warning(t('suppliers.enterValidAmount'));
       return;
     }
@@ -268,7 +268,7 @@ const SuppliersPage: React.FC = () => {
       !paymentFitsFirmBalance(
         paymentSupplier.balances_by_firm,
         paymentFirmId,
-        parseFloat(paymentAmount)
+        Number.parseFloat(paymentAmount)
       )
     ) {
       notificationService.warning(t('suppliers.paymentExceedsFirmBalance'));
@@ -279,7 +279,7 @@ const SuppliersPage: React.FC = () => {
       buildSupplierPaymentPayload(
         paymentSupplier.id,
         paymentFirmId,
-        parseFloat(paymentAmount),
+        Number.parseFloat(paymentAmount),
         paymentMode,
         paymentNotes
       )
@@ -609,7 +609,7 @@ const SuppliersPage: React.FC = () => {
               <Button
                 onClick={handleSubmitPayment}
                 loading={processingPayment}
-                disabled={!paymentFirmId || !paymentAmount || parseFloat(paymentAmount) <= 0}
+                disabled={!paymentFirmId || !paymentAmount || Number.parseFloat(paymentAmount) <= 0}
                 fullWidth
                 size="large"
               >

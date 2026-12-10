@@ -110,7 +110,7 @@ export const AddProductBarcodePage: React.FC = () => {
   // Handle barcode scan from camera (mobile) or manual input (web)
   const handleBarcodeScanned = (scannedBarcode: string) => {
     setBarcode(scannedBarcode);
-    checkBarcode(scannedBarcode);
+    void checkBarcode(scannedBarcode);
   };
 
   useCounterScanner(
@@ -149,10 +149,10 @@ export const AddProductBarcodePage: React.FC = () => {
           setProductName(productData.name || '');
           // Parse quantity if available
           if (productData.quantity) {
-            const quantityMatch = productData.quantity.match(/^([\d.]+)\s*(.*)$/);
+            const quantityMatch = productData.quantity.match(/^[\d.]+/);
             if (quantityMatch) {
-              setUnitValue(quantityMatch[1]);
-              setUnit(quantityMatch[2] || '');
+              setUnitValue(quantityMatch[0]);
+              setUnit(productData.quantity.slice(quantityMatch[0].length).trimStart());
             }
           }
           setShowForm(true);
@@ -173,7 +173,7 @@ export const AddProductBarcodePage: React.FC = () => {
   };
 
   const handleCheckBarcode = () => {
-    checkBarcode(barcode);
+    void checkBarcode(barcode);
   };
 
   const handleUpdateInventory = () => {
@@ -250,12 +250,12 @@ export const AddProductBarcodePage: React.FC = () => {
         },
         variant: {
           sku: sku || null,
-          mrp: parseFloat(mrp),
-          sellingPrice: parseFloat(sellingPrice),
+          mrp: Number.parseFloat(mrp),
+          sellingPrice: Number.parseFloat(sellingPrice),
           purchasePrice: purchasePrice === '' ? undefined : Number(purchasePrice),
           additionalCostPerUnit: Number(extraCost || 0),
           unit: unit || null,
-          unitValue: unitValue ? parseFloat(unitValue) : null,
+          unitValue: unitValue ? Number.parseFloat(unitValue) : null,
           imageUrl: foundProduct?.image_url || null,
           gstPercent: parsedGstPercent,
           uqcCode: (uqcCode as UqcCode) || null,
@@ -263,7 +263,7 @@ export const AddProductBarcodePage: React.FC = () => {
           uqcQuantityFactor: parsedUqcQuantityFactor.value,
         },
         inventory: {
-          quantity: parseInt(quantity),
+          quantity: Number.parseInt(quantity),
         },
       };
 
@@ -483,7 +483,7 @@ export const AddProductBarcodePage: React.FC = () => {
                               setShowCategoryModal(true);
                               // Don't update categoryId state
                             } else {
-                              setCategoryId(value ? parseInt(value) : null);
+                              setCategoryId(value ? Number.parseInt(value) : null);
                               const category = categories.find(
                                 (entry) => String(entry.id) === value
                               );

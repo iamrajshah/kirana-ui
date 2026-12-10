@@ -348,7 +348,7 @@ const CreatePurchasePage: React.FC = () => {
   );
 
   const calculatePending = () => {
-    const paid = parseFloat(paymentAmount) || 0;
+    const paid = Number.parseFloat(paymentAmount) || 0;
     return calculatedTotals.total - paid;
   };
 
@@ -411,7 +411,7 @@ const CreatePurchasePage: React.FC = () => {
 
     try {
       const items = cart.map((item) => ({
-        variant_id: parseInt(item.variant_id),
+        variant_id: Number.parseInt(item.variant_id),
         quantity: item.quantity,
         unit_price: item.unit_price,
         ...(item.purchase_mode === 'PACK'
@@ -432,13 +432,13 @@ const CreatePurchasePage: React.FC = () => {
       }));
 
       await createPurchase({
-        supplier_id: parseInt(selectedSupplierId),
-        firm_id: parseInt(selectedFirmId),
+        supplier_id: Number.parseInt(selectedSupplierId),
+        firm_id: Number.parseInt(selectedFirmId),
         food_licence_id: foodLicenceId || undefined,
         invoice_number: invoiceNumber.trim(),
         invoice_date: invoiceDate,
         items,
-        payment_amount: parseFloat(paymentAmount) || 0,
+        payment_amount: Number.parseFloat(paymentAmount) || 0,
         payment_mode: paymentMode as 'CASH' | 'UPI' | 'CARD' | 'BANK',
         prices_include_tax: pricesIncludeTax,
         ...(selectedSupplier?.state_code
@@ -916,7 +916,7 @@ const CreatePurchasePage: React.FC = () => {
                               type="number"
                               value={item.unit_price}
                               onChange={(e) =>
-                                updatePrice(item.variant_id, parseFloat(e.target.value) || 0)
+                                updatePrice(item.variant_id, Number.parseFloat(e.target.value) || 0)
                               }
                               style={{
                                 width: '100%',

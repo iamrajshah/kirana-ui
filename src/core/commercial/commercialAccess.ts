@@ -5,10 +5,7 @@ import type {
   CommercialFeatureCode,
   CommercialPlanCode,
 } from './types';
-import en from '@core/i18n/locales/en.json';
-import gu from '@core/i18n/locales/gu.json';
-import hi from '@core/i18n/locales/hi.json';
-import mr from '@core/i18n/locales/mr.json';
+import commercialMessages from './denialMessages.json';
 
 export const PLAN_LABELS: Record<CommercialPlanCode, string> = {
   DEMO: 'Demo',
@@ -130,17 +127,10 @@ const denialActions = new Set<CommercialDenial['action']>([
   'REFRESH',
 ]);
 
-const commercialMessages = {
-  en: en.commercial,
-  gu: gu.commercial,
-  hi: hi.commercial,
-  mr: mr.commercial,
-};
-
 export const commercialDenialMessage = (denial: CommercialDenial): string => {
   const language = (localStorage.getItem('i18nextLng') || 'en').split('-')[0];
-  const messages = commercialMessages[language as keyof typeof commercialMessages] ?? en.commercial;
-  const key = denialMessageKeys[denial.code].split('.')[1] as keyof typeof en.commercial;
+  const messages = commercialMessages[language as keyof typeof commercialMessages] ?? commercialMessages.en;
+  const key = denialMessageKeys[denial.code].split('.')[1] as keyof typeof commercialMessages.en;
   return messages[key] ?? denial.reason;
 };
 

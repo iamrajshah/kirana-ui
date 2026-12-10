@@ -1,5 +1,5 @@
-import { gcm } from '@noble/ciphers/aes';
-import { bytesToHex, hexToBytes } from '@noble/ciphers/utils';
+import { gcm } from '@noble/ciphers/aes.js';
+import { bytesToHex, hexToBytes } from '@noble/ciphers/utils.js';
 import { currentDeviceProfile } from '@core/commercial/deviceAccess';
 import { API_BASE_URL } from '@core/constants';
 import { isNativeMobile } from '@core/auth/deviceIdentity';

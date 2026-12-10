@@ -59,7 +59,7 @@ const mocks = vi.hoisted(() => ({
   refetchInvoice: vi.fn(),
 }));
 
-const apiTrigger = (operation: ReturnType<typeof vi.fn>) => (payload: unknown) => ({
+const apiTrigger = (operation: (payload: unknown) => unknown) => (payload: unknown) => ({
   unwrap: () => operation(payload),
 });
 

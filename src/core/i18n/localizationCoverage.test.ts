@@ -21,6 +21,7 @@ import workspaceHi from '../workspace/locales/hi.json';
 import workspaceMr from '../workspace/locales/mr.json';
 import workspaceGu from '../workspace/locales/gu.json';
 
+import commercialMessages from '../commercial/denialMessages.json';
 import mobileSignup from '../../features/login/mobileSignupTranslations.json';
 import offline from '../../features/offline/counterTranslations.json';
 import counterWork from '../../features/billing/counterWorkTranslations.json';
@@ -37,6 +38,7 @@ const flattenKeys = (value: LocaleTree, prefix = ''): string[] =>
 
 const englishKeys = new Set([
   ...flattenKeys(en),
+  ...flattenKeys({ commercial: commercialMessages.en }),
   ...flattenKeys({ offlineCounter: offline.en }),
   ...flattenKeys({ counterWork: counterWork.en }),
   ...flattenKeys({ mobileSignup: mobileSignup.en }),
@@ -183,6 +185,9 @@ describe('localization coverage', () => {
     );
     [mobileSignup.hi, mobileSignup.mr, mobileSignup.gu].forEach((locale) =>
       expect(flattenKeys(locale).sort()).toEqual(flattenKeys(mobileSignup.en).sort())
+    );
+    [commercialMessages.hi, commercialMessages.mr, commercialMessages.gu].forEach((locale) =>
+      expect(new Set(flattenKeys(locale))).toEqual(new Set(flattenKeys(commercialMessages.en)))
     );
     const expectedKeys = flattenKeys(en).sort();
     [hi, mr, gu].forEach((locale) => expect(flattenKeys(locale).sort()).toEqual(expectedKeys));

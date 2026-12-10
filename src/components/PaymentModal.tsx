@@ -109,7 +109,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     paymentType === 'split' ? 'split' : allowPartial ? paymentType : 'full';
   const balancePaise = Math.round(balanceAmount * 100);
   const splitTotalPaise = splitTenders.reduce(
-    (total, tender) => total + Math.round((parseFloat(tender.amount) || 0) * 100),
+    (total, tender) => total + Math.round((Number.parseFloat(tender.amount) || 0) * 100),
     0
   );
   const splitRemainingPaise = balancePaise - splitTotalPaise;
@@ -117,7 +117,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     new Set(splitTenders.map((tender) => tender.payment_mode)).size === splitTenders.length;
   const splitIsValid =
     splitTenders.length >= 2 &&
-    splitTenders.every((tender) => Math.round((parseFloat(tender.amount) || 0) * 100) > 0) &&
+    splitTenders.every((tender) => Math.round((Number.parseFloat(tender.amount) || 0) * 100) > 0) &&
     splitModesAreUnique &&
     splitRemainingPaise === 0;
 
@@ -134,7 +134,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
       if (!onSplitPayment || !splitIsValid) return;
       const tenders = splitTenders.map((tender) => ({
         payment_mode: tender.payment_mode,
-        amount: Math.round(parseFloat(tender.amount) * 100) / 100,
+        amount: Math.round(Number.parseFloat(tender.amount) * 100) / 100,
         ...(tender.reference_note.trim() ? { reference_note: tender.reference_note.trim() } : {}),
       }));
       setSplitLocked(true);
@@ -163,7 +163,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
       return;
     }
 
-    const payAmount = effectivePaymentType === 'full' ? balanceAmount : parseFloat(amount) || 0;
+    const payAmount = effectivePaymentType === 'full' ? balanceAmount : Number.parseFloat(amount) || 0;
 
     if (payAmount <= 0) {
       return;

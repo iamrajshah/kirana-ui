@@ -224,7 +224,7 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
             onChange={(event) => setSearch(event.target.value)}
           />
         </label>
-        <button disabled={dirty || busy}>{t('common.search')}</button>
+        <button type="submit" disabled={dirty || busy}>{t('common.search')}</button>
         <label>
           <input
             type="checkbox"

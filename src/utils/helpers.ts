@@ -42,14 +42,16 @@ export const debounce = <T extends (...args: never[]) => unknown>(
   };
 };
 
-export const generateIdempotencyKey = (): string => {
-  return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-};
+export { secureId as generateIdempotencyKey } from './secureId';
 
 export const isValidPhone = (phone: string): boolean => {
   return /^[6-9]\d{9}$/.test(phone);
 };
 
 export const isValidEmail = (email: string): boolean => {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const parts = email.split('@');
+  if (parts.length !== 2 || !parts[0] || /\s/.test(email)) return false;
+  const domain = parts[1];
+  const separator = domain.indexOf('.', 1);
+  return separator > 0 && separator < domain.length - 1;
 };
