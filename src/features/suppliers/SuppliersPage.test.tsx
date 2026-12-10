@@ -2,6 +2,7 @@ import React, { type PropsWithChildren } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import SuppliersPage from './SuppliersPage';
+import notificationService from '@core/services/notificationService';
 
 const state = vi.hoisted(() => ({
   data: {
@@ -32,10 +33,13 @@ const state = vi.hoisted(() => ({
     ],
     meta: { total: 1 },
   } as unknown,
+  list: vi.fn(),
+  refreshPage: vi.fn(),
+  complete: vi.fn(),
   isError: false,
   refetch: vi.fn(),
   push: vi.fn(),
-  makePayment: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
+  makePayment: vi.fn((_payload: unknown) => ({ unwrap: () => Promise.resolve() })),
   createSupplier: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
   updateSupplier: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
 }));
@@ -47,7 +51,8 @@ vi.mock('@core/hooks', () => ({ useAppSelector: () => ({ roles: ['OWNER'] }) }))
 vi.mock('@core/auth/authSlice', () => ({ selectCurrentUser: vi.fn() }));
 vi.mock('@components/Navbar', () => ({ Navbar: () => null }));
 vi.mock('@core/api/supplierApi', () => ({
-  useGetSuppliersQuery: () => ({ ...state, isLoading: false, isFetching: false }),
+  useGetSuppliersQuery: state.list,
+  useLazyGetSuppliersQuery: () => [state.refreshPage],
   useCreateSupplierMutation: () => [state.createSupplier, { isLoading: false }],
   useUpdateSupplierMutation: () => [state.updateSupplier, { isLoading: false }],
   useMakeSupplierPaymentMutation: () => [state.makePayment, { isLoading: false }],
@@ -66,16 +71,21 @@ vi.mock('../../components', () => ({
     label,
     value,
     onChange,
+    error,
   }: {
+    error?: string;
     label: string;
     value?: string;
     onChange?: (value: string) => void;
   }) => (
-    <input
-      aria-label={label}
-      value={value ?? ''}
-      onChange={(event) => onChange?.(event.target.value)}
-    />
+    <>
+      <input
+        aria-label={label}
+        value={value ?? ''}
+        onChange={(event) => onChange?.(event.target.value)}
+      />
+      {error && <span>{error}</span>}
+    </>
   ),
   Button: ({ children, onClick }: PropsWithChildren<{ onClick?: () => void }>) => (
     <button onClick={onClick}>{children}</button>
@@ -102,7 +112,11 @@ vi.mock('@ionic/react', () => {
     ),
     IonIcon: Container,
     IonSpinner: Container,
-    IonRefresher: Container,
+    IonRefresher: ({ onIonRefresh }: { onIonRefresh: (e: unknown) => void }) => (
+      <button onClick={() => onIonRefresh({ detail: { complete: state.complete } })}>
+        Refresh records
+      </button>
+    ),
     IonRefresherContent: Container,
     IonButtons: Container,
     IonModal: ({ children, isOpen }: PropsWithChildren<{ isOpen?: boolean }>) =>
@@ -114,7 +128,20 @@ vi.mock('@ionic/react', () => {
     IonItemOptions: Container,
     IonSelect: Container,
     IonSelectOption: Container,
-    IonInfiniteScroll: Container,
+    IonInfiniteScroll: ({
+      disabled,
+      onIonInfinite,
+    }: {
+      disabled: boolean;
+      onIonInfinite: (e: unknown) => void;
+    }) => (
+      <button
+        disabled={disabled}
+        onClick={() => onIonInfinite({ target: { complete: state.complete } })}
+      >
+        Next suppliers
+      </button>
+    ),
     IonInfiniteScrollContent: Container,
     IonButton: ({ children, onClick }: PropsWithChildren<{ onClick?: () => void }>) => (
       <button onClick={onClick}>{children}</button>
@@ -154,6 +181,18 @@ beforeEach(() => {
     ],
     meta: { total: 1 },
   };
+  const empty = { data: [], meta: { total: 0 } };
+  state.list
+    .mockReset()
+    .mockImplementation(({ search }) => ({
+      currentData: search ? empty : state.data,
+      isLoading: false,
+      isFetching: false,
+      isError: state.isError,
+      refetch: state.refetch,
+    }));
+  state.refreshPage.mockReset().mockResolvedValue({});
+  state.complete.mockClear();
   state.isError = false;
   state.refetch.mockClear();
   state.push.mockClear();
@@ -309,4 +348,155 @@ it('preloads GST identity for supplier editing', () => {
 vi.mock('@components/SelectionControl', async () => {
   const ionic = await import('@ionic/react');
   return { SelectionControl: ionic.IonSelect, SelectionOption: ionic.IonSelectOption };
+});
+it('keeps the same supplier payment intent on retry, blocks overpayment, and coalesces a double click', async () => {
+  render(<SuppliersPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'suppliers.makePayment' }));
+  const amount = screen.getByLabelText('suppliers.amountLabel');
+  const submit = screen.getByRole('button', { name: 'suppliers.ledger.recordPayment' });
+  fireEvent.change(amount, { target: { value: '121' } });
+  fireEvent.click(submit);
+  expect(notificationService.warning).toHaveBeenCalledWith('suppliers.paymentExceedsFirmBalance');
+  expect(state.makePayment).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'suppliers.ledger.payFull' }));
+  expect((amount as HTMLInputElement).value).toBe('120');
+  fireEvent.change(screen.getByLabelText('suppliers.notesOptional'), {
+    target: { value: ' Settlement ' },
+  });
+  let rejectPayment!: (e: Error) => void;
+  const inFlight = new Promise<void>((_resolve, reject) => {
+    rejectPayment = reject;
+  });
+  state.makePayment.mockReturnValueOnce({ unwrap: () => inFlight });
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  expect(state.makePayment).toHaveBeenCalledOnce();
+  const uncertain = new Error('Confirmation delayed');
+  rejectPayment(uncertain);
+  await vi.waitFor(() =>
+    expect(notificationService.handleApiError).toHaveBeenCalledWith(uncertain)
+  );
+  fireEvent.click(submit);
+  await vi.waitFor(() =>
+    expect(notificationService.success).toHaveBeenCalledWith('suppliers.paymentRecordedSuccess')
+  );
+  expect(state.makePayment.mock.calls[1][0]).toEqual(state.makePayment.mock.calls[0][0]);
+  expect(state.makePayment.mock.calls[0][0]).toMatchObject({
+    id: 'supplier-1',
+    firm_id: 2,
+    amount: 120,
+    description: 'Settlement',
+    idempotency_key: expect.any(String),
+  });
+});
+it('shows every invalid contact field and preserves the supplier edit through GST and server validation', async () => {
+  render(<SuppliersPage />);
+  fireEvent.click(screen.getAllByRole('button', { name: 'common.edit' })[0]);
+  const input = (key: string, value: string) =>
+    fireEvent.change(screen.getByLabelText('suppliers.' + key), { target: { value } });
+  const save = screen.getByRole('button', { name: 'common.save' });
+  input('supplierName', '1');
+  input('supplierPhone', '1');
+  input('supplierEmail', 'incomplete');
+  fireEvent.click(save);
+  for (const key of ['validName', 'validPhone', 'validEmail'])
+    expect(screen.getByText('validation.' + key)).toBeTruthy();
+  input('supplierName', ' Trading Company ');
+  input('supplierPhone', '9876543210');
+  input('supplierEmail', 'ap@example.test');
+  input('supplierAddress', ' Ring Road ');
+  input('gstin', 'invalid');
+  fireEvent.click(save);
+  expect(screen.getByRole('alert').textContent).toBe('suppliers.invalidGstin');
+  input('gstin', '24ABCDE1234F1Z5');
+  input('stateCode', '99');
+  fireEvent.click(save);
+  expect(screen.getByRole('alert').textContent).toBe('suppliers.invalidStateCode');
+  input('stateCode', '');
+  fireEvent.click(save);
+  expect(screen.getByRole('alert').textContent).toBe('suppliers.stateCodeRequiredForGstin');
+  input('stateCode', '27');
+  fireEvent.click(save);
+  expect(screen.getByRole('alert').textContent).toBe('suppliers.gstinStateMismatch');
+  expect(state.updateSupplier).not.toHaveBeenCalled();
+  input('stateCode', '24');
+  input('supplierState', ' Gujarat ');
+  const unavailable = new Error('Update unavailable');
+  state.updateSupplier.mockReturnValueOnce({ unwrap: () => Promise.reject(unavailable) });
+  fireEvent.click(save);
+  await vi.waitFor(() =>
+    expect(notificationService.handleApiError).toHaveBeenCalledWith(unavailable)
+  );
+  fireEvent.click(save);
+  await vi.waitFor(() => expect(screen.queryByLabelText('suppliers.supplierName')).toBeNull());
+  expect(state.updateSupplier).toHaveBeenLastCalledWith({
+    id: 'supplier-1',
+    name: 'Trading Company',
+    phone: '9876543210',
+    email: 'ap@example.test',
+    address: 'Ring Road',
+    gstin: '24ABCDE1234F1Z5',
+    state: 'Gujarat',
+    state_code: '24',
+    default_purchase_firm_id: 2,
+  });
+});
+it('searches the entire supplier directory from page one and uses only the active page response', async () => {
+  const initial = Array.from({ length: 50 }, (_, i) => ({
+    id: String(i + 1),
+    name: 'Supplier ' + (i + 1),
+    phone: '9000000000',
+    balance: 0,
+  }));
+  const distant = { id: '51', name: 'Distant supplier', phone: '9100000099', balance: 0 };
+  const first = { data: initial, meta: { total: 51 } },
+    second = { data: [distant], meta: { total: 51 } },
+    match = { data: [distant], meta: { total: 1 } };
+  type Arg = { page: number; search?: string };
+  let pending = false;
+  let failed = false;
+  function result(arg: Arg) {
+    if (pending || failed) return undefined;
+    if (arg.search) return match;
+    return arg.page === 1 ? first : second;
+  }
+  state.list.mockImplementation((arg: Arg) => ({
+    data: first,
+    currentData: result(arg),
+    isLoading: false,
+    isFetching: pending,
+    isError: failed,
+    refetch: state.refetch,
+  }));
+  const view = render(<SuppliersPage />);
+  expect(screen.queryByText('Distant supplier')).toBeNull();
+  const search = screen.getByLabelText('search');
+  pending = true;
+  fireEvent.change(search, { target: { value: '  9100000099 ' } });
+  expect(state.list).toHaveBeenLastCalledWith({ page: 1, limit: 50, search: '9100000099' });
+  expect(screen.queryByText('Supplier 1')).toBeNull();
+  pending = false;
+  view.rerender(<SuppliersPage />);
+  await screen.findByText('Distant supplier');
+  expect(screen.getByRole('button', { name: 'Next suppliers' }).hasAttribute('disabled')).toBe(
+    true
+  );
+  fireEvent.change(search, { target: { value: '' } });
+  await screen.findByText('Supplier 1');
+  pending = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Next suppliers' }));
+  expect(state.list).toHaveBeenLastCalledWith({ page: 2, limit: 50 });
+  expect(screen.queryByText('Distant supplier')).toBeNull();
+  pending = false;
+  failed = true;
+  view.rerender(<SuppliersPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+  expect(state.refetch).toHaveBeenCalledOnce();
+  failed = false;
+  view.rerender(<SuppliersPage />);
+  await screen.findByText('Distant supplier');
+  expect(screen.getAllByRole('article')).toHaveLength(51);
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh records' }));
+  await vi.waitFor(() => expect(state.refreshPage).toHaveBeenCalledWith({ page: 1, limit: 50 }));
+  expect(screen.queryByText('Distant supplier')).toBeNull();
 });

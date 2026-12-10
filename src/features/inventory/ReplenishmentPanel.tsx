@@ -21,7 +21,7 @@ export function ReplenishmentPanel({ onClose }: Readonly<{ onClose: () => void }
   );
   const term = search.trim().toLowerCase();
   const filtered = rows.filter((row) =>
-    [row.product_name, row.sku].some((value) => value?.toLowerCase().includes(term))
+    [row.product_name || row.variant_id, row.sku].some((value) => value?.toLowerCase().includes(term))
   );
   const plan = rows
     .flatMap((row) => {

@@ -3,6 +3,7 @@ import React, { type PropsWithChildren } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CustomersPage } from './CustomersPage';
+import notificationService from '@core/services/notificationService';
 
 const query = vi.hoisted(() => ({
   data: {
@@ -23,6 +24,8 @@ const query = vi.hoisted(() => ({
   failAtSkip: null as number | null,
   refetch: vi.fn(),
   args: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
 }));
 
 vi.mock('@core/commercial/useDeviceWriteAccess', () => ({ useDeviceWriteAccess: () => true }));
@@ -42,8 +45,8 @@ vi.mock('@core/api/customerApi', () => ({
       isFetching: false,
     };
   },
-  useCreateCustomerMutation: () => [vi.fn(), { isLoading: false }],
-  useUpdateCustomerMutation: () => [vi.fn(), { isLoading: false }],
+  useCreateCustomerMutation: () => [query.create, { isLoading: false }],
+  useUpdateCustomerMutation: () => [query.update, { isLoading: false }],
 }));
 vi.mock('@core/services/notificationService', () => ({
   default: { success: vi.fn(), handleApiError: vi.fn() },
@@ -53,7 +56,22 @@ vi.mock('@components', () => ({
   SearchBar: ({ onChange }: { onChange: (value: string) => void }) => (
     <input aria-label="search" onChange={(event) => onChange(event.target.value)} />
   ),
-  Input: ({ label }: { label: string }) => <input aria-label={label} />,
+  Input: ({
+    label,
+    value,
+    onChange,
+    error,
+  }: {
+    label: string;
+    value: string;
+    onChange: (v: string) => void;
+    error?: string;
+  }) => (
+    <>
+      <input aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
+      {error && <span>{error}</span>}
+    </>
+  ),
   Button: ({ children, onClick }: PropsWithChildren<{ onClick?: () => void }>) => (
     <button onClick={onClick}>{children}</button>
   ),
@@ -124,6 +142,8 @@ beforeEach(() => {
     meta: { total: 1 },
   };
   query.isError = false;
+  query.create.mockReset().mockReturnValue({ unwrap: () => Promise.resolve() });
+  query.update.mockReset().mockReturnValue({ unwrap: () => Promise.resolve() });
   query.failAtSkip = null;
   query.refetch.mockClear();
   query.args.mockClear();
@@ -231,4 +251,81 @@ it('distinguishes a failed fetch from an empty customer search and offers retry'
   expect(screen.getByText('customers.loadError')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
   expect(query.refetch).toHaveBeenCalledTimes(1);
+});
+it('creates a customer with a normalized tax identity and opening balance after correcting every contact validation error', async () => {
+  render(<CustomersPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'customers.addCustomer' }));
+  const save = screen.getByRole('button', { name: 'common.save' });
+  const change = (key: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(key), { target: { value } });
+  change('customers.customerEmail', 'invalid');
+  change('customers.creditBalance', '-3');
+  fireEvent.click(save);
+  for (const key of ['validName', 'validPhone', 'validEmail', 'nonNegativeAmount'])
+    expect(screen.getByText('validation.' + key)).toBeTruthy();
+  expect(query.create).not.toHaveBeenCalled();
+  change('customers.customerName', 'New customer');
+  change('customers.customerPhone', '9000000000');
+  change('customers.customerEmail', 'customer@example.test');
+  change('customers.creditBalance', '12.75');
+  fireEvent.click(screen.getByText('taxFields.customerDetails'));
+  for (const [key, value] of Object.entries({
+    gstin: '24abcde1234f1z5',
+    addressLine1: ' Ring Road ',
+    addressLine2: ' ',
+    city: ' Surat ',
+    state: 'Gujarat',
+    stateCode: '24',
+    postalCode: '395001',
+  }))
+    change('taxFields.' + key, value);
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(notificationService.success).toHaveBeenCalledWith('customers.customerCreated')
+  );
+  expect(query.create).toHaveBeenCalledWith({
+    name: 'New customer',
+    phone: '9000000000',
+    email: 'customer@example.test',
+    opening_balance: 12.75,
+    gstin: '24ABCDE1234F1Z5',
+    address_line1: 'Ring Road',
+    address_line2: null,
+    city: 'Surat',
+    state: 'Gujarat',
+    state_code: '24',
+    postal_code: '395001',
+  });
+});
+it('reveals tax validation and retries edits without changing an existing customer opening balance', async () => {
+  render(<CustomersPage />);
+  fireEvent.click(screen.getAllByRole('button', { name: 'common.edit' })[0]);
+  expect(screen.queryByLabelText('customers.creditBalance')).toBeNull();
+  const error = { data: { errors: { gstin: ['State mismatch'] } } };
+  query.update.mockReturnValueOnce({ unwrap: () => Promise.reject(error) });
+  fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
+  await waitFor(() => expect(notificationService.handleApiError).toHaveBeenCalledWith(error));
+  expect(screen.getByText('taxFields.customerDetails').parentElement?.hasAttribute('open')).toBe(
+    true
+  );
+  fireEvent.change(screen.getByLabelText('customers.customerName'), {
+    target: { value: 'Updated customer' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
+  await waitFor(() =>
+    expect(notificationService.success).toHaveBeenCalledWith('customers.customerUpdated')
+  );
+  expect(query.update).toHaveBeenLastCalledWith({
+    id: 'customer-1',
+    name: 'Updated customer',
+    phone: '9876543210',
+    email: undefined,
+    address_line1: null,
+    address_line2: null,
+    city: null,
+    state: null,
+    state_code: null,
+    postal_code: null,
+    gstin: null,
+  });
 });

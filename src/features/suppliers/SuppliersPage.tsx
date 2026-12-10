@@ -1,4 +1,5 @@
 import { fieldError } from '@core/services/fieldErrors';
+import { useRequestSettledInfiniteScroll } from '@hooks/useRequestSettledInfiniteScroll';
 import { focusFirstEditable } from '@components/keyboardNavigation';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
@@ -36,6 +37,7 @@ import { Navbar } from '@components/Navbar';
 
 import {
   useGetSuppliersQuery,
+  useLazyGetSuppliersQuery,
   useCreateSupplierMutation,
   useUpdateSupplierMutation,
   useMakeSupplierPaymentMutation,
@@ -105,7 +107,14 @@ const SuppliersPage: React.FC = () => {
   const [paymentNotes, setPaymentNotes] = useState('');
   const [paymentFirmId, setPaymentFirmId] = useState('');
 
-  const { data, isLoading, isFetching, isError, refetch } = useGetSuppliersQuery({ page, limit });
+  const searchParams = searchTerm.trim() ? { search: searchTerm.trim() } : {};
+  const { currentData: data, isLoading, isFetching, isError, refetch } = useGetSuppliersQuery({
+    page, limit, ...searchParams,
+  });
+  const [refreshFirstPage] = useLazyGetSuppliersQuery();
+  const beginLoadMore = useRequestSettledInfiniteScroll({
+    currentData: data, isError, isFetching, requestKey: JSON.stringify([searchParams.search, page]),
+  });
   const [createSupplier, { isLoading: creating, error: createSupplierError }] =
     useCreateSupplierMutation();
   const [updateSupplier, { isLoading: updating, error: updateSupplierError }] =
@@ -135,20 +144,24 @@ const SuppliersPage: React.FC = () => {
   const currentBatchSize = data?.data?.length || 0;
   const hasMore = allSuppliers.length < total && currentBatchSize === limit;
 
-  const loadMore = async (e: CustomEvent) => {
-    if (hasMore && !isFetching) {
-      setPage((prev) => prev + 1);
-    }
-    setTimeout(() => {
-      (e.target as HTMLIonInfiniteScrollElement).complete();
-    }, 100);
+  const loadMore = (event: CustomEvent) => {
+    if (beginLoadMore(event, hasMore && !isFetching && !isError)) setPage((current) => current + 1);
+  };
+
+  const changeSearch = (value: string) => {
+    setSearchTerm(value);
+    if (value.trim() === searchTerm.trim()) return;
+    setPage(1);
+    setAllSuppliers([]);
   };
 
   const handleRefresh = async (event: CustomEvent<RefresherEventDetail>) => {
     setPage(1);
-    setAllSuppliers([]);
-    await refetch();
-    event.detail.complete();
+    try {
+      await refreshFirstPage({ page: 1, limit, ...searchParams });
+    } finally {
+      event.detail.complete();
+    }
   };
 
   const handleCreateSupplier = async () => {
@@ -297,18 +310,13 @@ const SuppliersPage: React.FC = () => {
     }
   };
 
-  const filteredSuppliers = allSuppliers.filter(
-    (supplier) =>
-      supplier.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      supplier.phone?.includes(searchTerm)
-  );
   const selectedPaymentFirmBalance = balanceForFirm(
     paymentSupplier?.balances_by_firm,
     paymentFirmId
   );
 
   const renderSuppliers = () => {
-    if (isLoading && allSuppliers.length === 0) {
+    if ((isLoading || isFetching) && allSuppliers.length === 0) {
       return (
         <div className="workspace-state">
           <IonSpinner />
@@ -323,7 +331,7 @@ const SuppliersPage: React.FC = () => {
         </div>
       );
     }
-    if (filteredSuppliers.length === 0) {
+    if (allSuppliers.length === 0) {
       return (
         <div className="workspace-state">
           <p>{searchTerm ? t('suppliers.noSuppliersFound') : t('suppliers.noSuppliers')}</p>
@@ -333,7 +341,7 @@ const SuppliersPage: React.FC = () => {
     return (
       <>
         <div className="stock-card-grid">
-          {filteredSuppliers.map((supplier) => (
+          {allSuppliers.map((supplier) => (
             <article key={supplier.id} className="workspace-record stock-card">
               <IonItemSliding>
                 <IonItem button onClick={() => history.push(`/suppliers/${supplier.id}/ledger`)}>
@@ -421,7 +429,13 @@ const SuppliersPage: React.FC = () => {
           ))}
         </div>
 
-        <IonInfiniteScroll threshold="50%" onIonInfinite={loadMore} disabled={!hasMore}>
+        {isError && (
+          <div className="workspace-state" role="alert">
+            <p>{t('suppliers.loadError')}</p>
+            <Button onClick={() => refetch()}>{t('common.retry')}</Button>
+          </div>
+        )}
+        <IonInfiniteScroll threshold="50%" onIonInfinite={loadMore} disabled={!hasMore || isError}>
           <IonInfiniteScrollContent loadingText={t('suppliers.loadingMore')} />
         </IonInfiniteScroll>
       </>
@@ -454,7 +468,7 @@ const SuppliersPage: React.FC = () => {
           <div className="stock-toolbar">
             <SearchBar
               value={searchTerm}
-              onChange={setSearchTerm}
+              onChange={changeSearch}
               placeholder={t('suppliers.searchSuppliers')}
             />
           </div>

@@ -45,7 +45,6 @@ export const CategoriesPage: React.FC = () => {
   const [showModal, setShowModal] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [categoryName, setCategoryName] = useState('');
-  const [categoryDescription, setCategoryDescription] = useState('');
 
   const [showSuccess, setShowSuccess] = useState(false);
   const [showError, setShowError] = useState(false);
@@ -71,7 +70,6 @@ export const CategoriesPage: React.FC = () => {
     setEditingId(null);
     setHsn('');
     setGst('');
-    setCategoryDescription('');
   };
 
   const errors = categoryFieldErrors(t, categoryName, hsn, gst);
@@ -256,16 +254,6 @@ export const CategoriesPage: React.FC = () => {
                   type="number"
                   min={0}
                   max={100}
-                />
-                <Input
-                  error={
-                    fieldError(createCategoryError, 'description') ??
-                    fieldError(updateCategoryError, 'description')
-                  }
-                  label={t('categories.optionalDescription')}
-                  value={categoryDescription}
-                  onChange={setCategoryDescription}
-                  placeholder={t('categories.descriptionPlaceholder')}
                 />
               </IonContent>
               <IonFooter>
