@@ -204,6 +204,108 @@ const InvoiceDetailPage: React.FC = () => {
       Boolean(finalizedDocument.customer?.id) &&
       !receipt.cancellationMarker;
 
+    const renderOutputActions = () => (
+      <div className="invoice-workspace-actions" aria-label={t('invoiceDetail.outputActions')}>
+        <IonButton disabled={receiptOutput.isBusy} onClick={() => void handleOutput('print')}>
+          {t('invoiceDetail.print')}
+        </IonButton>
+        <IonButton
+          disabled={receiptOutput.isBusy}
+          fill="outline"
+          onClick={() => void handleOutput('pdf')}
+        >
+          {t('invoiceDetail.pdf')}
+        </IonButton>
+        <IonButton
+          disabled={receiptOutput.isBusy}
+          fill="outline"
+          onClick={() => void handleOutput('share')}
+        >
+          {t('invoiceDetail.share')}
+        </IonButton>
+        {receipt.customer.kind === 'named' && receipt.customer.phone && (
+          <IonButton
+            color="success"
+            fill="outline"
+            onClick={() => {
+              if (!openWhatsAppReceipt(receipt)) {
+                setToast({
+                  color: 'danger',
+                  message: t('invoiceDetail.whatsAppInvalidPhone'),
+                });
+              }
+            }}
+          >
+            {Number(receipt.payment.remaining) > 0
+              ? t('invoiceDetail.whatsAppReminder')
+              : t('invoiceDetail.whatsAppReceipt')}
+          </IonButton>
+        )}
+      </div>
+    );
+
+    const renderPaymentPanel = () => (
+      <aside className="invoice-payment-panel" aria-labelledby="current-payment-heading">
+        <div className="invoice-payment-panel__header">
+          <div>
+            <p>{t('invoiceDetail.livePayment')}</p>
+            <h2 id="current-payment-heading">{t('invoiceDetail.currentPaymentPosition')}</h2>
+          </div>
+          <IonBadge>{receipt.payment.statusLabel}</IonBadge>
+        </div>
+        <dl className="invoice-payment-totals">
+          <div>
+            <dt>{t('invoiceDetail.totalAmount')}</dt>
+            <dd>{formatCurrency(Number(receipt.totals.total))}</dd>
+          </div>
+          <div>
+            <dt>{t('invoiceDetail.paid')}</dt>
+            <dd>{formatCurrency(Number(receipt.payment.paid))}</dd>
+          </div>
+          <div className="invoice-payment-totals__due">
+            <dt>{t('invoiceDetail.balance')}</dt>
+            <dd>{formatCurrency(Number(receipt.payment.remaining))}</dd>
+          </div>
+        </dl>
+        <dl className="invoice-payment-times">
+          <div>
+            <dt>{t('invoiceDetail.lastPayment')}</dt>
+            <dd>
+              {receipt.payment.lastAllocationAt
+                ? formatDateTime(receipt.payment.lastAllocationAt)
+                : t('invoiceDetail.noPayments')}
+            </dd>
+          </div>
+          <div>
+            <dt>{t('invoiceDetail.projectionTime')}</dt>
+            <dd>{formatDateTime(receipt.payment.asOf)}</dd>
+          </div>
+        </dl>
+        <h3>{t('invoiceDetail.allocationHistory')}</h3>
+        {receipt.payment.allocations.length > 0 ? (
+          <ol className="invoice-allocation-list">
+            {receipt.payment.allocations.map((allocation, index) => (
+              <li key={allocation.payment_id ?? `${allocation.created_at}-${index}`}>
+                <div>
+                  <strong>{allocation.payment_mode ?? t('invoiceDetail.payment')}</strong>
+                  <span>{allocation.created_at ? formatDateTime(allocation.created_at) : '—'}</span>
+                </div>
+                <b>{formatCurrency(Number(allocation.amount))}</b>
+                {allocation.reference_note && <small>{allocation.reference_note}</small>}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="invoice-payment-empty">{t('invoiceDetail.noPayments')}</p>
+        )}
+        {mayCollect && (
+          <IonButton expand="block" color="success" onClick={() => setShowPaymentModal(true)}>
+            {t('invoiceDetail.addPayment')}
+          </IonButton>
+        )}
+      </aside>
+    );
+
     return (
       <IonPage>
         {header}
@@ -237,46 +339,7 @@ const InvoiceDetailPage: React.FC = () => {
               </div>
             )}
 
-            <div
-              className="invoice-workspace-actions"
-              aria-label={t('invoiceDetail.outputActions')}
-            >
-              <IonButton disabled={receiptOutput.isBusy} onClick={() => void handleOutput('print')}>
-                {t('invoiceDetail.print')}
-              </IonButton>
-              <IonButton
-                disabled={receiptOutput.isBusy}
-                fill="outline"
-                onClick={() => void handleOutput('pdf')}
-              >
-                {t('invoiceDetail.pdf')}
-              </IonButton>
-              <IonButton
-                disabled={receiptOutput.isBusy}
-                fill="outline"
-                onClick={() => void handleOutput('share')}
-              >
-                {t('invoiceDetail.share')}
-              </IonButton>
-              {receipt.customer.kind === 'named' && receipt.customer.phone && (
-                <IonButton
-                  color="success"
-                  fill="outline"
-                  onClick={() => {
-                    if (!openWhatsAppReceipt(receipt)) {
-                      setToast({
-                        color: 'danger',
-                        message: t('invoiceDetail.whatsAppInvalidPhone'),
-                      });
-                    }
-                  }}
-                >
-                  {Number(receipt.payment.remaining) > 0
-                    ? t('invoiceDetail.whatsAppReminder')
-                    : t('invoiceDetail.whatsAppReceipt')}
-                </IonButton>
-              )}
-            </div>
+            {renderOutputActions()}
             {outputMessage && (
               <p
                 className={
@@ -298,73 +361,7 @@ const InvoiceDetailPage: React.FC = () => {
                 <ReceiptDocument receipt={receipt} />
               </section>
 
-              <aside className="invoice-payment-panel" aria-labelledby="current-payment-heading">
-                <div className="invoice-payment-panel__header">
-                  <div>
-                    <p>{t('invoiceDetail.livePayment')}</p>
-                    <h2 id="current-payment-heading">
-                      {t('invoiceDetail.currentPaymentPosition')}
-                    </h2>
-                  </div>
-                  <IonBadge>{receipt.payment.statusLabel}</IonBadge>
-                </div>
-                <dl className="invoice-payment-totals">
-                  <div>
-                    <dt>{t('invoiceDetail.totalAmount')}</dt>
-                    <dd>{formatCurrency(Number(receipt.totals.total))}</dd>
-                  </div>
-                  <div>
-                    <dt>{t('invoiceDetail.paid')}</dt>
-                    <dd>{formatCurrency(Number(receipt.payment.paid))}</dd>
-                  </div>
-                  <div className="invoice-payment-totals__due">
-                    <dt>{t('invoiceDetail.balance')}</dt>
-                    <dd>{formatCurrency(Number(receipt.payment.remaining))}</dd>
-                  </div>
-                </dl>
-                <dl className="invoice-payment-times">
-                  <div>
-                    <dt>{t('invoiceDetail.lastPayment')}</dt>
-                    <dd>
-                      {receipt.payment.lastAllocationAt
-                        ? formatDateTime(receipt.payment.lastAllocationAt)
-                        : t('invoiceDetail.noPayments')}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{t('invoiceDetail.projectionTime')}</dt>
-                    <dd>{formatDateTime(receipt.payment.asOf)}</dd>
-                  </div>
-                </dl>
-                <h3>{t('invoiceDetail.allocationHistory')}</h3>
-                {receipt.payment.allocations.length > 0 ? (
-                  <ol className="invoice-allocation-list">
-                    {receipt.payment.allocations.map((allocation, index) => (
-                      <li key={allocation.payment_id ?? `${allocation.created_at}-${index}`}>
-                        <div>
-                          <strong>{allocation.payment_mode ?? t('invoiceDetail.payment')}</strong>
-                          <span>
-                            {allocation.created_at ? formatDateTime(allocation.created_at) : '—'}
-                          </span>
-                        </div>
-                        <b>{formatCurrency(Number(allocation.amount))}</b>
-                        {allocation.reference_note && <small>{allocation.reference_note}</small>}
-                      </li>
-                    ))}
-                  </ol>
-                ) : (
-                  <p className="invoice-payment-empty">{t('invoiceDetail.noPayments')}</p>
-                )}
-                {mayCollect && (
-                  <IonButton
-                    expand="block"
-                    color="success"
-                    onClick={() => setShowPaymentModal(true)}
-                  >
-                    {t('invoiceDetail.addPayment')}
-                  </IonButton>
-                )}
-              </aside>
+              {renderPaymentPanel()}
             </div>
 
             {mayCollect && (
@@ -394,6 +391,81 @@ const InvoiceDetailPage: React.FC = () => {
 
   if (!invoice) return null;
 
+  const renderInvoiceActions = () => {
+    if (invoice.status === 'DRAFT' && invoice.held_at) {
+      return (
+        <IonButton
+          expand="block"
+          onClick={() => history.push(`/billing?held=${encodeURIComponent(invoice.id)}`)}
+        >
+          {t('invoiceDetail.openHeldBill')}
+        </IonButton>
+      );
+    }
+    if (invoice.status === 'DRAFT') {
+      return (
+        <>
+          <IonButton
+            expand="block"
+            fill="outline"
+            onClick={() => history.push(`/billing?edit=${invoice.id}`)}
+          >
+            {t('invoiceDetail.editDraft')}
+          </IonButton>
+          {settingsData?.data.document_mode !== 'GST_TAX_INVOICE' && (
+            <IonButton
+              expand="block"
+              disabled={!deviceWrite || !deviceBillingWrite || finalizing}
+              onClick={() => setShowPaymentModal(true)}
+            >
+              {t('invoiceDetail.finalizeAndCollectPayment')}
+            </IonButton>
+          )}
+          <IonButton
+            expand="block"
+            color="danger"
+            fill="outline"
+            disabled={!deviceWrite || !deviceBillingWrite || cancelling}
+            onClick={() => setShowCancelAlert(true)}
+          >
+            {t('invoiceDetail.cancelInvoice')}
+          </IonButton>
+        </>
+      );
+    }
+    return null;
+  };
+  const renderCancellationDialog = () => (
+    <IonAlert
+      isOpen={showCancelAlert}
+      onDidDismiss={() => {
+        setShowCancelAlert(false);
+        setCancelReason('');
+      }}
+      header={t('invoiceDetail.cancelInvoiceTitle')}
+      message={t('invoiceDetail.cancelInvoiceMessage')}
+      inputs={[
+        {
+          name: 'reason',
+          type: 'textarea',
+          placeholder: t('invoiceDetail.cancelReasonPlaceholder'),
+          value: cancelReason,
+        },
+      ]}
+      buttons={[
+        { text: t('invoiceDetail.no'), role: 'cancel' },
+        {
+          text: t('invoiceDetail.yesCancelInvoice'),
+          role: 'destructive',
+          handler: (data) => {
+            setCancelReason(data.reason || '');
+            void handleCancelDraft();
+          },
+        },
+      ]}
+    />
+  );
+
   return (
     <IonPage>
       {header}
@@ -407,42 +479,7 @@ const InvoiceDetailPage: React.FC = () => {
               <strong>{formatCurrency(Number(invoice.total_amount || 0))}</strong>
             </IonCardContent>
           </IonCard>
-          {invoice.status === 'DRAFT' && invoice.held_at ? (
-            <IonButton
-              expand="block"
-              onClick={() => history.push(`/billing?held=${encodeURIComponent(invoice.id)}`)}
-            >
-              {t('invoiceDetail.openHeldBill')}
-            </IonButton>
-          ) : invoice.status === 'DRAFT' ? (
-            <>
-              <IonButton
-                expand="block"
-                fill="outline"
-                onClick={() => history.push(`/billing?edit=${invoice.id}`)}
-              >
-                {t('invoiceDetail.editDraft')}
-              </IonButton>
-              {settingsData?.data.document_mode !== 'GST_TAX_INVOICE' && (
-                <IonButton
-                  expand="block"
-                  disabled={!deviceWrite || !deviceBillingWrite || finalizing}
-                  onClick={() => setShowPaymentModal(true)}
-                >
-                  {t('invoiceDetail.finalizeAndCollectPayment')}
-                </IonButton>
-              )}
-              <IonButton
-                expand="block"
-                color="danger"
-                fill="outline"
-                disabled={!deviceWrite || !deviceBillingWrite || cancelling}
-                onClick={() => setShowCancelAlert(true)}
-              >
-                {t('invoiceDetail.cancelInvoice')}
-              </IonButton>
-            </>
-          ) : null}
+          {renderInvoiceActions()}
         </main>
 
         <PaymentModal
@@ -454,34 +491,7 @@ const InvoiceDetailPage: React.FC = () => {
           paidAmount={Number(invoice.paid_amount || 0)}
           isLoading={creatingPayment || finalizing}
         />
-        <IonAlert
-          isOpen={showCancelAlert}
-          onDidDismiss={() => {
-            setShowCancelAlert(false);
-            setCancelReason('');
-          }}
-          header={t('invoiceDetail.cancelInvoiceTitle')}
-          message={t('invoiceDetail.cancelInvoiceMessage')}
-          inputs={[
-            {
-              name: 'reason',
-              type: 'textarea',
-              placeholder: t('invoiceDetail.cancelReasonPlaceholder'),
-              value: cancelReason,
-            },
-          ]}
-          buttons={[
-            { text: t('invoiceDetail.no'), role: 'cancel' },
-            {
-              text: t('invoiceDetail.yesCancelInvoice'),
-              role: 'destructive',
-              handler: (data) => {
-                setCancelReason(data.reason || '');
-                void handleCancelDraft();
-              },
-            },
-          ]}
-        />
+        {renderCancellationDialog()}
         <IonToast
           isOpen={Boolean(toast)}
           onDidDismiss={() => setToast(null)}

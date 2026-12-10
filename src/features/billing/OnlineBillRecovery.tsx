@@ -22,19 +22,24 @@ export function OnlineBillRecovery({
   children: React.ReactNode;
 }>) {
   const result = lookup.useOnlineCheckoutOutcomeQuery(billKey, { refetchOnMountOrArgChange: true });
+  const renderRecovery = () => {
+    if (result.currentData?.data) {
+      return (
+        <Link to={'/invoices/' + result.currentData.data}>
+          {i18n.t('offlineCounter.openIssued')}
+        </Link>
+      );
+    }
+    if (result.isError) {
+      return <button onClick={() => result.refetch()}>{i18n.t('common.retry')}</button>;
+    }
+    return i18n.t('common.loading');
+  };
   if (result.isFetching || result.isError || result.currentData?.data)
     return (
       <IonContent>
         <section className="offline-counter" role="status">
-          {result.currentData?.data ? (
-            <Link to={'/invoices/' + result.currentData.data}>
-              {i18n.t('offlineCounter.openIssued')}
-            </Link>
-          ) : result.isError ? (
-            <button onClick={() => result.refetch()}>{i18n.t('common.retry')}</button>
-          ) : (
-            i18n.t('common.loading')
-          )}
+          {renderRecovery()}
         </section>
       </IonContent>
     );

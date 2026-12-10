@@ -128,12 +128,14 @@ export const PaymentPage: React.FC = () => {
   };
 
   const customerError = !selectedCustomerId ? t('payments.selectCustomerError') : undefined;
-  const amountError =
-    !Number.isFinite(Number(totalPaymentAmount)) || Number(totalPaymentAmount) <= 0
-      ? t('payments.invalidAmount')
-      : getTotalAllocated() > Number(totalPaymentAmount)
-        ? t('foundation.payments.allocationExceedsPayment')
-        : undefined;
+  let amountError: string | undefined;
+  if (!Number.isFinite(Number(totalPaymentAmount)) || Number(totalPaymentAmount) <= 0) {
+    amountError = t('payments.invalidAmount');
+  } else if (getTotalAllocated() > Number(totalPaymentAmount)) {
+    amountError = t('foundation.payments.allocationExceedsPayment');
+  } else {
+    amountError = undefined;
+  }
 
   const handleSubmitPayment = async () => {
     const paymentAmount = Number.parseFloat(totalPaymentAmount) || 0;
@@ -190,6 +192,48 @@ export const PaymentPage: React.FC = () => {
   const pendingInvoices = pendingInvoicesData?.data || [];
   const selectedInvoiceIds = new Set(allocations.map((a) => a.invoice_id));
 
+  const renderPendingInvoices = () => {
+    if (loadingInvoices) {
+      return <p className="text-center text-gray-500">{t('payments.loadingInvoices')}</p>;
+    }
+    if (pendingInvoices.length === 0) {
+      return (
+        <p className="text-center text-gray-500">{t('foundation.payments.noPendingInvoices')}</p>
+      );
+    }
+    return (
+      <IonList>
+        {pendingInvoices.map((invoice: Invoice) => (
+          <IonItem key={invoice.id}>
+            <IonCheckbox
+              slot="start"
+              checked={selectedInvoiceIds.has(invoice.id)}
+              onIonChange={(e) => handleSelectInvoice(invoice, e.detail.checked)}
+            />
+            <IonLabel>
+              <h3>{invoice.invoice_number}</h3>
+              <p className="text-xs text-gray-500">{formatDateTime(invoice.created_at)}</p>
+              <p className="text-sm mt-1">
+                {t('foundation.payments.balance')} {formatCurrency(invoice.balance_amount || 0)}
+              </p>
+            </IonLabel>
+            <IonBadge slot="end" color={invoice.status === 'UNPAID' ? 'danger' : 'warning'}>
+              {invoice.status}
+            </IonBadge>
+          </IonItem>
+        ))}
+      </IonList>
+    );
+  };
+  const referencePlaceholder = () => {
+    if (paymentMode === 'UPI') {
+      return t('payment.upiTransactionId');
+    }
+    if (paymentMode === 'CARD') {
+      return t('payment.last4DigitsOrApproval');
+    }
+    return t('payment.bankReferenceNumber');
+  };
   return (
     <IonPage>
       <Navbar title={t('payments.recordPayment')} />
@@ -224,43 +268,7 @@ export const PaymentPage: React.FC = () => {
                   {t('payments.pendingInvoices')} ({pendingInvoices.length})
                 </IonCardTitle>
               </IonCardHeader>
-              <IonCardContent>
-                {loadingInvoices ? (
-                  <p className="text-center text-gray-500">{t('payments.loadingInvoices')}</p>
-                ) : pendingInvoices.length === 0 ? (
-                  <p className="text-center text-gray-500">
-                    {t('foundation.payments.noPendingInvoices')}
-                  </p>
-                ) : (
-                  <IonList>
-                    {pendingInvoices.map((invoice: Invoice) => (
-                      <IonItem key={invoice.id}>
-                        <IonCheckbox
-                          slot="start"
-                          checked={selectedInvoiceIds.has(invoice.id)}
-                          onIonChange={(e) => handleSelectInvoice(invoice, e.detail.checked)}
-                        />
-                        <IonLabel>
-                          <h3>{invoice.invoice_number}</h3>
-                          <p className="text-xs text-gray-500">
-                            {formatDateTime(invoice.created_at)}
-                          </p>
-                          <p className="text-sm mt-1">
-                            {t('foundation.payments.balance')}{' '}
-                            {formatCurrency(invoice.balance_amount || 0)}
-                          </p>
-                        </IonLabel>
-                        <IonBadge
-                          slot="end"
-                          color={invoice.status === 'UNPAID' ? 'danger' : 'warning'}
-                        >
-                          {invoice.status}
-                        </IonBadge>
-                      </IonItem>
-                    ))}
-                  </IonList>
-                )}
-              </IonCardContent>
+              <IonCardContent>{renderPendingInvoices()}</IonCardContent>
             </IonCard>
           )}
 
@@ -298,13 +306,7 @@ export const PaymentPage: React.FC = () => {
                     label={t('payments.referenceNumberLabel')}
                     value={reference}
                     onChange={setReference}
-                    placeholder={
-                      paymentMode === 'UPI'
-                        ? t('payment.upiTransactionId')
-                        : paymentMode === 'CARD'
-                          ? t('payment.last4DigitsOrApproval')
-                          : t('payment.bankReferenceNumber')
-                    }
+                    placeholder={referencePlaceholder()}
                   />
                 )}
               </div>

@@ -24,14 +24,25 @@ import {
 const api = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     offlineCounterRequest: builder.mutation<{ data: unknown }, { path: string; body?: unknown }>({
-      query: ({ path, body }) => ({
-        url: '/offline-counter/' + path,
-        method: body === undefined ? 'GET' : 'POST',
-        body,
-        suppressErrorToast: true,
-        timeout: path === 'recovery/approve' ? 120000 : path === 'prepare' ? 65000 : 15000,
-        cache: 'no-store',
-      }),
+      query: ({ path, body }) => {
+        const requestTimeout = () => {
+          if (path === 'recovery/approve') {
+            return 120000;
+          }
+          if (path === 'prepare') {
+            return 65000;
+          }
+          return 15000;
+        };
+        return {
+          url: '/offline-counter/' + path,
+          method: body === undefined ? 'GET' : 'POST',
+          body,
+          suppressErrorToast: true,
+          timeout: requestTimeout(),
+          cache: 'no-store',
+        };
+      },
     }),
   }),
 });
@@ -274,6 +285,101 @@ function legacyCleanupCandidates(scope: string, intents: string[]): string[] {
   }
 }
 
+async function reconcileReceipts(key: string, grant: string, j: Journal) {
+  if (
+    !j.reconciled ||
+    j.reconciled.seq !== j.acknowledged ||
+    j.offlineSince ||
+    Date.now() - j.reconciled.at > 120000
+  ) {
+    const result = await request<{
+      id: string;
+      seq: number;
+      cash: number;
+      stock: Record<string, number>;
+      balances: Record<string, number>;
+      ledger: Record<string, number>;
+    }>(key, grant + '/reconcile');
+    let notice = '';
+    await changeJournal(key, (v) => {
+      if (v.snapshot?.id !== result.id || v.error || v.acknowledged !== result.seq) return;
+      const posted = projection(v.snapshot, v.entries.slice(0, result.seq));
+      if (
+        posted.cash !== result.cash ||
+        v.snapshot.customers.some(
+          (c) => (posted.balances.get(c.id) ?? 0) - c.balance !== (result.ledger[c.id] ?? 0)
+        ) ||
+        Array.from(posted.stock).some(([id, n]) => n !== (result.stock[id] ?? 0))
+      ) {
+        v.error =
+          'Counter totals differ from server postings. Keep the receipts for reconciliation.';
+        return;
+      }
+      v.reconciled = { seq: result.seq, at: Date.now(), balances: result.balances };
+      if (v.entries.length !== result.seq || !v.offlineSince || !v.recoveredAt) return;
+      const minutes = Math.max(0, Math.floor((v.recoveredAt - v.offlineSince) / 60000));
+      notice = i18n.t('offlineCounter.synced', {
+        count: v.acknowledged - (v.outageStartSeq ?? 0),
+        minutes,
+      });
+      delete v.offlineSince;
+      delete v.recoveredAt;
+      delete v.outageStartSeq;
+    });
+    if (notice) notificationService.success(notice);
+  }
+}
+
+async function closeSpentAllowance(key: string) {
+  // Replace a spent or expired allowance only after every issued receipt balances.
+  const current = await readJournal(key);
+  if (
+    current.snapshot &&
+    !current.error &&
+    current.entries.length === current.acknowledged &&
+    current.reconciled?.seq === current.acknowledged &&
+    (current.snapshot.expires <= Date.now() ||
+      current.entries.length >= current.snapshot.numbers.length)
+  ) {
+    await finish(key);
+    return true;
+  }
+  return false;
+}
+
+async function recordSyncFailure(key: string, j: Journal | undefined, e: unknown) {
+  if (!j?.snapshot) {
+    window.dispatchEvent(
+      new CustomEvent('kirana-counter-unavailable', { detail: { key, reason: message(e) } })
+    );
+    return;
+  }
+  const status = (e as { status?: number | string }).status;
+  if (typeof status === 'number' && status >= 400 && status < 500 && status !== 429) {
+    await changeJournal(key, (j) => {
+      j.error = message(e);
+    });
+  } else {
+    await changeJournal(key, (j) => {
+      if (!j.snapshot) return;
+      j.offlineSince ??= Date.now();
+      j.outageStartSeq ??= j.acknowledged;
+      delete j.recoveredAt;
+    });
+  }
+}
+
+async function settleClosedCounter(key: string, j: Journal) {
+  if (navigator.onLine) {
+    const status = await request<{ closed: boolean; seq: number }>(
+      key,
+      j.snapshot.id + '/settlement'
+    );
+    if (status.closed && status.seq === j.entries.length)
+      await archiveFinished(key, j.snapshot.id, status.seq);
+  }
+}
+
 export function useCounterSync() {
   const vault = useBillingVault();
   const key = vault.ready ? vault.scope : '';
@@ -285,6 +391,49 @@ export function useCounterSync() {
       failures = 0;
     let timer: ReturnType<typeof setTimeout>;
     let legacyCursor = 0;
+    async function uploadOutstandingReceipts(grant: string) {
+      for (let i = 0; i < 25 && !stopped; i++) {
+        const j = await readJournal(key);
+        if (j.snapshot?.id !== grant || j.closing || j.error) return false;
+        const entry: Entry | undefined = j.entries[j.acknowledged];
+        if (!entry) break;
+        const ack = await request<{ seq: number }>(key, grant + '/receipts', entry);
+        if (ack.seq !== entry.seq)
+          throw Object.assign(Error('Server acknowledgement differs from the receipt'), {
+            status: 409,
+          });
+        await changeJournal(key, (v) => {
+          if (v.snapshot?.id === grant && v.acknowledged === entry.seq - 1)
+            v.acknowledged = entry.seq;
+        });
+      }
+      return true;
+    }
+
+    async function retireSettledIntents(j: Journal) {
+      if (navigator.onLine && j.entries.length === j.acknowledged && j.onlineIntents?.length) {
+        const candidates = legacyCleanupCandidates(key, j.onlineIntents);
+        const batch = candidates.slice(legacyCursor, legacyCursor + 100);
+        legacyCursor = legacyCursor + 100 >= candidates.length ? 0 : legacyCursor + 100;
+        if (batch.length) {
+          const settled = new Set(
+            await request<string[]>(key, 'settled-intents', { keys: batch }).catch(() => [])
+          );
+          if (settled.size)
+            j = await changeJournal(key, (v) => {
+              const retired = new Set(
+                legacyCleanupCandidates(
+                  key,
+                  batch.filter((id) => settled.has(id))
+                )
+              );
+              v.onlineIntents = v.onlineIntents?.filter((id) => !retired.has(id));
+            });
+        }
+      }
+      return j;
+    }
+
     async function run() {
       if (stopped) return;
       if (running) {
@@ -295,26 +444,7 @@ export function useCounterSync() {
       let j: Journal | undefined;
       try {
         j = await readJournal(key);
-        if (navigator.onLine && j.entries.length === j.acknowledged && j.onlineIntents?.length) {
-          const candidates = legacyCleanupCandidates(key, j.onlineIntents);
-          const batch = candidates.slice(legacyCursor, legacyCursor + 100);
-          legacyCursor = legacyCursor + 100 >= candidates.length ? 0 : legacyCursor + 100;
-          if (batch.length) {
-            const settled = new Set(
-              await request<string[]>(key, 'settled-intents', { keys: batch }).catch(() => [])
-            );
-            if (settled.size)
-              j = await changeJournal(key, (v) => {
-                const retired = new Set(
-                  legacyCleanupCandidates(
-                    key,
-                    batch.filter((id) => settled.has(id))
-                  )
-                );
-                v.onlineIntents = v.onlineIntents?.filter((id) => !retired.has(id));
-              });
-          }
-        }
+        j = await retireSettledIntents(j);
         if (!j.snapshot) {
           if (navigator.onLine && !j.paused)
             await prepare(
@@ -326,14 +456,7 @@ export function useCounterSync() {
           return;
         }
         if (j.recoveryHold) {
-          if (navigator.onLine) {
-            const status = await request<{ closed: boolean; seq: number }>(
-              key,
-              j.snapshot.id + '/settlement'
-            );
-            if (status.closed && status.seq === j.entries.length)
-              await archiveFinished(key, j.snapshot.id, status.seq);
-          }
+          await settleClosedCounter(key, j);
           return;
         }
         if (j.closing) {
@@ -354,112 +477,33 @@ export function useCounterSync() {
             v.recoveredAt = Date.now();
           });
         const grant = j.snapshot.id;
-        for (let i = 0; i < 25 && !stopped; i++) {
-          j = await readJournal(key);
-          if (j.snapshot?.id !== grant || j.closing || j.error) return;
-          const entry: Entry | undefined = j.entries[j.acknowledged];
-          if (!entry) break;
-          const ack = await request<{ seq: number }>(key, grant + '/receipts', entry);
-          if (ack.seq !== entry.seq)
-            throw Object.assign(Error('Server acknowledgement differs from the receipt'), {
-              status: 409,
-            });
-          await changeJournal(key, (v) => {
-            if (v.snapshot?.id === grant && v.acknowledged === entry.seq - 1)
-              v.acknowledged = entry.seq;
-          });
-        }
+        if (!(await uploadOutstandingReceipts(grant))) return;
         j = await readJournal(key);
         if (j.entries.length > j.acknowledged) {
           again = true;
           return;
         }
-        if (
-          !j.reconciled ||
-          j.reconciled.seq !== j.acknowledged ||
-          j.offlineSince ||
-          Date.now() - j.reconciled.at > 120000
-        ) {
-          const result = await request<{
-            id: string;
-            seq: number;
-            cash: number;
-            stock: Record<string, number>;
-            balances: Record<string, number>;
-            ledger: Record<string, number>;
-          }>(key, grant + '/reconcile');
-          let notice = '';
-          await changeJournal(key, (v) => {
-            if (v.snapshot?.id !== result.id || v.error || v.acknowledged !== result.seq) return;
-            const posted = projection(v.snapshot, v.entries.slice(0, result.seq));
-            if (
-              posted.cash !== result.cash ||
-              v.snapshot.customers.some(
-                (c) => (posted.balances.get(c.id) ?? 0) - c.balance !== (result.ledger[c.id] ?? 0)
-              ) ||
-              Array.from(posted.stock).some(([id, n]) => n !== (result.stock[id] ?? 0))
-            ) {
-              v.error =
-                'Counter totals differ from server postings. Keep the receipts for reconciliation.';
-              return;
-            }
-            v.reconciled = { seq: result.seq, at: Date.now(), balances: result.balances };
-            if (v.entries.length !== result.seq || !v.offlineSince || !v.recoveredAt) return;
-            const minutes = Math.max(0, Math.floor((v.recoveredAt - v.offlineSince) / 60000));
-            notice = i18n.t('offlineCounter.synced', {
-              count: v.acknowledged - (v.outageStartSeq ?? 0),
-              minutes,
-            });
-            delete v.offlineSince;
-            delete v.recoveredAt;
-            delete v.outageStartSeq;
-          });
-          if (notice) notificationService.success(notice);
-        }
-        // Replace a spent or expired allowance only after every issued receipt balances.
-        const current = await readJournal(key);
-        if (
-          current.snapshot &&
-          !current.error &&
-          current.entries.length === current.acknowledged &&
-          current.reconciled?.seq === current.acknowledged &&
-          (current.snapshot.expires <= Date.now() ||
-            current.entries.length >= current.snapshot.numbers.length)
-        ) {
-          await finish(key);
-          again = true;
-        }
+        await reconcileReceipts(key, grant, j);
+        if (await closeSpentAllowance(key)) again = true;
         failures = 0;
       } catch (e) {
         if (stopped) return;
         failures++;
-        if (!j?.snapshot) {
-          window.dispatchEvent(
-            new CustomEvent('kirana-counter-unavailable', { detail: { key, reason: message(e) } })
-          );
-          return;
-        }
-        const status = (e as { status?: number | string }).status;
-        if (typeof status === 'number' && status >= 400 && status < 500 && status !== 429) {
-          await changeJournal(key, (j) => {
-            j.error = message(e);
-          });
-        } else {
-          await changeJournal(key, (j) => {
-            if (!j.snapshot) return;
-            j.offlineSince ??= Date.now();
-            j.outageStartSeq ??= j.acknowledged;
-            delete j.recoveredAt;
-          });
-        }
+        await recordSyncFailure(key, j, e);
       } finally {
         running = false;
         if (!stopped) {
           clearTimeout(timer);
-          timer = setTimeout(
-            start,
-            again ? 0 : failures ? Math.min(60000, 2500 * 2 ** Math.min(5, failures)) : 20000
-          );
+          const retryDelay = () => {
+            if (again) {
+              return 0;
+            }
+            if (failures) {
+              return Math.min(60000, 2500 * 2 ** Math.min(5, failures));
+            }
+            return 20000;
+          };
+          timer = setTimeout(start, retryDelay());
           again = false;
         }
       }

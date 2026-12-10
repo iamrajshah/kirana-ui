@@ -62,6 +62,18 @@ export const UnknownBarcodeResolution: React.FC<UnknownBarcodeResolutionProps> =
   const hasInvalidPrice = (price: number) =>
     !Number.isFinite(price) || price < 0 || Math.abs(price * 100 - Math.round(price * 100)) > 1e-8;
   const invalidPrice = !sellingPrice.trim() || hasInvalidPrice(parsedPrice);
+  const validateMrp = () => {
+    if (mrp === '') {
+      return undefined;
+    }
+    if (hasInvalidPrice(Number(mrp))) {
+      return t('products.validPriceRequired');
+    }
+    if (!invalidPrice && Number(mrp) < parsedPrice) {
+      return t('products.mrpBelowSellingPrice');
+    }
+    return undefined;
+  };
   const errors = {
     name: !name.trim() ? t('products.productNameRequired') : undefined,
     sellingPrice: invalidPrice ? t('products.validPriceRequired') : undefined,
@@ -73,14 +85,7 @@ export const UnknownBarcodeResolution: React.FC<UnknownBarcodeResolutionProps> =
       purchasePrice !== '' && hasInvalidPrice(Number(purchasePrice))
         ? t('products.validPriceRequired')
         : undefined,
-    mrp:
-      mrp === ''
-        ? undefined
-        : hasInvalidPrice(Number(mrp))
-          ? t('products.validPriceRequired')
-          : !invalidPrice && Number(mrp) < parsedPrice
-            ? t('products.mrpBelowSellingPrice')
-            : undefined,
+    mrp: validateMrp(),
   };
   const message = (key: keyof typeof errors, ...paths: string[]) =>
     (attempted ? errors[key] : undefined) ?? fieldError(error, ...paths);

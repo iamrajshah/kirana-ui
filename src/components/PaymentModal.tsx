@@ -122,12 +122,14 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     splitModesAreUnique &&
     splitRemainingPaise === 0;
 
-  const amountError =
-    Number(amount) > balanceAmount
-      ? t('payment.amountExceedsBalance')
-      : validateAmounts && !isPositivePayment(Number(amount))
-        ? t('payments.invalidAmount')
-        : undefined;
+  let amountError: string | undefined;
+  if (Number(amount) > balanceAmount) {
+    amountError = t('payment.amountExceedsBalance');
+  } else if (validateAmounts && !isPositivePayment(Number(amount))) {
+    amountError = t('payments.invalidAmount');
+  } else {
+    amountError = undefined;
+  }
 
   const handleSubmit = async () => {
     setValidateAmounts(true);
@@ -235,6 +237,217 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     setSplitTenders((current) => current.filter((_, tenderIndex) => tenderIndex !== index));
   };
 
+  const renderPaymentAmount = () => {
+    if (effectivePaymentType === 'full') {
+      return (
+        <div
+          className="mb-4 p-3 rounded-lg"
+          style={{ backgroundColor: 'var(--kirana-surface-accent)' }}
+        >
+          <p className="text-sm mb-1" style={{ color: 'var(--ion-text-color-secondary)' }}>
+            {t('payment.payingFull')}
+          </p>
+          <p className="text-2xl font-bold" style={{ color: 'var(--ion-color-primary-shade)' }}>
+            {formatCurrency(balanceAmount)}
+          </p>
+        </div>
+      );
+    }
+    if (effectivePaymentType === 'partial') {
+      return (
+        <div className="mb-4">
+          <Input
+            label={t('payment.partialAmount')}
+            type="number"
+            value={amount}
+            error={amountError ?? fieldError(validationError, 'amount')}
+            onChange={setAmount}
+            placeholder="0.00"
+            required
+          />
+        </div>
+      );
+    }
+    return null;
+  };
+  const referencePlaceholder = () => {
+    if (paymentMode === 'UPI') {
+      return t('payment.upiTransactionId');
+    }
+    if (paymentMode === 'CARD') {
+      return t('payment.last4DigitsOrApproval');
+    }
+    return t('payment.bankReferenceNumber');
+  };
+  const renderInvoiceSummary = () => (
+    <div className="mb-4 p-3 rounded-lg" style={{ backgroundColor: 'var(--kirana-surface-soft)' }}>
+      <div className="space-y-2">
+        <div className="flex justify-between text-sm">
+          <span style={{ color: 'var(--ion-text-color-secondary)' }}>
+            {t('payment.totalAmount')}
+          </span>
+          <span className="font-semibold">{formatCurrency(invoiceAmount)}</span>
+        </div>
+        {paidAmount > 0 && (
+          <div className="flex justify-between text-sm">
+            <span style={{ color: 'var(--ion-text-color-secondary)' }}>
+              {t('payment.paidAmount')}
+            </span>
+            <span style={{ color: 'var(--kirana-positive-text)', fontWeight: '500' }}>
+              {formatCurrency(paidAmount)}
+            </span>
+          </div>
+        )}
+        <div
+          className="flex justify-between font-bold border-t pt-2"
+          style={{ borderColor: 'var(--ion-border-color)' }}
+        >
+          <span>{t('payment.balanceAmount')}</span>
+          <span style={{ color: 'var(--ion-color-primary-shade)' }}>
+            {formatCurrency(balanceAmount)}
+          </span>
+        </div>
+        {previousBalance !== 0 && (
+          <>
+            <div className="flex justify-between text-sm">
+              <span style={{ color: 'var(--ion-text-color-secondary)' }}>
+                {previousBalance < 0 ? t('billing.customerAdvance') : t('billing.previousKhata')}
+              </span>
+              <span className="font-semibold">
+                {formatCurrency(previousBalance < 0 ? customerAdvance : previousOutstanding)}
+              </span>
+            </div>
+            {previousBalance > 0 ? (
+              <div className="flex justify-between text-sm font-bold">
+                <span>{t('billing.totalCustomerDue')}</span>
+                <span>{formatCurrency(totalCustomerDue)}</span>
+              </div>
+            ) : (
+              <p className="text-xs" style={{ color: 'var(--ion-text-color-secondary)' }}>
+                {t('billing.advanceNotApplied')}
+              </p>
+            )}
+            <p className="text-xs" style={{ color: 'var(--ion-text-color-secondary)' }}>
+              {t('billing.currentBillPaymentOnly')}
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderSplitTenders = () => (
+    <section aria-label={t('payment.splitPayment')} className="mb-4 space-y-3">
+      <p
+        className="text-sm"
+        data-testid="split-payment-hint"
+        style={{ color: 'var(--ion-text-color-secondary)' }}
+      >
+        {splitLocked ? t('payment.splitRetryHint') : t('payment.splitHint')}
+      </p>
+      {splitTenders.map((tender, index) => {
+        const needsReference = tender.payment_mode !== 'CASH';
+        return (
+          <div
+            key={`${index}-${tender.payment_mode}`}
+            data-testid={`split-tender-card-${index}`}
+            className="rounded-xl border p-3"
+            style={{
+              borderColor: 'var(--ion-border-color)',
+              backgroundColor: 'var(--ion-card-background)',
+              color: 'var(--ion-text-color)',
+            }}
+          >
+            <div className="mb-2 flex items-center justify-between">
+              <strong>{t('payment.tenderNumber', { number: index + 1 })}</strong>
+              {splitTenders.length > 2 && !splitLocked && (
+                <button
+                  type="button"
+                  onClick={() => removeSplitTender(index)}
+                  className="text-sm"
+                  style={{ color: 'var(--ion-color-danger)' }}
+                >
+                  {t('payment.removeTender')}
+                </button>
+              )}
+            </div>
+            <Select
+              label={t('payment.paymentMode')}
+              value={tender.payment_mode}
+              error={
+                (splitTenders.filter((other) => other.payment_mode === tender.payment_mode).length >
+                1
+                  ? t('payment.splitModesUnique')
+                  : undefined) ?? fieldError(splitValidationError, `tenders.${index}.payment_mode`)
+              }
+              onChange={(value) => updateSplitTender(index, 'payment_mode', value)}
+              options={paymentModeOptions}
+              disabled={splitLocked}
+            />
+            <Input
+              label={t('payment.tenderAmount')}
+              type="number"
+              inputMode="decimal"
+              min={0}
+              value={tender.amount}
+              error={
+                (validateAmounts && !isPositivePayment(Math.round(Number(tender.amount) * 100))
+                  ? t('payments.invalidAmount')
+                  : undefined) ?? fieldError(splitValidationError, `tenders.${index}.amount`)
+              }
+              onChange={(value) => updateSplitTender(index, 'amount', value)}
+              placeholder="0.00"
+              disabled={splitLocked}
+              required
+            />
+            {needsReference && (
+              <Input
+                label={t('payment.referenceNumber')}
+                value={tender.reference_note}
+                error={fieldError(splitValidationError, `tenders.${index}.reference_note`)}
+                onChange={(value) => updateSplitTender(index, 'reference_note', value)}
+                placeholder={t('payment.referenceNumber')}
+                disabled={splitLocked}
+              />
+            )}
+          </div>
+        );
+      })}
+      <div
+        role="status"
+        className="flex items-center justify-between rounded-lg p-3 font-semibold"
+        style={{
+          backgroundColor:
+            splitRemainingPaise === 0
+              ? 'var(--kirana-surface-accent-strong)'
+              : 'var(--kirana-surface-soft)',
+          border: `1px solid ${
+            splitRemainingPaise === 0 ? 'var(--ion-color-success)' : 'var(--ion-color-warning)'
+          }`,
+          color: 'var(--ion-text-color)',
+        }}
+      >
+        <span>
+          {splitRemainingPaise >= 0 ? t('payment.splitRemaining') : t('payment.splitOver')}
+        </span>
+        <span>{formatCurrency(Math.abs(splitRemainingPaise) / 100)}</span>
+      </div>
+      {splitTenders.length < paymentModeOptions.length && !splitLocked && (
+        <button
+          type="button"
+          className="w-full rounded-lg border p-3 font-semibold"
+          style={{
+            borderColor: 'var(--ion-color-primary)',
+            color: 'var(--ion-color-primary)',
+          }}
+          onClick={addSplitTender}
+        >
+          {t('payment.addTender')}
+        </button>
+      )}
+    </section>
+  );
+
   return (
     <IonModal isOpen={isOpen} backdropDismiss={false}>
       <IonHeader>
@@ -249,65 +462,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
       </IonHeader>
       <IonContent className="ion-padding">
         {/* Invoice Summary */}
-        <div
-          className="mb-4 p-3 rounded-lg"
-          style={{ backgroundColor: 'var(--kirana-surface-soft)' }}
-        >
-          <div className="space-y-2">
-            <div className="flex justify-between text-sm">
-              <span style={{ color: 'var(--ion-text-color-secondary)' }}>
-                {t('payment.totalAmount')}
-              </span>
-              <span className="font-semibold">{formatCurrency(invoiceAmount)}</span>
-            </div>
-            {paidAmount > 0 && (
-              <div className="flex justify-between text-sm">
-                <span style={{ color: 'var(--ion-text-color-secondary)' }}>
-                  {t('payment.paidAmount')}
-                </span>
-                <span style={{ color: 'var(--kirana-positive-text)', fontWeight: '500' }}>
-                  {formatCurrency(paidAmount)}
-                </span>
-              </div>
-            )}
-            <div
-              className="flex justify-between font-bold border-t pt-2"
-              style={{ borderColor: 'var(--ion-border-color)' }}
-            >
-              <span>{t('payment.balanceAmount')}</span>
-              <span style={{ color: 'var(--ion-color-primary-shade)' }}>
-                {formatCurrency(balanceAmount)}
-              </span>
-            </div>
-            {previousBalance !== 0 && (
-              <>
-                <div className="flex justify-between text-sm">
-                  <span style={{ color: 'var(--ion-text-color-secondary)' }}>
-                    {previousBalance < 0
-                      ? t('billing.customerAdvance')
-                      : t('billing.previousKhata')}
-                  </span>
-                  <span className="font-semibold">
-                    {formatCurrency(previousBalance < 0 ? customerAdvance : previousOutstanding)}
-                  </span>
-                </div>
-                {previousBalance > 0 ? (
-                  <div className="flex justify-between text-sm font-bold">
-                    <span>{t('billing.totalCustomerDue')}</span>
-                    <span>{formatCurrency(totalCustomerDue)}</span>
-                  </div>
-                ) : (
-                  <p className="text-xs" style={{ color: 'var(--ion-text-color-secondary)' }}>
-                    {t('billing.advanceNotApplied')}
-                  </p>
-                )}
-                <p className="text-xs" style={{ color: 'var(--ion-text-color-secondary)' }}>
-                  {t('billing.currentBillPaymentOnly')}
-                </p>
-              </>
-            )}
-          </div>
-        </div>
+        {renderInvoiceSummary()}
 
         {/* Payment Type Selector */}
         {(allowPartial || onSplitPayment) && (
@@ -337,31 +492,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
         )}
 
         {/* Payment Amount */}
-        {effectivePaymentType === 'full' ? (
-          <div
-            className="mb-4 p-3 rounded-lg"
-            style={{ backgroundColor: 'var(--kirana-surface-accent)' }}
-          >
-            <p className="text-sm mb-1" style={{ color: 'var(--ion-text-color-secondary)' }}>
-              {t('payment.payingFull')}
-            </p>
-            <p className="text-2xl font-bold" style={{ color: 'var(--ion-color-primary-shade)' }}>
-              {formatCurrency(balanceAmount)}
-            </p>
-          </div>
-        ) : effectivePaymentType === 'partial' ? (
-          <div className="mb-4">
-            <Input
-              label={t('payment.partialAmount')}
-              type="number"
-              value={amount}
-              error={amountError ?? fieldError(validationError, 'amount')}
-              onChange={setAmount}
-              placeholder="0.00"
-              required
-            />
-          </div>
-        ) : null}
+        {renderPaymentAmount()}
 
         {/* Payment Mode */}
         {effectivePaymentType !== 'split' && (
@@ -385,132 +516,12 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 value={reference}
                 error={fieldError(validationError, 'reference_note')}
                 onChange={setReference}
-                placeholder={
-                  paymentMode === 'UPI'
-                    ? t('payment.upiTransactionId')
-                    : paymentMode === 'CARD'
-                      ? t('payment.last4DigitsOrApproval')
-                      : t('payment.bankReferenceNumber')
-                }
+                placeholder={referencePlaceholder()}
               />
             </div>
           )}
 
-        {effectivePaymentType === 'split' && (
-          <section aria-label={t('payment.splitPayment')} className="mb-4 space-y-3">
-            <p
-              className="text-sm"
-              data-testid="split-payment-hint"
-              style={{ color: 'var(--ion-text-color-secondary)' }}
-            >
-              {splitLocked ? t('payment.splitRetryHint') : t('payment.splitHint')}
-            </p>
-            {splitTenders.map((tender, index) => {
-              const needsReference = tender.payment_mode !== 'CASH';
-              return (
-                <div
-                  key={`${index}-${tender.payment_mode}`}
-                  data-testid={`split-tender-card-${index}`}
-                  className="rounded-xl border p-3"
-                  style={{
-                    borderColor: 'var(--ion-border-color)',
-                    backgroundColor: 'var(--ion-card-background)',
-                    color: 'var(--ion-text-color)',
-                  }}
-                >
-                  <div className="mb-2 flex items-center justify-between">
-                    <strong>{t('payment.tenderNumber', { number: index + 1 })}</strong>
-                    {splitTenders.length > 2 && !splitLocked && (
-                      <button
-                        type="button"
-                        onClick={() => removeSplitTender(index)}
-                        className="text-sm"
-                        style={{ color: 'var(--ion-color-danger)' }}
-                      >
-                        {t('payment.removeTender')}
-                      </button>
-                    )}
-                  </div>
-                  <Select
-                    label={t('payment.paymentMode')}
-                    value={tender.payment_mode}
-                    error={
-                      (splitTenders.filter((other) => other.payment_mode === tender.payment_mode)
-                        .length > 1
-                        ? t('payment.splitModesUnique')
-                        : undefined) ??
-                      fieldError(splitValidationError, `tenders.${index}.payment_mode`)
-                    }
-                    onChange={(value) => updateSplitTender(index, 'payment_mode', value)}
-                    options={paymentModeOptions}
-                    disabled={splitLocked}
-                  />
-                  <Input
-                    label={t('payment.tenderAmount')}
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    value={tender.amount}
-                    error={
-                      (validateAmounts &&
-                      !isPositivePayment(Math.round(Number(tender.amount) * 100))
-                        ? t('payments.invalidAmount')
-                        : undefined) ?? fieldError(splitValidationError, `tenders.${index}.amount`)
-                    }
-                    onChange={(value) => updateSplitTender(index, 'amount', value)}
-                    placeholder="0.00"
-                    disabled={splitLocked}
-                    required
-                  />
-                  {needsReference && (
-                    <Input
-                      label={t('payment.referenceNumber')}
-                      value={tender.reference_note}
-                      error={fieldError(splitValidationError, `tenders.${index}.reference_note`)}
-                      onChange={(value) => updateSplitTender(index, 'reference_note', value)}
-                      placeholder={t('payment.referenceNumber')}
-                      disabled={splitLocked}
-                    />
-                  )}
-                </div>
-              );
-            })}
-            <div
-              role="status"
-              className="flex items-center justify-between rounded-lg p-3 font-semibold"
-              style={{
-                backgroundColor:
-                  splitRemainingPaise === 0
-                    ? 'var(--kirana-surface-accent-strong)'
-                    : 'var(--kirana-surface-soft)',
-                border: `1px solid ${
-                  splitRemainingPaise === 0
-                    ? 'var(--ion-color-success)'
-                    : 'var(--ion-color-warning)'
-                }`,
-                color: 'var(--ion-text-color)',
-              }}
-            >
-              <span>
-                {splitRemainingPaise >= 0 ? t('payment.splitRemaining') : t('payment.splitOver')}
-              </span>
-              <span>{formatCurrency(Math.abs(splitRemainingPaise) / 100)}</span>
-            </div>
-            {splitTenders.length < paymentModeOptions.length && !splitLocked && (
-              <button
-                type="button"
-                className="w-full rounded-lg border p-3 font-semibold"
-                style={{
-                  borderColor: 'var(--ion-color-primary)',
-                  color: 'var(--ion-color-primary)',
-                }}
-                onClick={addSplitTender}
-              >
-                {t('payment.addTender')}
-              </button>
-            )}
-          </section>
-        )}
+        {effectivePaymentType === 'split' && renderSplitTenders()}
 
         {/* Action Buttons */}
         <div className="flex gap-2 mt-6">

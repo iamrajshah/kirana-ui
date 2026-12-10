@@ -219,6 +219,85 @@ export const PaymentsPage: React.FC = () => {
     return groups;
   }, [filteredPayments, i18n?.language]);
 
+  const renderPayments = () => {
+    if (isLoading) {
+      return (
+        <div className="workspace-state" role="status" aria-live="polite">
+          <p>{t('common.loading')}</p>
+        </div>
+      );
+    }
+    if (isError && payments.length === 0) {
+      return (
+        <div className="workspace-state">
+          <p>{t('payments.loadError')}</p>
+          <Button onClick={() => refetch()} variant="outline">
+            {t('common.retry')}
+          </Button>
+        </div>
+      );
+    }
+    if (filteredPayments.length === 0) {
+      return (
+        <EmptyState
+          message={t('payments.noPayments')}
+          action={
+            <Button onClick={() => setShowModal(true)}>
+              <IonIcon icon={add} className="mr-2" />
+              {t('payments.recordPayment')}
+            </Button>
+          }
+        />
+      );
+    }
+    return (
+      <>
+        {isError && (
+          <div className="payments-stale-warning" role="status">
+            <span>{t('payments.refreshWarning')}</span>
+            <Button onClick={() => refetch()} variant="outline">
+              {t('common.retry')}
+            </Button>
+          </div>
+        )}
+        <IonList className="payments-list">
+          {Object.entries(groupedPayments).map(([date, datePayments]) => (
+            <IonItemGroup key={date} className="payments-day">
+              <IonItemDivider color="light" sticky>
+                <IonLabel>
+                  <h2 style={{ fontWeight: '600' }}>{date}</h2>
+                </IonLabel>
+              </IonItemDivider>
+              <div className="workspace-grid payments-grid">
+                {datePayments.map((payment) => (
+                  <IonItem key={payment.id} className="workspace-record payment-record">
+                    <IonLabel>
+                      <div className="payment-record-body">
+                        <div>
+                          <h2>{payment.customer?.name || t('common.customer')}</h2>
+                          <p>
+                            {new Date(payment.created_at).toLocaleString(
+                              i18n?.language || 'en-IN',
+                              {
+                                dateStyle: 'medium',
+                                timeStyle: 'short',
+                              }
+                            )}
+                          </p>
+                          <p>{paymentModeLabels[payment.payment_mode] || payment.payment_mode}</p>
+                        </div>
+                        <strong>{formatCurrency(payment.amount)}</strong>
+                      </div>
+                    </IonLabel>
+                  </IonItem>
+                ))}
+              </div>
+            </IonItemGroup>
+          ))}
+        </IonList>
+      </>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('payments.title')} />
@@ -241,76 +320,7 @@ export const PaymentsPage: React.FC = () => {
             onChange={setPaymentSearch}
             placeholder={t('payments.searchPayments')}
           />
-          {isLoading ? (
-            <div className="workspace-state" role="status" aria-live="polite">
-              <p>{t('common.loading')}</p>
-            </div>
-          ) : isError && payments.length === 0 ? (
-            <div className="workspace-state">
-              <p>{t('payments.loadError')}</p>
-              <Button onClick={() => refetch()} variant="outline">
-                {t('common.retry')}
-              </Button>
-            </div>
-          ) : filteredPayments.length === 0 ? (
-            <EmptyState
-              message={t('payments.noPayments')}
-              action={
-                <Button onClick={() => setShowModal(true)}>
-                  <IonIcon icon={add} className="mr-2" />
-                  {t('payments.recordPayment')}
-                </Button>
-              }
-            />
-          ) : (
-            <>
-              {isError && (
-                <div className="payments-stale-warning" role="status">
-                  <span>{t('payments.refreshWarning')}</span>
-                  <Button onClick={() => refetch()} variant="outline">
-                    {t('common.retry')}
-                  </Button>
-                </div>
-              )}
-              <IonList className="payments-list">
-                {Object.entries(groupedPayments).map(([date, datePayments]) => (
-                  <IonItemGroup key={date} className="payments-day">
-                    <IonItemDivider color="light" sticky>
-                      <IonLabel>
-                        <h2 style={{ fontWeight: '600' }}>{date}</h2>
-                      </IonLabel>
-                    </IonItemDivider>
-                    <div className="workspace-grid payments-grid">
-                      {datePayments.map((payment) => (
-                        <IonItem key={payment.id} className="workspace-record payment-record">
-                          <IonLabel>
-                            <div className="payment-record-body">
-                              <div>
-                                <h2>{payment.customer?.name || t('common.customer')}</h2>
-                                <p>
-                                  {new Date(payment.created_at).toLocaleString(
-                                    i18n?.language || 'en-IN',
-                                    {
-                                      dateStyle: 'medium',
-                                      timeStyle: 'short',
-                                    }
-                                  )}
-                                </p>
-                                <p>
-                                  {paymentModeLabels[payment.payment_mode] || payment.payment_mode}
-                                </p>
-                              </div>
-                              <strong>{formatCurrency(payment.amount)}</strong>
-                            </div>
-                          </IonLabel>
-                        </IonItem>
-                      ))}
-                    </div>
-                  </IonItemGroup>
-                ))}
-              </IonList>
-            </>
-          )}
+          {renderPayments()}
         </div>
 
         {/* FAB Button */}
