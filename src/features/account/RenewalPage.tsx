@@ -73,6 +73,47 @@ export const RenewalPage: React.FC = () => {
     }
   };
 
+  const renderRenewals = () => {
+    if (renewals.isLoading) {
+      return (
+        <p className="mt-3" role="status">
+          {t('common.loading')}
+        </p>
+      );
+    }
+    if (renewals.isError) {
+      return (
+        <p className="mt-3" role="alert">
+          {t('renewal.loadFailed')}
+        </p>
+      );
+    }
+    if (!renewals.data?.length) {
+      return <p className="mt-3">{t('renewal.empty')}</p>;
+    }
+    return (
+      <div className="mt-3 space-y-3">
+        {renewals.data.map((renewal) => (
+          <article key={renewal.id} className="rounded-xl border p-4">
+            <div className="flex flex-wrap justify-between gap-2">
+              <strong>
+                {renewal.plan.name} · {renewal.billingCycle}
+              </strong>
+              <span>{t(`renewal.status.${renewal.status}`)}</span>
+            </div>
+            <p className="mt-1 text-sm">
+              {renewal.provider} · {renewal.transactionReference}
+            </p>
+            {renewal.decisionReason ? (
+              <p className="mt-2 text-sm">
+                {t('renewal.reason', { reason: renewal.decisionReason })}
+              </p>
+            ) : null}
+          </article>
+        ))}
+      </div>
+    );
+  };
   return (
     <IonPage>
       <IonContent className="ion-padding">
@@ -233,38 +274,7 @@ export const RenewalPage: React.FC = () => {
                 {t('common.refresh')}
               </button>
             </div>
-            {renewals.isLoading ? (
-              <p className="mt-3" role="status">
-                {t('common.loading')}
-              </p>
-            ) : renewals.isError ? (
-              <p className="mt-3" role="alert">
-                {t('renewal.loadFailed')}
-              </p>
-            ) : !renewals.data?.length ? (
-              <p className="mt-3">{t('renewal.empty')}</p>
-            ) : (
-              <div className="mt-3 space-y-3">
-                {renewals.data.map((renewal) => (
-                  <article key={renewal.id} className="rounded-xl border p-4">
-                    <div className="flex flex-wrap justify-between gap-2">
-                      <strong>
-                        {renewal.plan.name} · {renewal.billingCycle}
-                      </strong>
-                      <span>{t(`renewal.status.${renewal.status}`)}</span>
-                    </div>
-                    <p className="mt-1 text-sm">
-                      {renewal.provider} · {renewal.transactionReference}
-                    </p>
-                    {renewal.decisionReason ? (
-                      <p className="mt-2 text-sm">
-                        {t('renewal.reason', { reason: renewal.decisionReason })}
-                      </p>
-                    ) : null}
-                  </article>
-                ))}
-              </div>
-            )}
+            {renderRenewals()}
           </section>
           <Link className="inline-block text-[var(--ion-color-primary)]" to={ROUTES.ACCOUNT}>
             {t('renewal.back')}

@@ -3,6 +3,12 @@ export const BARCODE_LABELS_PER_PAGE = 21;
 export const EXTENDED_LABELS_PER_PAGE = 15;
 export const QR_LABELS_PER_PAGE = 12;
 
+export const barcodeLabelLayout = {
+  standard: { heightMm: 35, perPage: BARCODE_LABELS_PER_PAGE },
+  extended: { heightMm: 50, perPage: EXTENDED_LABELS_PER_PAGE },
+  qr: { heightMm: 65, perPage: QR_LABELS_PER_PAGE },
+} as const;
+
 export const paginateBarcodeCopies = (
   copies: number,
   pageSize = BARCODE_LABELS_PER_PAGE

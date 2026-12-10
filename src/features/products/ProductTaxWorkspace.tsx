@@ -321,39 +321,50 @@ export default function ProductTaxWorkspace({ onClose }: Readonly<{ onClose: () 
                   {row.productName}
                   <small>{[row.sku, row.brand, row.size].filter(Boolean).join(' · ')}</small>
                 </th>
-                {keys.map((key) => (
-                  <td key={key}>
-                    {key === 'uqcCode' ? (
-                      <SelectionControl
-                        error={invalidFields[row.variantId]?.[key]}
-                        aria-label={[t(`taxWorkspace.${key}`), row.sku ?? row.variantId].join(' ')}
-                        disabled={busy || !!review || isFetching}
-                        value={(drafts[row.variantId] ?? taxDraft(row.values))[key]}
-                        onChange={(event) => edit(row.variantId, key, event.target.value)}
-                      >
-                        <option value="">{t('taxWorkspace.notSet')}</option>
-                        {uqcCodes.map((code) => (
-                          <option key={code}>{code}</option>
-                        ))}
-                      </SelectionControl>
-                    ) : (
-                      <FieldFeedback error={invalidFields[row.variantId]?.[key]}>
-                        <input
+                {keys.map((key) => {
+                  const taxInputMode = () => {
+                    if (key === 'hsnCode') {
+                      return 'numeric';
+                    }
+                    if (key === 'unitLabel') {
+                      return 'text';
+                    }
+                    return 'decimal';
+                  };
+                  return (
+                    <td key={key}>
+                      {key === 'uqcCode' ? (
+                        <SelectionControl
+                          error={invalidFields[row.variantId]?.[key]}
                           aria-label={[t(`taxWorkspace.${key}`), row.sku ?? row.variantId].join(
                             ' '
                           )}
-                          inputMode={
-                            key === 'hsnCode' ? 'numeric' : key === 'unitLabel' ? 'text' : 'decimal'
-                          }
                           disabled={busy || !!review || isFetching}
                           value={(drafts[row.variantId] ?? taxDraft(row.values))[key]}
-                          placeholder={t('taxWorkspace.notSet')}
                           onChange={(event) => edit(row.variantId, key, event.target.value)}
-                        />
-                      </FieldFeedback>
-                    )}
-                  </td>
-                ))}
+                        >
+                          <option value="">{t('taxWorkspace.notSet')}</option>
+                          {uqcCodes.map((code) => (
+                            <option key={code}>{code}</option>
+                          ))}
+                        </SelectionControl>
+                      ) : (
+                        <FieldFeedback error={invalidFields[row.variantId]?.[key]}>
+                          <input
+                            aria-label={[t(`taxWorkspace.${key}`), row.sku ?? row.variantId].join(
+                              ' '
+                            )}
+                            inputMode={taxInputMode()}
+                            disabled={busy || !!review || isFetching}
+                            value={(drafts[row.variantId] ?? taxDraft(row.values))[key]}
+                            placeholder={t('taxWorkspace.notSet')}
+                            onChange={(event) => edit(row.variantId, key, event.target.value)}
+                          />
+                        </FieldFeedback>
+                      )}
+                    </td>
+                  );
+                })}
                 <td>
                   {row.missing.length
                     ? row.missing.map((fact) => t(`taxWorkspace.missing.${fact}`)).join(', ')

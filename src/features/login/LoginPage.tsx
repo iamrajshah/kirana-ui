@@ -88,6 +88,15 @@ export const LoginPage: React.FC = () => {
     []
   );
 
+  const loginErrorMessage = (reason: unknown) => {
+    const details = reason && typeof reason === 'object' ? (reason as { status?: unknown }) : null;
+    const message = details && apiErrorMessage(details, '', true);
+    if (message) return message;
+    if (details?.status === 401) return t('auth.invalidCredentials');
+    if (details?.status === 500) return t('auth.serverError');
+    return t(navigator.onLine ? 'auth.loginError' : 'auth.networkError');
+  };
+
   const handleLogin = async (replaceDeviceId?: string) => {
     setError('');
 
@@ -97,9 +106,8 @@ export const LoginPage: React.FC = () => {
     }
 
     try {
-      const credentials = isValidEmail(emailOrPhone)
-        ? { email: emailOrPhone, password }
-        : isValidPhone(emailOrPhone)
+      const credentials =
+        isValidPhone(emailOrPhone) && !isValidEmail(emailOrPhone)
           ? { phone: emailOrPhone, password }
           : { email: emailOrPhone, password };
 
@@ -123,25 +131,7 @@ export const LoginPage: React.FC = () => {
       }
     } catch (err: unknown) {
       if (handleDeviceLimit(err, (deviceId) => handleLogin(deviceId))) return;
-      // Handle different error types
-      let errorMessage = t('auth.loginError');
-      const details =
-        err && typeof err === 'object'
-          ? (err as { data?: { message?: unknown }; message?: unknown; status?: unknown })
-          : null;
-      const parsedMessage = details ? apiErrorMessage(details, '', true) : '';
-
-      if (parsedMessage) {
-        errorMessage = parsedMessage;
-      } else if (details?.status === 401) {
-        errorMessage = t('auth.invalidCredentials');
-      } else if (details?.status === 500) {
-        errorMessage = t('auth.serverError');
-      } else if (!navigator.onLine) {
-        errorMessage = t('auth.networkError');
-      }
-
-      setError(errorMessage);
+      setError(loginErrorMessage(err));
     }
   };
 
@@ -250,6 +240,41 @@ export const LoginPage: React.FC = () => {
     [t]
   );
 
+  const renderProductInformation = () => {
+    if (isIOSStoreBuild) {
+      return <p className="text-sm text-[var(--ion-color-medium)]">{t('auth.storeSignInHelp')}</p>;
+    }
+    if (productInformation) {
+      return (
+        <GoogleSignInButton
+          onCredential={handleGoogleCredential}
+          onCancel={handleGoogleCancel}
+          onError={handleGoogleError}
+        />
+      );
+    }
+    return (
+      <div
+        role={isProductInformationLoading || isProductInformationFetching ? 'status' : 'alert'}
+        className="rounded border p-3 text-sm"
+      >
+        <p>
+          {isProductInformationLoading || isProductInformationFetching
+            ? t('auth.googleLegalLoading')
+            : t('auth.googleLegalUnavailable')}
+        </p>
+        {!isProductInformationLoading && !isProductInformationFetching && (
+          <button
+            type="button"
+            className="mt-2 font-semibold"
+            onClick={() => void refetchProductInformation()}
+          >
+            {t('common.retry')}
+          </button>
+        )}
+      </div>
+    );
+  };
   return (
     <IonPage>
       <IonContent className="ion-padding">
@@ -372,37 +397,7 @@ export const LoginPage: React.FC = () => {
                   }}
                 />
               )}
-              {isIOSStoreBuild ? (
-                <p className="text-sm text-[var(--ion-color-medium)]">{t('auth.storeSignInHelp')}</p>
-              ) : productInformation ? (
-                <GoogleSignInButton
-                  onCredential={handleGoogleCredential}
-                  onCancel={handleGoogleCancel}
-                  onError={handleGoogleError}
-                />
-              ) : (
-                <div
-                  role={
-                    isProductInformationLoading || isProductInformationFetching ? 'status' : 'alert'
-                  }
-                  className="rounded border p-3 text-sm"
-                >
-                  <p>
-                    {isProductInformationLoading || isProductInformationFetching
-                      ? t('auth.googleLegalLoading')
-                      : t('auth.googleLegalUnavailable')}
-                  </p>
-                  {!isProductInformationLoading && !isProductInformationFetching && (
-                    <button
-                      type="button"
-                      className="mt-2 font-semibold"
-                      onClick={() => void refetchProductInformation()}
-                    >
-                      {t('common.retry')}
-                    </button>
-                  )}
-                </div>
-              )}
+              {renderProductInformation()}
               {isGoogleLoading && <p role="status">{t('auth.googleLoading')}</p>}
               {identityOutcome && (
                 <p role="status" className="mt-3 text-sm">

@@ -4,12 +4,7 @@ import { registerReceiptFonts } from '../invoices/receipt/pdfFonts';
 import { PdfText as Text } from '../invoices/receipt/PdfText';
 import type { BarcodeLabelProps } from './ProductBarcodeLabelModal';
 import { encodeEan13 } from './ean13';
-import {
-  BARCODE_LABELS_PER_PAGE,
-  EXTENDED_LABELS_PER_PAGE,
-  QR_LABELS_PER_PAGE,
-  paginateBarcodeCopies,
-} from './barcodePrintLayout';
+import { barcodeLabelLayout, paginateBarcodeCopies } from './barcodePrintLayout';
 
 const mm = (value: number) => (value * 72) / 25.4;
 
@@ -23,14 +18,9 @@ export const renderBarcodeLabelPdf = async (
   }
   registerReceiptFonts();
   const qr = label.format === 'qr';
-  const extended = label.format === 'extended';
-  const height = mm(qr ? 65 : extended ? 50 : 35);
-  const pageSize = qr
-    ? QR_LABELS_PER_PAGE
-    : extended
-      ? EXTENDED_LABELS_PER_PAGE
-      : BARCODE_LABELS_PER_PAGE;
-  const pages = paginateBarcodeCopies(copies, pageSize);
+  const layout = barcodeLabelLayout[label.format ?? 'standard'];
+  const height = mm(layout.heightMm);
+  const pages = paginateBarcodeCopies(copies, layout.perPage);
   const line = { fontSize: 4.5, lineHeight: 1, maxLines: 1 as const };
   return pdf(
     <Document title={label.productName}>

@@ -164,14 +164,17 @@ export const DashboardPage: React.FC = () => {
     </div>
   );
 
-  const renderMoneyGroup = (group: DashboardDecisionGroup<CustomerCreditDecision>) => (
-    <section className="dashboard-decision-group" aria-labelledby="dashboard-money-decisions">
-      <h3 id="dashboard-money-decisions">{t('dashboard.decisionInbox.money.title')}</h3>
-      {!group.available ? (
-        renderUnavailableGroup('money')
-      ) : group.records.length === 0 ? (
-        <p className="dashboard-decision-empty">{t('dashboard.decisionInbox.money.empty')}</p>
-      ) : (
+  const renderMoneyGroup = (group: DashboardDecisionGroup<CustomerCreditDecision>) => {
+    const renderMoneyRecords = () => {
+      if (!group.available) {
+        return renderUnavailableGroup('money');
+      }
+      if (group.records.length === 0) {
+        return (
+          <p className="dashboard-decision-empty">{t('dashboard.decisionInbox.money.empty')}</p>
+        );
+      }
+      return (
         <div className="dashboard-decision-list">
           {group.records.map((decision) => (
             <article
@@ -196,18 +199,27 @@ export const DashboardPage: React.FC = () => {
             </article>
           ))}
         </div>
-      )}
-    </section>
-  );
+      );
+    };
+    return (
+      <section className="dashboard-decision-group" aria-labelledby="dashboard-money-decisions">
+        <h3 id="dashboard-money-decisions">{t('dashboard.decisionInbox.money.title')}</h3>
+        {renderMoneyRecords()}
+      </section>
+    );
+  };
 
-  const renderStockGroup = (group: DashboardDecisionGroup<LowStockDecision>) => (
-    <section className="dashboard-decision-group" aria-labelledby="dashboard-stock-decisions">
-      <h3 id="dashboard-stock-decisions">{t('dashboard.decisionInbox.stock.title')}</h3>
-      {!group.available ? (
-        renderUnavailableGroup('stock')
-      ) : group.records.length === 0 ? (
-        <p className="dashboard-decision-empty">{t('dashboard.decisionInbox.stock.empty')}</p>
-      ) : (
+  const renderStockGroup = (group: DashboardDecisionGroup<LowStockDecision>) => {
+    const renderStockRecords = () => {
+      if (!group.available) {
+        return renderUnavailableGroup('stock');
+      }
+      if (group.records.length === 0) {
+        return (
+          <p className="dashboard-decision-empty">{t('dashboard.decisionInbox.stock.empty')}</p>
+        );
+      }
+      return (
         <div className="dashboard-decision-list">
           {group.records.map((decision) => (
             <article
@@ -231,9 +243,13 @@ export const DashboardPage: React.FC = () => {
               <p>{t('dashboard.decisionInbox.stock.reason')}</p>
               {user?.roles.includes('OWNER') &&
                 decision.reason.low_stock_threshold > decision.reason.quantity && (
-                  <p>{t('dashboard.decisionInbox.stock.suggestedUnits', {
-                    quantity: formatNumber(decision.reason.low_stock_threshold - decision.reason.quantity),
-                  })}</p>
+                  <p>
+                    {t('dashboard.decisionInbox.stock.suggestedUnits', {
+                      quantity: formatNumber(
+                        decision.reason.low_stock_threshold - decision.reason.quantity
+                      ),
+                    })}
+                  </p>
                 )}
               <button
                 type="button"
@@ -244,18 +260,27 @@ export const DashboardPage: React.FC = () => {
             </article>
           ))}
         </div>
-      )}
-    </section>
-  );
+      );
+    };
+    return (
+      <section className="dashboard-decision-group" aria-labelledby="dashboard-stock-decisions">
+        <h3 id="dashboard-stock-decisions">{t('dashboard.decisionInbox.stock.title')}</h3>
+        {renderStockRecords()}
+      </section>
+    );
+  };
 
-  const renderHeldGroup = (group: DashboardDecisionGroup<HeldBillAttentionDecision>) => (
-    <section className="dashboard-decision-group" aria-labelledby="dashboard-held-decisions">
-      <h3 id="dashboard-held-decisions">{t('dashboard.decisionInbox.held.title')}</h3>
-      {!group.available ? (
-        renderUnavailableGroup('held')
-      ) : group.records.length === 0 ? (
-        <p className="dashboard-decision-empty">{t('dashboard.decisionInbox.held.empty')}</p>
-      ) : (
+  const renderHeldGroup = (group: DashboardDecisionGroup<HeldBillAttentionDecision>) => {
+    const renderHeldRecords = () => {
+      if (!group.available) {
+        return renderUnavailableGroup('held');
+      }
+      if (group.records.length === 0) {
+        return (
+          <p className="dashboard-decision-empty">{t('dashboard.decisionInbox.held.empty')}</p>
+        );
+      }
+      return (
         <div className="dashboard-decision-list">
           {group.records.map((decision) => (
             <article
@@ -293,9 +318,15 @@ export const DashboardPage: React.FC = () => {
             </article>
           ))}
         </div>
-      )}
-    </section>
-  );
+      );
+    };
+    return (
+      <section className="dashboard-decision-group" aria-labelledby="dashboard-held-decisions">
+        <h3 id="dashboard-held-decisions">{t('dashboard.decisionInbox.held.title')}</h3>
+        {renderHeldRecords()}
+      </section>
+    );
+  };
 
   const renderOwnerInsights = () => {
     const insight = stats?.insights?.owner;
@@ -496,6 +527,104 @@ export const DashboardPage: React.FC = () => {
     );
   };
 
+  const renderDashboard = () => {
+    if (isLoading && !stats) {
+      return (
+        <div className="workspace-state" role="status">
+          {t('common.loading')}
+        </div>
+      );
+    }
+    if (!stats) {
+      return (
+        <div className="workspace-state dashboard-error" role="alert">
+          <p>{t('dashboard.statsUnavailable')}</p>
+          <button type="button" onClick={() => void refetch()}>
+            {t('dashboard.retry')}
+          </button>
+        </div>
+      );
+    }
+    return (
+      <>
+        {stats.insights?.scope === 'OWNER' && renderOwnerInsights()}
+        {stats.insights?.scope === 'MANAGER' && renderManagerInsights()}
+        {stats.insights?.scope === 'CASHIER' && renderCashierInsights()}
+        {canTrackExpiry && expiryResponse?.data && (
+          <button
+            type="button"
+            className="dashboard-expiry-alert"
+            onClick={() => history.push(ROUTES.EXPIRY_ALERTS)}
+          >
+            <span>
+              <strong>{t('expiry.dashboardTitle')}</strong>
+              <small>{t('expiry.dashboardHint')}</small>
+            </span>
+            <span>
+              <strong>{formatNumber(expiryResponse.data.summary.expiredBatches)}</strong>
+              <small>{t('expiry.expired')}</small>
+            </span>
+            <span>
+              <strong>{formatNumber(expiryResponse.data.summary.nearExpiryBatches)}</strong>
+              <small>{t('expiry.nearExpiry')}</small>
+            </span>
+          </button>
+        )}
+        {canTrackExpiry && expiryError && (
+          <div className="dashboard-expiry-unavailable" role="status">
+            {t('expiry.dashboardUnavailable')}
+          </div>
+        )}
+        {canSeeDecisionInbox && (
+          <section
+            className="dashboard-decision-inbox"
+            aria-labelledby="dashboard-decision-inbox-title"
+          >
+            <div className="dashboard-decision-inbox__header">
+              <div>
+                <h2 id="dashboard-decision-inbox-title">{t('dashboard.decisionInbox.title')}</h2>
+                <p>{t('dashboard.decisionInbox.subtitle')}</p>
+              </div>
+            </div>
+            {!stats.decision_inbox ? (
+              <div
+                className="dashboard-decision-state dashboard-decision-state--inbox"
+                role="alert"
+              >
+                <p>{t('dashboard.decisionInbox.unavailable')}</p>
+                <button type="button" onClick={() => void refetch()}>
+                  {t('dashboard.retry')}
+                </button>
+              </div>
+            ) : (
+              <div className="dashboard-decision-groups">
+                {renderMoneyGroup(stats.decision_inbox.money_to_collect)}
+                {renderStockGroup(stats.decision_inbox.low_stock)}
+                {renderHeldGroup(stats.decision_inbox.held_bills)}
+              </div>
+            )}
+          </section>
+        )}
+        {!isCashierOnly && (
+          <>
+            <section
+              className="dashboard-priorities"
+              data-testid="dashboard-priorities"
+              aria-label={t('dashboard.title')}
+            >
+              {priorityMetrics.map(renderMetric)}
+            </section>
+            <section className="dashboard-secondary" aria-labelledby="dashboard-secondary-title">
+              <h2 id="dashboard-secondary-title">{t('dashboard.moreMetrics')}</h2>
+              <div className="workspace-grid dashboard-secondary-grid">
+                {otherMetrics.map(renderMetric)}
+              </div>
+            </section>
+          </>
+        )}
+      </>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('dashboard.title')} />
@@ -534,101 +663,7 @@ export const DashboardPage: React.FC = () => {
             </div>
           )}
 
-          {isLoading && !stats ? (
-            <div className="workspace-state" role="status">
-              {t('common.loading')}
-            </div>
-          ) : !stats ? (
-            <div className="workspace-state dashboard-error" role="alert">
-              <p>{t('dashboard.statsUnavailable')}</p>
-              <button type="button" onClick={() => void refetch()}>
-                {t('dashboard.retry')}
-              </button>
-            </div>
-          ) : (
-            <>
-              {stats.insights?.scope === 'OWNER' && renderOwnerInsights()}
-              {stats.insights?.scope === 'MANAGER' && renderManagerInsights()}
-              {stats.insights?.scope === 'CASHIER' && renderCashierInsights()}
-              {canTrackExpiry && expiryResponse?.data && (
-                <button
-                  type="button"
-                  className="dashboard-expiry-alert"
-                  onClick={() => history.push(ROUTES.EXPIRY_ALERTS)}
-                >
-                  <span>
-                    <strong>{t('expiry.dashboardTitle')}</strong>
-                    <small>{t('expiry.dashboardHint')}</small>
-                  </span>
-                  <span>
-                    <strong>{formatNumber(expiryResponse.data.summary.expiredBatches)}</strong>
-                    <small>{t('expiry.expired')}</small>
-                  </span>
-                  <span>
-                    <strong>{formatNumber(expiryResponse.data.summary.nearExpiryBatches)}</strong>
-                    <small>{t('expiry.nearExpiry')}</small>
-                  </span>
-                </button>
-              )}
-              {canTrackExpiry && expiryError && (
-                <div className="dashboard-expiry-unavailable" role="status">
-                  {t('expiry.dashboardUnavailable')}
-                </div>
-              )}
-              {canSeeDecisionInbox && (
-                <section
-                  className="dashboard-decision-inbox"
-                  aria-labelledby="dashboard-decision-inbox-title"
-                >
-                  <div className="dashboard-decision-inbox__header">
-                    <div>
-                      <h2 id="dashboard-decision-inbox-title">
-                        {t('dashboard.decisionInbox.title')}
-                      </h2>
-                      <p>{t('dashboard.decisionInbox.subtitle')}</p>
-                    </div>
-                  </div>
-                  {!stats.decision_inbox ? (
-                    <div
-                      className="dashboard-decision-state dashboard-decision-state--inbox"
-                      role="alert"
-                    >
-                      <p>{t('dashboard.decisionInbox.unavailable')}</p>
-                      <button type="button" onClick={() => void refetch()}>
-                        {t('dashboard.retry')}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="dashboard-decision-groups">
-                      {renderMoneyGroup(stats.decision_inbox.money_to_collect)}
-                      {renderStockGroup(stats.decision_inbox.low_stock)}
-                      {renderHeldGroup(stats.decision_inbox.held_bills)}
-                    </div>
-                  )}
-                </section>
-              )}
-              {!isCashierOnly && (
-                <>
-                  <section
-                    className="dashboard-priorities"
-                    data-testid="dashboard-priorities"
-                    aria-label={t('dashboard.title')}
-                  >
-                    {priorityMetrics.map(renderMetric)}
-                  </section>
-                  <section
-                    className="dashboard-secondary"
-                    aria-labelledby="dashboard-secondary-title"
-                  >
-                    <h2 id="dashboard-secondary-title">{t('dashboard.moreMetrics')}</h2>
-                    <div className="workspace-grid dashboard-secondary-grid">
-                      {otherMetrics.map(renderMetric)}
-                    </div>
-                  </section>
-                </>
-              )}
-            </>
-          )}
+          {renderDashboard()}
         </main>
       </IonContent>
     </IonPage>

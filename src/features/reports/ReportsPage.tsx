@@ -34,6 +34,7 @@ import {
   useGetPurchaseTrendQuery,
 } from '@core/api/reportsApi';
 import type {
+  ReportFirmScopeParams,
   SupplierOutstanding,
   PurchaseRegister,
   SupplierLedgerSummary,
@@ -88,6 +89,15 @@ const firmScopedReports = new Set<ReportId>([
   'purchaseTrend',
 ]);
 
+function reportRows<Row, Key extends string>(
+  payload: Row[] | Partial<Record<Key, Row[]>> | undefined,
+  key: Key
+): Row[] {
+  if (Array.isArray(payload)) return payload;
+  const rows = payload?.[key];
+  return Array.isArray(rows) ? rows : [];
+}
+
 export const ReportsPage: React.FC = () => {
   const { t } = useTranslation();
   const history = useHistory();
@@ -130,12 +140,16 @@ export const ReportsPage: React.FC = () => {
   const [selectedFirmId, setSelectedFirmId] = useState('');
   const [selectedReport, setSelectedReport] = useState<ReportId>('sales');
   const effectiveFirm = selectedFirmId || defaultFirmId;
-  const firmScope =
-    supportsFirmScope && firmScopedReports.has(selectedReport)
-      ? effectiveFirm === 'CONSOLIDATED'
-        ? { scope: 'CONSOLIDATED' as const }
-        : { firmId: effectiveFirm || undefined, scope: 'FIRM' as const }
-      : {};
+  let firmScope: ReportFirmScopeParams;
+  if (supportsFirmScope && firmScopedReports.has(selectedReport)) {
+    if (effectiveFirm === 'CONSOLIDATED') {
+      firmScope = { scope: 'CONSOLIDATED' as const };
+    } else {
+      firmScope = { firmId: effectiveFirm || undefined, scope: 'FIRM' as const };
+    }
+  } else {
+    firmScope = {};
+  }
 
   // Pagination state
   const [supplierOutstandingPage, setSupplierOutstandingPage] = useState(1);
@@ -329,11 +343,7 @@ export const ReportsPage: React.FC = () => {
 
     // Backend returns ApiResponse with data array or { breakdown: [...] }
     const responseData = salesData?.data;
-    const salesBreakdown = Array.isArray(responseData)
-      ? responseData
-      : Array.isArray(responseData?.breakdown)
-        ? responseData.breakdown
-        : [];
+    const salesBreakdown = reportRows(responseData, 'breakdown');
 
     if (salesBreakdown.length === 0) return <EmptyState message={t('reports.noSalesData')} />;
 
@@ -368,11 +378,7 @@ export const ReportsPage: React.FC = () => {
 
     // Backend returns ApiResponse with data array or { summary: {...}, customers: [...] }
     const responseData = outstandingData?.data;
-    const customers = Array.isArray(responseData)
-      ? responseData
-      : Array.isArray(responseData?.customers)
-        ? responseData.customers
-        : [];
+    const customers = reportRows(responseData, 'customers');
     const summary = responseData && !Array.isArray(responseData) ? responseData.summary : null;
     const finalSummary = summary || {
       total: customers.reduce((sum, c) => sum + (c.outstanding_balance || 0), 0),
@@ -416,11 +422,7 @@ export const ReportsPage: React.FC = () => {
 
     // Backend returns ApiResponse with data array or { summary: {...}, items: [...] }
     const responseData = inventoryData?.data;
-    const inventory = Array.isArray(responseData)
-      ? responseData
-      : Array.isArray(responseData?.items)
-        ? responseData.items
-        : [];
+    const inventory = reportRows(responseData, 'items');
     const summary = responseData && !Array.isArray(responseData) ? responseData.summary : null;
     const finalSummary = summary || {
       total_items: inventory.length,
@@ -561,11 +563,7 @@ export const ReportsPage: React.FC = () => {
 
     // Backend returns ApiResponse with data array or { products: [...] }
     const responseData = topSellingData?.data;
-    const products = Array.isArray(responseData)
-      ? responseData
-      : Array.isArray(responseData?.products)
-        ? responseData.products
-        : [];
+    const products = reportRows(responseData, 'products');
     if (products.length === 0) return <EmptyState message={t('reports.noSalesData')} />;
 
     return (
@@ -714,41 +712,47 @@ export const ReportsPage: React.FC = () => {
         )}
 
         <IonList>
-          {purchases.map((purchase) => (
-            <IonItem key={purchase.id} button routerLink={`/purchases/${purchase.id}`}>
-              <IonLabel>
-                <h2 className="font-semibold">{purchase.invoice_number}</h2>
-                <p className="text-sm text-gray-600">
-                  {purchase.supplier_name} · {purchase.supplier_phone}
-                </p>
-                <p className="text-xs text-gray-500">
-                  {new Date(purchase.invoice_date).toLocaleDateString()} · {purchase.item_count}{' '}
-                  {t('reports.items')}
-                </p>
-              </IonLabel>
-              <div slot="end" className="text-right">
-                <div className="font-bold text-lg">{formatCurrency(purchase.total_amount)}</div>
-                {purchase.pending_amount > 0 && (
-                  <div className="text-sm" style={{ color: 'var(--ion-color-danger)' }}>
-                    {t('reports.pendingShort')} {formatCurrency(purchase.pending_amount)}
+          {purchases.map((purchase) => {
+            const purchaseStatusColor = () => {
+              if (purchase.status === 'PAID') {
+                return 'var(--ion-color-success)';
+              }
+              if (purchase.status === 'PARTIAL') {
+                return 'var(--ion-color-warning)';
+              }
+              return 'var(--ion-color-danger)';
+            };
+            return (
+              <IonItem key={purchase.id} button routerLink={`/purchases/${purchase.id}`}>
+                <IonLabel>
+                  <h2 className="font-semibold">{purchase.invoice_number}</h2>
+                  <p className="text-sm text-gray-600">
+                    {purchase.supplier_name} · {purchase.supplier_phone}
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    {new Date(purchase.invoice_date).toLocaleDateString()} · {purchase.item_count}{' '}
+                    {t('reports.items')}
+                  </p>
+                </IonLabel>
+                <div slot="end" className="text-right">
+                  <div className="font-bold text-lg">{formatCurrency(purchase.total_amount)}</div>
+                  {purchase.pending_amount > 0 && (
+                    <div className="text-sm" style={{ color: 'var(--ion-color-danger)' }}>
+                      {t('reports.pendingShort')} {formatCurrency(purchase.pending_amount)}
+                    </div>
+                  )}
+                  <div
+                    className="text-xs mt-1"
+                    style={{
+                      color: purchaseStatusColor(),
+                    }}
+                  >
+                    {purchase.status}
                   </div>
-                )}
-                <div
-                  className="text-xs mt-1"
-                  style={{
-                    color:
-                      purchase.status === 'PAID'
-                        ? 'var(--ion-color-success)'
-                        : purchase.status === 'PARTIAL'
-                          ? 'var(--ion-color-warning)'
-                          : 'var(--ion-color-danger)',
-                  }}
-                >
-                  {purchase.status}
                 </div>
-              </div>
-            </IonItem>
-          ))}
+              </IonItem>
+            );
+          })}
         </IonList>
 
         <IonInfiniteScroll threshold="50%" onIonInfinite={loadMore} disabled={!hasMore}>

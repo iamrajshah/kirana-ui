@@ -319,6 +319,15 @@ const SupplierLedgerPage: React.FC = () => {
     }
   };
 
+  const balanceTone = () => {
+    if (balance > 0) {
+      return ` ${t('suppliers.ledger.payable')}`;
+    }
+    if (balance < 0) {
+      return ` ${t('suppliers.ledger.advance')}`;
+    }
+    return '';
+  };
   return (
     <IonPage>
       <IonHeader>
@@ -363,32 +372,35 @@ const SupplierLedgerPage: React.FC = () => {
                       <div className="summary-label">{t('suppliers.ledger.currentBalance')}</div>
                       <div className={`summary-value balance ${balance > 0 ? 'credit' : 'debit'}`}>
                         {formatCurrency(Math.abs(balance))}
-                        {balance > 0
-                          ? ` ${t('suppliers.ledger.payable')}`
-                          : balance < 0
-                            ? ` ${t('suppliers.ledger.advance')}`
-                            : ''}
+                        {balanceTone()}
                       </div>
                     </div>
                   </IonCol>
                 </IonRow>
               </IonGrid>
-              {(firmBalances || []).map((item) => (
-                <div key={item.firm_id} className="summary-item" style={{ marginTop: '8px' }}>
-                  <div className="summary-label">
-                    {item.firm.display_name}
-                    {!item.firm.is_active ? ` (${t('firms.inactive')})` : ''}
+              {(firmBalances || []).map((item) => {
+                const ledgerBalanceTone = () => {
+                  if (item.balance > 0) {
+                    return ` ${t('suppliers.ledger.payable')}`;
+                  }
+                  if (item.balance < 0) {
+                    return ` ${t('suppliers.ledger.advance')}`;
+                  }
+                  return '';
+                };
+                return (
+                  <div key={item.firm_id} className="summary-item" style={{ marginTop: '8px' }}>
+                    <div className="summary-label">
+                      {item.firm.display_name}
+                      {!item.firm.is_active ? ` (${t('firms.inactive')})` : ''}
+                    </div>
+                    <div className={`summary-value ${item.balance > 0 ? 'credit' : 'debit'}`}>
+                      {formatCurrency(Math.abs(item.balance))}
+                      {ledgerBalanceTone()}
+                    </div>
                   </div>
-                  <div className={`summary-value ${item.balance > 0 ? 'credit' : 'debit'}`}>
-                    {formatCurrency(Math.abs(item.balance))}
-                    {item.balance > 0
-                      ? ` ${t('suppliers.ledger.payable')}`
-                      : item.balance < 0
-                        ? ` ${t('suppliers.ledger.advance')}`
-                        : ''}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
             <div style={{ marginTop: '16px' }}>
               <label style={{ display: 'block', marginBottom: '8px', fontWeight: 500 }}>

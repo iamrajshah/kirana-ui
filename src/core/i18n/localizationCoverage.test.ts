@@ -109,6 +109,28 @@ const hardCodedCopy = () => {
       }
     };
 
+    const inspectCall = (node: ts.CallExpression) => {
+      const name = node.expression.getText(source);
+      if (
+        (name === 't' || name === 'i18n.t') &&
+        node.arguments[0] &&
+        ts.isStringLiteral(node.arguments[0]) &&
+        !englishKeys.has(node.arguments[0].text)
+      ) {
+        record(node.arguments[0], `Missing translation key: ${node.arguments[0].text}`);
+      }
+      if (
+        (['setErrorMessage', 'setToastMessage', 'setError', 'setSuccess'].includes(name) ||
+          name.startsWith('notificationService.')) &&
+        node.arguments[0]
+      ) {
+        recordLiteral(node.arguments[0]);
+      }
+      if (name === 'apiErrorMessage' && node.arguments[1]) {
+        recordLiteral(node.arguments[1]);
+      }
+    };
+
     const visit = (node: ts.Node) => {
       if (ts.isJsxText(node)) record(node, node.text.trim());
 
@@ -147,27 +169,7 @@ const hardCodedCopy = () => {
         recordLiteral(node.initializer);
       }
 
-      if (ts.isCallExpression(node)) {
-        const name = node.expression.getText(source);
-        if (
-          (name === 't' || name === 'i18n.t') &&
-          node.arguments[0] &&
-          ts.isStringLiteral(node.arguments[0]) &&
-          !englishKeys.has(node.arguments[0].text)
-        ) {
-          record(node.arguments[0], `Missing translation key: ${node.arguments[0].text}`);
-        }
-        if (
-          (['setErrorMessage', 'setToastMessage', 'setError', 'setSuccess'].includes(name) ||
-            name.startsWith('notificationService.')) &&
-          node.arguments[0]
-        ) {
-          recordLiteral(node.arguments[0]);
-        }
-        if (name === 'apiErrorMessage' && node.arguments[1]) {
-          recordLiteral(node.arguments[1]);
-        }
-      }
+      if (ts.isCallExpression(node)) inspectCall(node);
 
       ts.forEachChild(node, visit);
     };

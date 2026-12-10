@@ -118,6 +118,28 @@ export const AddProductBarcodePage: React.FC = () => {
     handleBarcodeScanned
   );
 
+  const applyExternalProduct = (productData: BarcodeLookupData) => {
+    setProductMasterName(productData.name || '');
+    setBrand(productData.brand || '');
+    // Clean category hint - remove language prefix like "en:", "fr:", etc.
+    const cleanCategory = productData.category_hint?.replace(/^[a-z]{2}:/i, '') || '';
+    const suggested = categories.find(
+      (category) => category.name.toLowerCase() === cleanCategory.toLowerCase()
+    );
+    if (suggested) {
+      setCategoryId(Number(suggested.id));
+      applyDefaults(suggested);
+    }
+    setProductName(productData.name || '');
+    // Parse quantity if available
+    const quantity = productData.quantity ?? '';
+    const match = /^[\d.]+/.exec(quantity);
+    if (match) {
+      setUnitValue(match[0]);
+      setUnit(quantity.slice(match[0].length).trimStart());
+    }
+  };
+
   const checkBarcode = async (barcodeValue: string) => {
     if (!barcodeValue.trim()) {
       setErrorMessage(t('foundation.barcode.pleaseEnter'));
@@ -135,26 +157,7 @@ export const AddProductBarcodePage: React.FC = () => {
 
         // If external product, pre-fill the form
         if (result.data.source === 'EXTERNAL') {
-          setProductMasterName(productData.name || '');
-          setBrand(productData.brand || '');
-          // Clean category hint - remove language prefix like "en:", "fr:", etc.
-          const cleanCategory = productData.category_hint?.replace(/^[a-z]{2}:/i, '') || '';
-          const suggested = categories.find(
-            (category) => category.name.toLowerCase() === cleanCategory.toLowerCase()
-          );
-          if (suggested) {
-            setCategoryId(Number(suggested.id));
-            applyDefaults(suggested);
-          }
-          setProductName(productData.name || '');
-          // Parse quantity if available
-          if (productData.quantity) {
-            const quantityMatch = productData.quantity.match(/^[\d.]+/);
-            if (quantityMatch) {
-              setUnitValue(quantityMatch[0]);
-              setUnit(productData.quantity.slice(quantityMatch[0].length).trimStart());
-            }
-          }
+          applyExternalProduct(productData);
           setShowForm(true);
         } else {
           // Local product found - show preview

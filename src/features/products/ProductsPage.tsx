@@ -55,6 +55,15 @@ import './stock-workspace.css';
 const PAGE_SIZE = 50;
 const ProductTaxWorkspace = lazy(() => import('./ProductTaxWorkspace'));
 
+function validateProductPricing(productName: string, price: string, mrpPrice: string) {
+  if (!productName.trim()) return 'products.productNameRequired';
+
+  if (!price || Number.parseFloat(price) <= 0) return 'products.validPriceRequired';
+  if (mrpPrice && Number.parseFloat(mrpPrice) < Number.parseFloat(price))
+    return 'products.mrpBelowSellingPrice';
+  return undefined;
+}
+
 export const ProductsPage: React.FC = () => {
   const { t } = useTranslation();
   const deviceWrite = useDeviceWriteAccess('PRODUCTS');
@@ -221,19 +230,9 @@ export const ProductsPage: React.FC = () => {
 
   const handleCreateProduct = async () => {
     try {
-      if (!productName.trim()) {
-        setErrorMessage(t('products.productNameRequired'));
-        setShowError(true);
-        return;
-      }
-
-      if (!price || Number.parseFloat(price) <= 0) {
-        setErrorMessage(t('products.validPriceRequired'));
-        setShowError(true);
-        return;
-      }
-      if (mrpPrice && Number.parseFloat(mrpPrice) < Number.parseFloat(price)) {
-        setErrorMessage(t('products.mrpBelowSellingPrice'));
+      const pricingError = validateProductPricing(productName, price, mrpPrice);
+      if (pricingError) {
+        setErrorMessage(t(pricingError));
         setShowError(true);
         return;
       }
@@ -323,6 +322,75 @@ export const ProductsPage: React.FC = () => {
     applyDefaults(newCategory);
   };
 
+  const renderProducts = () => {
+    if ((isLoading || isFetching) && allProducts.length === 0) {
+      return <Loading isOpen={true} />;
+    }
+    if (isError && allProducts.length === 0) {
+      return (
+        <div className="workspace-state" role="alert">
+          <p>{t('products.loadError')}</p>
+          <Button onClick={() => refetch()}>{t('common.retry')}</Button>
+        </div>
+      );
+    }
+    if (visibleProducts.length === 0) {
+      return <EmptyState message={t('products.noProductsFound')} />;
+    }
+    return (
+      <>
+        {categoryNames.map((categoryName) => (
+          <section key={categoryName} className="stock-category">
+            <h2 className="stock-category-heading">
+              {categoryName}
+              <IonBadge color="primary">{groupedProducts[categoryName].length}</IonBadge>
+            </h2>
+            <div className="stock-card-grid">
+              {groupedProducts[categoryName].map((product) => (
+                <button
+                  key={product.id}
+                  type="button"
+                  className="workspace-record stock-card stock-card-button"
+                  onClick={() => handleProductClick(product.id)}
+                >
+                  <div className="stock-card-top">
+                    <h2>{product.name}</h2>
+                    <IonBadge color={product.is_active ? 'success' : 'medium'}>
+                      {product.is_active ? t('common.active') : t('common.inactive')}
+                    </IonBadge>
+                  </div>
+                  {product.variants && product.variants.length > 0 && (
+                    <div className="stock-variant-list">
+                      {product.variants.map((variant) => (
+                        <div key={variant.id} className="stock-variant">
+                          <span>
+                            {t('products.sku')}: {variant.sku}
+                          </span>
+                          <strong>{formatCurrency(variant.price)}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </button>
+              ))}
+            </div>
+          </section>
+        ))}
+
+        {isError && allProducts.length > 0 && (
+          <div className="workspace-state" role="alert">
+            <p>{t('common.loadMoreError')}</p>
+            <Button onClick={() => refetch()} variant="outline">
+              {t('common.retry')}
+            </Button>
+          </div>
+        )}
+        <IonInfiniteScroll threshold="50%" onIonInfinite={loadMore} disabled={!hasMore || isError}>
+          <IonInfiniteScrollContent loadingText={t('products.loadingMore')} />
+        </IonInfiniteScroll>
+      </>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('products.title')} />
@@ -367,72 +435,7 @@ export const ProductsPage: React.FC = () => {
             />
           </div>
 
-          {(isLoading || isFetching) && allProducts.length === 0 ? (
-            <Loading isOpen={true} />
-          ) : isError && allProducts.length === 0 ? (
-            <div className="workspace-state" role="alert">
-              <p>{t('products.loadError')}</p>
-              <Button onClick={() => refetch()}>{t('common.retry')}</Button>
-            </div>
-          ) : visibleProducts.length === 0 ? (
-            <EmptyState message={t('products.noProductsFound')} />
-          ) : (
-            <>
-              {categoryNames.map((categoryName) => (
-                <section key={categoryName} className="stock-category">
-                  <h2 className="stock-category-heading">
-                    {categoryName}
-                    <IonBadge color="primary">{groupedProducts[categoryName].length}</IonBadge>
-                  </h2>
-                  <div className="stock-card-grid">
-                    {groupedProducts[categoryName].map((product) => (
-                      <button
-                        key={product.id}
-                        type="button"
-                        className="workspace-record stock-card stock-card-button"
-                        onClick={() => handleProductClick(product.id)}
-                      >
-                        <div className="stock-card-top">
-                          <h2>{product.name}</h2>
-                          <IonBadge color={product.is_active ? 'success' : 'medium'}>
-                            {product.is_active ? t('common.active') : t('common.inactive')}
-                          </IonBadge>
-                        </div>
-                        {product.variants && product.variants.length > 0 && (
-                          <div className="stock-variant-list">
-                            {product.variants.map((variant) => (
-                              <div key={variant.id} className="stock-variant">
-                                <span>
-                                  {t('products.sku')}: {variant.sku}
-                                </span>
-                                <strong>{formatCurrency(variant.price)}</strong>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              ))}
-
-              {isError && allProducts.length > 0 && (
-                <div className="workspace-state" role="alert">
-                  <p>{t('common.loadMoreError')}</p>
-                  <Button onClick={() => refetch()} variant="outline">
-                    {t('common.retry')}
-                  </Button>
-                </div>
-              )}
-              <IonInfiniteScroll
-                threshold="50%"
-                onIonInfinite={loadMore}
-                disabled={!hasMore || isError}
-              >
-                <IonInfiniteScrollContent loadingText={t('products.loadingMore')} />
-              </IonInfiniteScroll>
-            </>
-          )}
+          {renderProducts()}
         </div>
 
         <IonFab vertical="bottom" horizontal="end" slot="fixed" className="stock-fab">

@@ -134,6 +134,230 @@ const StorefrontOrdersPage: React.FC = () => {
     setProductId('');
   };
 
+  const renderOrderSection = () => {
+    if (section === 'offers') {
+      const renderOffers = () => {
+        if (offersLoading) {
+          return <Loading isOpen />;
+        }
+        if (offers.length === 0) {
+          return <EmptyState message={t('storefrontOrders.offerEditor.empty')} />;
+        }
+        return offers.map((offer) => (
+          <IonCard key={offer.id}>
+            <IonCardContent>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
+                <div>
+                  <IonChip color={offer.is_active ? 'success' : 'medium'}>
+                    {offer.is_active
+                      ? t('storefrontOrders.offerEditor.published')
+                      : t('storefrontOrders.offerEditor.draft')}
+                  </IonChip>
+                  <h2>{offer.title}</h2>
+                  {offer.description && <p>{offer.description}</p>}
+                  {offer.product?.name && (
+                    <p>
+                      <strong>{t('storefrontOrders.offerEditor.product')}:</strong>{' '}
+                      {offer.product.name}
+                    </p>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'start' }}>
+                  <IonButton
+                    fill="outline"
+                    onClick={() =>
+                      deviceWrite &&
+                      void updateOffer({
+                        id: offer.id,
+                        data: { is_active: !offer.is_active },
+                      })
+                    }
+                  >
+                    {offer.is_active
+                      ? t('storefrontOrders.offerEditor.unpublish')
+                      : t('storefrontOrders.offerEditor.publish')}
+                  </IonButton>
+                  <IonButton
+                    fill="clear"
+                    color="danger"
+                    disabled={!deviceWrite}
+                    onClick={() => void deleteOffer(offer.id)}
+                  >
+                    {t('common.delete')}
+                  </IonButton>
+                </div>
+              </div>
+            </IonCardContent>
+          </IonCard>
+        ));
+      };
+      return (
+        <>
+          <IonCard>
+            <IonCardContent>
+              <form onSubmit={(event) => void submitOffer(event)} className="space-y-4">
+                <div>
+                  <h2>{t('storefrontOrders.offerEditor.title')}</h2>
+                  <p>{t('storefrontOrders.offerEditor.help')}</p>
+                </div>
+                <FieldFeedback error={fieldError(createOfferError, 'title')}>
+                  <IonInput
+                    label={t('storefrontOrders.offerEditor.name')}
+                    labelPlacement="stacked"
+                    fill="outline"
+                    value={title}
+                    maxlength={120}
+                    required
+                    onIonInput={(event) => setTitle(String(event.detail.value ?? ''))}
+                  />
+                </FieldFeedback>
+                <FieldFeedback error={fieldError(createOfferError, 'description')}>
+                  <IonTextarea
+                    label={t('storefrontOrders.offerEditor.description')}
+                    labelPlacement="stacked"
+                    fill="outline"
+                    value={description}
+                    maxlength={300}
+                    onIonInput={(event) => setDescription(String(event.detail.value ?? ''))}
+                  />
+                </FieldFeedback>
+                <FieldFeedback error={fieldError(createOfferError, 'badgeText', 'badge_text')}>
+                  <IonInput
+                    label={t('storefrontOrders.offerEditor.badge')}
+                    labelPlacement="stacked"
+                    fill="outline"
+                    value={badgeText}
+                    maxlength={40}
+                    onIonInput={(event) => setBadgeText(String(event.detail.value ?? ''))}
+                  />
+                </FieldFeedback>
+                <label style={{ display: 'grid', gap: 6 }}>
+                  <strong>{t('storefrontOrders.offerEditor.product')}</strong>
+                  <SelectionControl
+                    error={fieldError(createOfferError, 'productId', 'product_id')}
+                    value={productId}
+                    onChange={(event) => setProductId(event.target.value)}
+                    style={{ minHeight: 48, padding: '0 12px', borderRadius: 10 }}
+                  >
+                    <option value="">{t('storefrontOrders.offerEditor.noProduct')}</option>
+                    {products.map((product) => (
+                      <option key={product.id} value={product.id}>
+                        {product.name}
+                      </option>
+                    ))}
+                  </SelectionControl>
+                </label>
+                <IonToggle
+                  checked={publishNow}
+                  onIonChange={(event) => setPublishNow(event.detail.checked)}
+                >
+                  {t('storefrontOrders.offerEditor.publishNow')}
+                </IonToggle>
+                <IonButton
+                  type="submit"
+                  disabled={
+                    !deviceWrite ||
+                    creatingOffer ||
+                    title.trim().length < 3 ||
+                    Boolean(productId && !products.some((product) => product.id === productId))
+                  }
+                >
+                  {t('storefrontOrders.offerEditor.create')}
+                </IonButton>
+              </form>
+            </IonCardContent>
+          </IonCard>
+          {renderOffers()}
+        </>
+      );
+    }
+    if (isLoading) {
+      return <Loading isOpen />;
+    }
+    if (orders.length === 0) {
+      return <EmptyState message={t('storefrontOrders.empty')} />;
+    }
+    return orders.map((order) => (
+      <IonCard key={order.id}>
+        <IonCardContent>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+            <div>
+              <strong>
+                #{order.id} · {order.contact_name || t('storefrontOrders.customer')}
+              </strong>
+              <p>
+                {order.contact_phone} ·{' '}
+                {t(`storefrontOrders.fulfillment.${order.fulfillment_type}`)}
+              </p>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <IonChip>{t(`storefrontOrders.status.${order.status}`)}</IonChip>
+              <h2>{formatCurrency(Number(order.total_amount))}</h2>
+            </div>
+          </div>
+          {order.delivery_address_snapshot && (
+            <p>
+              <strong>{t('storefrontOrders.address')}:</strong> {order.delivery_address_snapshot}
+            </p>
+          )}
+          {order.customer_note && (
+            <p>
+              <strong>{t('storefrontOrders.note')}:</strong> {order.customer_note}
+            </p>
+          )}
+          <div style={{ margin: '12px 0', display: 'grid', gap: 6 }}>
+            {order.order_items.map((item) => (
+              <div
+                key={item.id}
+                style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}
+              >
+                <span>
+                  {item.product_name || t('storefrontOrders.item')}
+                  {item.size ? ` · ${item.size}` : ''}
+                  {` × ${item.quantity}`}
+                </span>
+                <strong>{formatCurrency(Number(item.total_price))}</strong>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {(nextActions[order.status] ?? []).map((status) => (
+              <IonButton
+                key={status}
+                disabled={!deviceWrite || updating}
+                color={status === 'CANCELLED' ? 'danger' : 'primary'}
+                fill={status === 'CANCELLED' ? 'outline' : 'solid'}
+                onClick={() => updateStatus({ id: order.id, status })}
+              >
+                {t(`storefrontOrders.actions.${status}`)}
+              </IonButton>
+            ))}
+            {order.status === 'READY' && order.invoice_status !== 'PAID' && (
+              <IonButton
+                disabled={!order.invoice_id}
+                onClick={() => {
+                  if (!order.invoice_id) return;
+                  history.push(
+                    `/invoices/${encodeURIComponent(order.invoice_id)}?returnTo=${encodeURIComponent('/storefront-orders')}&orderId=${encodeURIComponent(order.id)}`
+                  );
+                }}
+              >
+                {t('storefrontOrders.actions.COLLECT_PAYMENT')}
+              </IonButton>
+            )}
+            {order.status === 'READY' && order.invoice_status === 'PAID' && (
+              <IonButton
+                disabled={!deviceWrite || updating}
+                onClick={() => updateStatus({ id: order.id, status: 'COMPLETED' })}
+              >
+                {t('storefrontOrders.actions.COMPLETED')}
+              </IonButton>
+            )}
+          </div>
+        </IonCardContent>
+      </IonCard>
+    ));
+  };
   return (
     <IonPage>
       <Navbar title={t('storefrontOrders.title')} />
@@ -192,225 +416,7 @@ const StorefrontOrdersPage: React.FC = () => {
               <IonLabel>{t('storefrontOrders.offersTab')}</IonLabel>
             </IonSegmentButton>
           </IonSegment>
-          {section === 'offers' ? (
-            <>
-              <IonCard>
-                <IonCardContent>
-                  <form onSubmit={(event) => void submitOffer(event)} className="space-y-4">
-                    <div>
-                      <h2>{t('storefrontOrders.offerEditor.title')}</h2>
-                      <p>{t('storefrontOrders.offerEditor.help')}</p>
-                    </div>
-                    <FieldFeedback error={fieldError(createOfferError, 'title')}>
-                      <IonInput
-                        label={t('storefrontOrders.offerEditor.name')}
-                        labelPlacement="stacked"
-                        fill="outline"
-                        value={title}
-                        maxlength={120}
-                        required
-                        onIonInput={(event) => setTitle(String(event.detail.value ?? ''))}
-                      />
-                    </FieldFeedback>
-                    <FieldFeedback error={fieldError(createOfferError, 'description')}>
-                      <IonTextarea
-                        label={t('storefrontOrders.offerEditor.description')}
-                        labelPlacement="stacked"
-                        fill="outline"
-                        value={description}
-                        maxlength={300}
-                        onIonInput={(event) => setDescription(String(event.detail.value ?? ''))}
-                      />
-                    </FieldFeedback>
-                    <FieldFeedback error={fieldError(createOfferError, 'badgeText', 'badge_text')}>
-                      <IonInput
-                        label={t('storefrontOrders.offerEditor.badge')}
-                        labelPlacement="stacked"
-                        fill="outline"
-                        value={badgeText}
-                        maxlength={40}
-                        onIonInput={(event) => setBadgeText(String(event.detail.value ?? ''))}
-                      />
-                    </FieldFeedback>
-                    <label style={{ display: 'grid', gap: 6 }}>
-                      <strong>{t('storefrontOrders.offerEditor.product')}</strong>
-                      <SelectionControl
-                        error={fieldError(createOfferError, 'productId', 'product_id')}
-                        value={productId}
-                        onChange={(event) => setProductId(event.target.value)}
-                        style={{ minHeight: 48, padding: '0 12px', borderRadius: 10 }}
-                      >
-                        <option value="">{t('storefrontOrders.offerEditor.noProduct')}</option>
-                        {products.map((product) => (
-                          <option key={product.id} value={product.id}>
-                            {product.name}
-                          </option>
-                        ))}
-                      </SelectionControl>
-                    </label>
-                    <IonToggle
-                      checked={publishNow}
-                      onIonChange={(event) => setPublishNow(event.detail.checked)}
-                    >
-                      {t('storefrontOrders.offerEditor.publishNow')}
-                    </IonToggle>
-                    <IonButton
-                      type="submit"
-                      disabled={
-                        !deviceWrite ||
-                        creatingOffer ||
-                        title.trim().length < 3 ||
-                        Boolean(productId && !products.some((product) => product.id === productId))
-                      }
-                    >
-                      {t('storefrontOrders.offerEditor.create')}
-                    </IonButton>
-                  </form>
-                </IonCardContent>
-              </IonCard>
-              {offersLoading ? (
-                <Loading isOpen />
-              ) : offers.length === 0 ? (
-                <EmptyState message={t('storefrontOrders.offerEditor.empty')} />
-              ) : (
-                offers.map((offer) => (
-                  <IonCard key={offer.id}>
-                    <IonCardContent>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
-                        <div>
-                          <IonChip color={offer.is_active ? 'success' : 'medium'}>
-                            {offer.is_active
-                              ? t('storefrontOrders.offerEditor.published')
-                              : t('storefrontOrders.offerEditor.draft')}
-                          </IonChip>
-                          <h2>{offer.title}</h2>
-                          {offer.description && <p>{offer.description}</p>}
-                          {offer.product?.name && (
-                            <p>
-                              <strong>{t('storefrontOrders.offerEditor.product')}:</strong>{' '}
-                              {offer.product.name}
-                            </p>
-                          )}
-                        </div>
-                        <div
-                          style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'start' }}
-                        >
-                          <IonButton
-                            fill="outline"
-                            onClick={() =>
-                              deviceWrite &&
-                              void updateOffer({
-                                id: offer.id,
-                                data: { is_active: !offer.is_active },
-                              })
-                            }
-                          >
-                            {offer.is_active
-                              ? t('storefrontOrders.offerEditor.unpublish')
-                              : t('storefrontOrders.offerEditor.publish')}
-                          </IonButton>
-                          <IonButton
-                            fill="clear"
-                            color="danger"
-                            disabled={!deviceWrite}
-                            onClick={() => void deleteOffer(offer.id)}
-                          >
-                            {t('common.delete')}
-                          </IonButton>
-                        </div>
-                      </div>
-                    </IonCardContent>
-                  </IonCard>
-                ))
-              )}
-            </>
-          ) : isLoading ? (
-            <Loading isOpen />
-          ) : orders.length === 0 ? (
-            <EmptyState message={t('storefrontOrders.empty')} />
-          ) : (
-            orders.map((order) => (
-              <IonCard key={order.id}>
-                <IonCardContent>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                    <div>
-                      <strong>
-                        #{order.id} · {order.contact_name || t('storefrontOrders.customer')}
-                      </strong>
-                      <p>
-                        {order.contact_phone} ·{' '}
-                        {t(`storefrontOrders.fulfillment.${order.fulfillment_type}`)}
-                      </p>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <IonChip>{t(`storefrontOrders.status.${order.status}`)}</IonChip>
-                      <h2>{formatCurrency(Number(order.total_amount))}</h2>
-                    </div>
-                  </div>
-                  {order.delivery_address_snapshot && (
-                    <p>
-                      <strong>{t('storefrontOrders.address')}:</strong>{' '}
-                      {order.delivery_address_snapshot}
-                    </p>
-                  )}
-                  {order.customer_note && (
-                    <p>
-                      <strong>{t('storefrontOrders.note')}:</strong> {order.customer_note}
-                    </p>
-                  )}
-                  <div style={{ margin: '12px 0', display: 'grid', gap: 6 }}>
-                    {order.order_items.map((item) => (
-                      <div
-                        key={item.id}
-                        style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}
-                      >
-                        <span>
-                          {item.product_name || t('storefrontOrders.item')}
-                          {item.size ? ` · ${item.size}` : ''}
-                          {` × ${item.quantity}`}
-                        </span>
-                        <strong>{formatCurrency(Number(item.total_price))}</strong>
-                      </div>
-                    ))}
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {(nextActions[order.status] ?? []).map((status) => (
-                      <IonButton
-                        key={status}
-                        disabled={!deviceWrite || updating}
-                        color={status === 'CANCELLED' ? 'danger' : 'primary'}
-                        fill={status === 'CANCELLED' ? 'outline' : 'solid'}
-                        onClick={() => updateStatus({ id: order.id, status })}
-                      >
-                        {t(`storefrontOrders.actions.${status}`)}
-                      </IonButton>
-                    ))}
-                    {order.status === 'READY' && order.invoice_status !== 'PAID' && (
-                      <IonButton
-                        disabled={!order.invoice_id}
-                        onClick={() => {
-                          if (!order.invoice_id) return;
-                          history.push(
-                            `/invoices/${encodeURIComponent(order.invoice_id)}?returnTo=${encodeURIComponent('/storefront-orders')}&orderId=${encodeURIComponent(order.id)}`
-                          );
-                        }}
-                      >
-                        {t('storefrontOrders.actions.COLLECT_PAYMENT')}
-                      </IonButton>
-                    )}
-                    {order.status === 'READY' && order.invoice_status === 'PAID' && (
-                      <IonButton
-                        disabled={!deviceWrite || updating}
-                        onClick={() => updateStatus({ id: order.id, status: 'COMPLETED' })}
-                      >
-                        {t('storefrontOrders.actions.COMPLETED')}
-                      </IonButton>
-                    )}
-                  </div>
-                </IonCardContent>
-              </IonCard>
-            ))
-          )}
+          {renderOrderSection()}
         </div>
       </IonContent>
     </IonPage>

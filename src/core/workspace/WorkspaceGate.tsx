@@ -91,6 +91,15 @@ export const WorkspaceGate = ({ children }: { children: React.ReactNode }) => {
     }
   }, [state]); // Preserved children must not remount when a tab relinquishes its lock.
   const active = state === 'active' && synchronized && !sessionChanged;
+  const workspaceStatusKey = () => {
+    if (state === 'handing-over') {
+      return 'workspaceLease.finishing';
+    }
+    if (state === 'unsupported' || state === 'error') {
+      return 'workspaceLease.unsupported';
+    }
+    return 'workspaceLease.description';
+  };
   return (
     <>
       {mounted && (
@@ -106,15 +115,7 @@ export const WorkspaceGate = ({ children }: { children: React.ReactNode }) => {
       {!active && (
         <section className="pos-workspace-blocker" role="status" aria-live="polite">
           <h1>{t(sessionChanged ? 'workspaceLease.sessionChanged' : 'workspaceLease.title')}</h1>
-          <p>
-            {t(
-              state === 'handing-over'
-                ? 'workspaceLease.finishing'
-                : state === 'unsupported' || state === 'error'
-                  ? 'workspaceLease.unsupported'
-                  : 'workspaceLease.description'
-            )}
-          </p>
+          <p>{t(workspaceStatusKey())}</p>
           {state === 'waiting' && !sessionChanged && (
             <button type="button" onClick={browserWorkspace?.takeOver}>
               {t('workspaceLease.takeOver')}

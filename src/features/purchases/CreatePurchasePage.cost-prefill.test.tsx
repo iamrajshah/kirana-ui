@@ -150,9 +150,16 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(
-        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      );
+      const requestUrl = () => {
+        if (typeof input === 'string') {
+          return input;
+        }
+        if (input instanceof URL) {
+          return input.href;
+        }
+        return input.url;
+      };
+      const url = new URL(requestUrl());
       requests.push(url.pathname);
       if (url.pathname.endsWith('/products/search')) {
         const term = url.searchParams.get('q') || '';

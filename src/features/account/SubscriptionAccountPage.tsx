@@ -34,12 +34,15 @@ const planInquiryEmail = (email: string, planName: string) => {
 const priceFor = (
   item: { quarterlyPricePaise: number; halfYearlyPricePaise: number; yearlyPricePaise: number },
   billing: BillingPeriod
-) =>
-  billing === 'QUARTERLY'
-    ? item.quarterlyPricePaise
-    : billing === 'HALF_YEARLY'
-      ? item.halfYearlyPricePaise
-      : item.yearlyPricePaise;
+) => {
+  if (billing === 'QUARTERLY') {
+    return item.quarterlyPricePaise;
+  }
+  if (billing === 'HALF_YEARLY') {
+    return item.halfYearlyPricePaise;
+  }
+  return item.yearlyPricePaise;
+};
 
 const money = (paise: number) =>
   new Intl.NumberFormat('en-IN', {
@@ -103,6 +106,15 @@ export const SubscriptionAccountPage: React.FC = () => {
   const messageError = lengthError(support.message, 10, 4000);
   const reasonError = lengthError(reason, 4, 1000);
 
+  const deletionConfirmationError = () => {
+    if (deletionAttempted) {
+      if (!confirmed) {
+        return t('validation.confirmRequired');
+      }
+      return undefined;
+    }
+    return undefined;
+  };
   return (
     <IonPage>
       <IonContent className="ion-padding">
@@ -417,11 +429,7 @@ export const SubscriptionAccountPage: React.FC = () => {
                   <label className="my-3 block">
                     <FieldFeedback
                       error={
-                        (deletionAttempted
-                          ? !confirmed
-                            ? t('validation.confirmRequired')
-                            : undefined
-                          : undefined) ?? fieldError(deletionState.error, 'confirmed')
+                        deletionConfirmationError() ?? fieldError(deletionState.error, 'confirmed')
                       }
                     >
                       <input

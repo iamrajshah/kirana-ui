@@ -72,6 +72,8 @@ export function SelectionControl({
     });
   };
   collect(children);
+  const multipleValues = Array.isArray(value) ? value : [];
+  const selectedValue = multiple ? multipleValues : String(value ?? '');
   return (
     <div className={className} style={{ minWidth: 0, width: '100%', ...style }}>
       <SearchableSelect
@@ -79,7 +81,7 @@ export function SelectionControl({
         name={name}
         hideLabel={!label}
         label={label ?? ariaLabel ?? interfaceOptions?.header ?? placeholder ?? ''}
-        value={multiple ? (Array.isArray(value) ? value : []) : String(value ?? '')}
+        value={selectedValue}
         multiple={multiple}
         options={options}
         disabled={disabled}
@@ -89,8 +91,7 @@ export function SelectionControl({
         onChange={(next) => {
           (
             onIonChange as
-              | ((event: CustomEvent<{ value: string | readonly string[] }>) => void)
-              | undefined
+              ((event: CustomEvent<{ value: string | readonly string[] }>) => void) | undefined
           )?.(new CustomEvent('ionChange', { detail: { value: next } }));
           onChange?.({
             target: { value: next, name },

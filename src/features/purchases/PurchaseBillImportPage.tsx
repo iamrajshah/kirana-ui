@@ -54,6 +54,12 @@ import './PurchaseBillImportPage.css';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const ACCEPTED_FILE_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
 
+function validateImportFile(file: File) {
+  if (!ACCEPTED_FILE_TYPES.has(file.type)) return 'purchaseImport.unsupportedFile';
+  if (file.size > MAX_FILE_BYTES) return 'purchaseImport.fileTooLarge';
+  return undefined;
+}
+
 type ImportPaymentMode = NonNullable<ConfirmPurchaseImportInput['payment_mode']>;
 
 type EditableDraft = PurchaseImportDraft & { items: PurchaseImportLine[] };
@@ -354,12 +360,9 @@ const PurchaseBillImportPage: React.FC = () => {
   const selectFile = async (file?: File) => {
     if (!file) return;
     setError('');
-    if (!ACCEPTED_FILE_TYPES.has(file.type)) {
-      setError(t('purchaseImport.unsupportedFile'));
-      return;
-    }
-    if (file.size > MAX_FILE_BYTES) {
-      setError(t('purchaseImport.fileTooLarge'));
+    const invalidFile = validateImportFile(file);
+    if (invalidFile) {
+      setError(t(invalidFile));
       return;
     }
 

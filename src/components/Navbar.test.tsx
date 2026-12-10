@@ -43,8 +43,14 @@ vi.mock('react-router', () => ({
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@ionic/react', () => {
   const Container = ({ children }: PropsWithChildren) => <div>{children}</div>;
-  const Item = ({ children, onClick, disabled }: React.ComponentProps<'button'>) => (
-    <button type="button" onClick={onClick} disabled={disabled}>
+  const Item = ({
+    children,
+    onClick,
+    disabled,
+    'aria-label': label,
+    id,
+  }: React.ComponentProps<'button'>) => (
+    <button id={id} type="button" onClick={onClick} disabled={disabled} aria-label={label}>
       {children}
     </button>
   );
