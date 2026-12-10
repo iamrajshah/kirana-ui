@@ -49,6 +49,8 @@ import { ROUTES } from '@core/constants';
 import notificationService from '@core/services/notificationService';
 import { printReport } from './reportPrint';
 
+const supplierOutstandingPageSize = 50;
+
 const reportOptions = [
   ['sales', 'reports.salesReport'],
   ['outstanding', 'reports.outstandingCustomers'],
@@ -213,12 +215,12 @@ export const ReportsPage: React.FC = () => {
   } = useGetTopSellingQuery({ limit: 20, ...firmScope }, { skip: selectedReport !== 'topSelling' });
 
   const {
-    data: supplierOutstandingData,
+    currentData: supplierOutstandingData,
     isLoading: supplierOutstandingLoading,
     isError: supplierOutstandingError,
     refetch: refetchSupplierOutstanding,
   } = useGetSupplierOutstandingQuery(
-    { page: supplierOutstandingPage, limit: 50, ...firmScope },
+    { page: supplierOutstandingPage, limit: supplierOutstandingPageSize, ...firmScope },
     { skip: selectedReport !== 'supplierOutstanding' }
   );
   const {
@@ -598,13 +600,10 @@ export const ReportsPage: React.FC = () => {
       return <Loading isOpen={true} />;
 
     const suppliers = allSupplierOutstanding;
-    const pagination = {
-      total: supplierOutstandingData?.data?.length || 0,
-      page: supplierOutstandingPage,
-      pageSize: 10,
-      totalPages: Math.ceil((supplierOutstandingData?.data?.length || 0) / 10),
-    };
-    const hasMore = pagination ? pagination.page < pagination.totalPages : false;
+    const pagination = supplierOutstandingData?.pagination;
+    const hasMore = pagination
+      ? pagination.page < pagination.totalPages
+      : supplierOutstandingData?.data.length === supplierOutstandingPageSize;
 
     if (suppliers.length === 0 && !supplierOutstandingLoading)
       return <EmptyState message={t('reports.noOutstandingSuppliers')} />;
@@ -627,7 +626,7 @@ export const ReportsPage: React.FC = () => {
           <IonCardContent>
             <div className="flex justify-between mb-2">
               <span>{t('reports.totalSuppliersWithOutstanding')}</span>
-              <strong>{pagination?.total || suppliers.length}</strong>
+              <strong>{pagination?.total ?? suppliers.length}</strong>
             </div>
             <div className="flex justify-between">
               <span>{t('reports.totalOutstandingAmount')}</span>
