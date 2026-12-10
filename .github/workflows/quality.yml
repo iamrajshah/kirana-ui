@@ -17,8 +17,20 @@ jobs:
           node-version-file: '.nvmrc'
           cache: npm
       - run: npm ci
+        id: install
       - run: npm run test:android-compat
       - run: npm run lint
-      - run: npm test
       - run: npm run build
       - run: npm run test:offline-shell
+      - name: Test the entire POS with coverage
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:coverage
+      - name: Preserve per-file coverage for review
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: staff-pos-coverage
+          path: |
+            coverage/coverage-summary.json
+            coverage/lcov.info
+          if-no-files-found: error

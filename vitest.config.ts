@@ -8,6 +8,7 @@ export default mergeConfig(
       environment: 'jsdom',
       coverage: {
         provider: 'v8',
+        reportOnFailure: true,
         include: ['src/**/*.{ts,tsx}'],
         exclude: ['src/**/*.{test,spec}.{ts,tsx}', 'src/**/*.d.ts'],
         reporter: ['text-summary', 'json-summary', 'lcov'],
