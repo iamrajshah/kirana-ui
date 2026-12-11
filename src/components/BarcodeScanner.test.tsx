@@ -1,5 +1,5 @@
 import React, { type ButtonHTMLAttributes, type PropsWithChildren } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BarcodeScannerComponent } from './BarcodeScanner';
 
@@ -89,3 +89,79 @@ describe('BarcodeScannerComponent', () => {
     expect(document.body.classList.contains('scanner-active')).toBe(false);
   });
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((finish) => {
+    resolve = finish;
+  });
+  return { promise, resolve };
+}
+it.each(['prepare', 'hideBackground'] as const)(
+  'cancels during %s without starting a camera behind the next screen',
+  async (stage) => {
+    const pending = deferred<void>();
+    scannerMocks.checkPermission.mockResolvedValue({ granted: true });
+    scannerMocks[stage].mockReturnValue(pending.promise);
+    const onScan = vi.fn();
+    const view = render(<BarcodeScannerComponent onScan={onScan} />);
+    fireEvent.click(screen.getByRole('button', { name: 'foundation.barcode.startCamera' }));
+    await waitFor(() => expect(scannerMocks[stage]).toHaveBeenCalledOnce());
+    view.unmount();
+    await act(async () => pending.resolve());
+    expect(scannerMocks.startScan).not.toHaveBeenCalled();
+    expect(scannerMocks.stopScan).toHaveBeenCalledOnce();
+    expect(scannerMocks.showBackground).toHaveBeenCalledOnce();
+    expect(document.body.classList.contains('scanner-active')).toBe(false);
+    expect(onScan).not.toHaveBeenCalled();
+  }
+);
+it('ignores a cancelled camera result and releases the plugin even if background restoration fails', async () => {
+  const pending = deferred<{ hasContent: boolean; content: string }>();
+  const onScan = vi.fn();
+  scannerMocks.checkPermission.mockResolvedValue({ granted: true });
+  scannerMocks.startScan.mockReturnValue(pending.promise);
+  scannerMocks.showBackground.mockRejectedValue(new Error('background failed'));
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    render(<BarcodeScannerComponent onScan={onScan} />);
+    fireEvent.click(screen.getByRole('button', { name: 'foundation.barcode.startCamera' }));
+    await waitFor(() => expect(scannerMocks.startScan).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole('button', { name: 'foundation.barcode.cancelScan' }));
+    await waitFor(() => expect(scannerMocks.stopScan).toHaveBeenCalledOnce());
+    await act(async () => pending.resolve({ hasContent: true, content: 'obsolete barcode' }));
+    expect(onScan).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'foundation.barcode.startCamera' })).toBeTruthy();
+  } finally {
+    log.mockRestore();
+  }
+});
+it('delivers one native scan and restores the webview when the camera returns content', async () => {
+  const onScan = vi.fn();
+  scannerMocks.checkPermission.mockResolvedValue({ granted: true });
+  scannerMocks.startScan.mockResolvedValue({ hasContent: true, content: '8901234567890' });
+  render(<BarcodeScannerComponent onScan={onScan} />);
+  fireEvent.click(screen.getByRole('button', { name: 'foundation.barcode.startCamera' }));
+  await waitFor(() => expect(onScan).toHaveBeenCalledWith('8901234567890'));
+  await waitFor(() => expect(scannerMocks.stopScan).toHaveBeenCalledOnce());
+  expect(document.body.classList.contains('scanner-active')).toBe(false);
+});
+it.each([
+  [{ denied: true }, 'foundation.barcode.permissionDenied', true],
+  [{ restricted: true }, 'foundation.barcode.permissionRequired', true],
+  [{ neverAsked: true }, 'foundation.barcode.permissionRequired', false],
+] as const)(
+  'handles an unsuccessful camera permission request (%o)',
+  async (permission, label, blocked) => {
+    scannerMocks.checkPermission
+      .mockResolvedValueOnce({ neverAsked: true })
+      .mockResolvedValueOnce(permission);
+    const onError = vi.fn();
+    render(<BarcodeScannerComponent onScan={vi.fn()} onError={onError} />);
+    fireEvent.click(screen.getByRole('button', { name: 'foundation.barcode.startCamera' }));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(label));
+    const start = await screen.findByRole('button', { name: 'foundation.barcode.startCamera' });
+    expect((start as HTMLButtonElement).disabled).toBe(blocked);
+    expect(scannerMocks.prepare).not.toHaveBeenCalled();
+  }
+);
