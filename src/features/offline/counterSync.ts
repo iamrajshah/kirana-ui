@@ -354,19 +354,18 @@ async function recordSyncFailure(key: string, j: Journal | undefined, e: unknown
     );
     return;
   }
-  const status = (e as { status?: number | string }).status;
-  if (typeof status === 'number' && status >= 400 && status < 500 && status !== 429) {
-    await changeJournal(key, (j) => {
-      j.error = message(e);
-    });
-  } else {
-    await changeJournal(key, (j) => {
-      if (!j.snapshot) return;
-      j.offlineSince ??= Date.now();
-      j.outageStartSeq ??= j.acknowledged;
-      delete j.recoveredAt;
-    });
-  }
+  const grant = j.snapshot.id;
+  const status = (e as { status?: number | string } | null)?.status;
+  await changeJournal(key, (current) => {
+    if (current.snapshot?.id !== grant) return;
+    if (typeof status === 'number' && status >= 400 && status < 500 && status !== 429) {
+      current.error = message(e);
+      return;
+    }
+    current.offlineSince ??= Date.now();
+    current.outageStartSeq ??= current.acknowledged;
+    delete current.recoveredAt;
+  });
 }
 
 async function settleClosedCounter(key: string, j: Journal) {
@@ -455,7 +454,7 @@ export function useCounterSync() {
         });
       if (j.offlineSince && !j.recoveredAt)
         await changeJournal(key, (v) => {
-          v.recoveredAt = Date.now();
+          if (v.snapshot?.id === grant && v.offlineSince) v.recoveredAt ??= Date.now();
         });
       return true;
     }

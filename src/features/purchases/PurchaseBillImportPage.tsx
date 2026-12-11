@@ -1,6 +1,8 @@
 import { useDisclosureFocus } from '@components/useDisclosureFocus';
 import { FieldFeedback } from '@components/FieldFeedback';
 import { fieldError } from '@core/services/fieldErrors';
+import { SearchableSelect } from '@components/SearchableSelect';
+import { useDebouncedValue } from '@hooks/useDebouncedValue';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import { FoodLicenceSelector } from '../food-licences/FoodLicenceSelector';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -37,13 +39,13 @@ import {
   useExtractPurchaseBillMutation,
   useGetPurchaseImportDraftQuery,
 } from '@core/api/purchaseImportApi';
-import { useGetSuppliersQuery } from '@core/api/supplierApi';
+import { useGetSupplierByIdQuery, useGetSuppliersQuery } from '@core/api/supplierApi';
 import { useGetFirmsQuery } from '@core/api/firmApi';
 import { useLazySearchVariantsQuery } from '@core/api/productApi';
 import { apiErrorMessage } from '@core/services/notificationService';
 import { formatCurrency } from '@utils/helpers';
 import { attemptPurchaseBillImageOcr, type PurchaseBillOcrProgress } from './purchaseBillOcr';
-import { reconcilePurchaseFirmId, resolvePurchaseFirmId } from './purchaseFirmSelection';
+import { reconcilePurchaseFirmId } from './purchaseFirmSelection';
 import { useAppSelector } from '@core/hooks';
 import { selectCommercialAccess, selectCurrentUser } from '@core/auth/authSlice';
 import { canUseCommercialFeature } from '@core/commercial/commercialAccess';
@@ -128,6 +130,35 @@ const draftIdFromLocation = () => {
   return new URLSearchParams(window.location.search).get('draftId')?.trim() ?? '';
 };
 
+function usePurchaseImportSuppliers(selectedSupplierId: string, enabled: boolean) {
+  const [supplierSearch, setSupplierSearch] = useState('');
+  const supplierQuery = useDebouncedValue(supplierSearch.trim(), 200);
+  const directory = useGetSuppliersQuery(
+    {
+      limit: 50,
+      isActive: true,
+      search: supplierQuery || undefined,
+    },
+    { skip: !enabled }
+  );
+  const suppliers = directory.currentData?.data ?? [];
+  const listedSupplier = suppliers.find((supplier) => supplier.id === selectedSupplierId);
+  const supplierRecord = useGetSupplierByIdQuery(selectedSupplierId, {
+    skip: !enabled || !selectedSupplierId || Boolean(listedSupplier),
+  });
+  const selectedSupplier = listedSupplier ?? supplierRecord.currentData?.data;
+  const retrySupplier = directory.isError ? directory.refetch : supplierRecord.refetch;
+  const supplierFailed = directory.isError || (!listedSupplier && supplierRecord.isError);
+  const options = suppliers.map((supplier) => ({
+    value: supplier.id,
+    label: [supplier.name, supplier.phone].filter(Boolean).join(' · '),
+  }));
+  if (!listedSupplier && selectedSupplier?.is_active) {
+    options.push({ value: selectedSupplier.id, label: selectedSupplier.name });
+  }
+  return { selectedSupplier, options, setSupplierSearch, retrySupplier, supplierFailed };
+}
+
 const PurchaseBillImportPage: React.FC = () => {
   const { t } = useTranslation();
   const history = useHistory();
@@ -177,12 +208,12 @@ const PurchaseBillImportPage: React.FC = () => {
   });
   const [searchVariants, { data: variantResults, isFetching: isSearching }] =
     useLazySearchVariantsQuery();
-  const { data: suppliersResponse } = useGetSuppliersQuery({ limit: 100, isActive: true });
   const { data: firmsResponse } = useGetFirmsQuery({ active: true });
-  const suppliers = useMemo(() => suppliersResponse?.data ?? [], [suppliersResponse?.data]);
   const firms = useMemo(() => firmsResponse?.data.firms ?? [], [firmsResponse?.data.firms]);
   const [draft, setDraft] = useState<EditableDraft | null>(null);
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
+  const { selectedSupplier, options, setSupplierSearch, retrySupplier, supplierFailed } =
+    usePurchaseImportSuppliers(selectedSupplierId, Boolean(draft));
   const [selectedFirmId, setSelectedFirmId] = useState('');
   const [foodLicenceId, setFoodLicenceId] = useState('');
   const recoveredLicenceFirm = useRef<string | null>(null);
@@ -216,13 +247,16 @@ const PurchaseBillImportPage: React.FC = () => {
     Math.abs(extractedTotal - calculated.total) > Math.max(1, extractedTotal * 0.01);
 
   useEffect(() => {
-    if (!selectedSupplierId || firms.length === 0) return;
-    const supplier = suppliers.find((item) => item.id === selectedSupplierId);
-    if (!supplier) return;
+    if (
+      !selectedSupplier?.is_active ||
+      firms.length === 0 ||
+      (draft?.status === 'CONFIRMED' && selectedFirmId)
+    )
+      return;
     setSelectedFirmId((currentFirmId) =>
-      reconcilePurchaseFirmId(supplier, firms, currentFirmId, firmWasOverridden)
+      reconcilePurchaseFirmId(selectedSupplier, firms, currentFirmId, firmWasOverridden)
     );
-  }, [firmWasOverridden, firms, selectedSupplierId, suppliers]);
+  }, [firmWasOverridden, firms, selectedSupplier, draft?.status, selectedFirmId]);
 
   useEffect(() => {
     if (!shouldHydrateRecovery || !recoveryResponse?.data) return;
@@ -450,12 +484,8 @@ const PurchaseBillImportPage: React.FC = () => {
       setShouldHydrateRecovery(false);
       setRecoveryNotice(null);
       setSelectedSupplierId(extracted.supplier?.id ?? '');
-      const extractedSupplier = suppliers.find((item) => item.id === extracted.supplier?.id);
-      setSelectedFirmId(
-        extractedSupplier
-          ? resolvePurchaseFirmId(extractedSupplier, firms)
-          : (firms.find((firm) => firm.is_default_sales)?.id ?? firms[0]?.id ?? '')
-      );
+      setSelectedFirmId('');
+      setSupplierSearch('');
       setFirmWasOverridden(false);
       setPricesIncludeTax(true);
       setConfirmedMismatch(false);
@@ -501,7 +531,7 @@ const PurchaseBillImportPage: React.FC = () => {
   const canConfirm = Boolean(
     draft &&
     validItems &&
-    selectedSupplierId &&
+    (selectedSupplier?.is_active || (draft.status === 'CONFIRMED' && selectedSupplierId)) &&
     selectedFirmId &&
     draft.invoiceNumber?.trim() &&
     draft.invoiceDate &&
@@ -689,26 +719,30 @@ const PurchaseBillImportPage: React.FC = () => {
               )}
 
               <section className="workspace-record purchase-import-metadata">
-                <label>
-                  <span>{t('purchases.selectSupplierTitle')}</span>
-                  <SelectionControl
+                <div>
+                  <SearchableSelect
+                    label={t('purchases.selectSupplierTitle')}
                     error={fieldError(confirmImportError, 'supplier_id')}
                     value={selectedSupplierId}
-                    interface="popover"
-                    onIonChange={(event) => {
-                      setSelectedSupplierId(event.detail.value);
+                    placeholder={t('suppliers.searchSuppliers')}
+                    options={options}
+                    onSearch={setSupplierSearch}
+                    onChange={(supplierId) => {
+                      setSelectedSupplierId(supplierId);
                       setFirmWasOverridden(false);
                       setConfirmedReview(false);
                       setConfirmedMismatch(false);
                     }}
-                  >
-                    {suppliers.map((supplier) => (
-                      <SelectionOption key={supplier.id} value={supplier.id}>
-                        {supplier.name}
-                      </SelectionOption>
-                    ))}
-                  </SelectionControl>
-                </label>
+                  />
+                  {supplierFailed && (
+                    <p role="alert">
+                      {t('suppliers.loadError')}{' '}
+                      <button type="button" onClick={() => void retrySupplier()}>
+                        {t('common.retry')}
+                      </button>
+                    </p>
+                  )}
+                </div>
                 <label>
                   <span>{t('purchases.purchaseFirm')}</span>
                   <SelectionControl

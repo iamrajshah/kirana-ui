@@ -4,6 +4,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import PurchaseBillImportPage from './PurchaseBillImportPage';
 
 const state = vi.hoisted(() => ({
+  supplierSearch: vi.fn(),
+  supplierRecord: vi.fn(),
+  retrySupplier: vi.fn(),
+  supplierUnavailable: false,
   extract: vi.fn(),
   ocr: vi.fn(),
   confirm: vi.fn(),
@@ -49,20 +53,34 @@ vi.mock('@core/api/purchaseImportApi', () => ({
     };
   },
 }));
-vi.mock('@core/api/supplierApi', () => ({
-  useGetSuppliersQuery: () => ({
-    data: {
-      data: [
-        {
-          id: '7',
-          name: 'Gemini Oils',
-          is_active: true,
-          default_purchase_firm_id: '3',
-        },
-      ],
+vi.mock('@core/api/supplierApi', () => {
+  const first = { id: '7', name: 'Gemini Oils', is_active: true, default_purchase_firm_id: '3' };
+  const distant = {
+    id: '107',
+    name: 'Coastal Foods',
+    phone: '5559991111',
+    is_active: true,
+    default_purchase_firm_id: '8',
+  };
+  return {
+    useGetSuppliersQuery: (args: { search?: string }) => {
+      state.supplierSearch(args);
+      return {
+        currentData: { data: args.search === '9991111' ? [distant] : [first] },
+        refetch: state.retrySupplier,
+      };
     },
-  }),
-}));
+    useGetSupplierByIdQuery: (id: string, { skip }: { skip: boolean }) => {
+      state.supplierRecord(id, { skip });
+      const visible = !skip && id === distant.id;
+      return {
+        currentData: visible ? { data: distant } : undefined,
+        isError: !skip && id !== distant.id && state.supplierUnavailable,
+        refetch: state.retrySupplier,
+      };
+    },
+  };
+});
 vi.mock('@core/api/firmApi', () => ({
   useGetFirmsQuery: () => ({
     data: {
@@ -74,6 +92,7 @@ vi.mock('@core/api/firmApi', () => ({
             is_default_sales: true,
             is_active: true,
           },
+          { id: '8', display_name: 'Coastal Branch', is_default_sales: false, is_active: true },
         ],
       },
     },
@@ -139,6 +158,10 @@ vi.mock('@ionic/react', () => {
 
 afterEach(() => {
   cleanup();
+  state.supplierUnavailable = false;
+  state.retrySupplier.mockClear();
+  state.supplierSearch.mockClear();
+  state.supplierRecord.mockClear();
   state.ocr.mockReset();
   state.extract.mockReset();
   state.confirm.mockReset();
@@ -772,3 +795,55 @@ it.each([true, false])(
     expect(state.confirm).not.toHaveBeenCalled();
   }
 );
+
+it('resolves an extracted supplier beyond the initial directory and applies its own purchase firm', async () => {
+  const result = fileResult('coastal-import');
+  result.data.supplier = { id: '107', name: 'Coastal Foods' };
+  state.extract.mockReturnValue({ unwrap: async () => result });
+  state.confirm.mockReturnValue({ unwrap: async () => ({ data: { purchase: { id: '91' } } }) });
+  const { container } = render(<PurchaseBillImportPage />);
+  chooseFile(
+    container.querySelectorAll('input[type=file]')[0],
+    new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
+  );
+  expect(await screen.findByDisplayValue('Coastal Foods')).toBeTruthy();
+  expect(screen.getByDisplayValue('Coastal Branch')).toBeTruthy();
+  expect(state.supplierRecord).toHaveBeenCalledWith('107', { skip: false });
+  fireEvent.click(screen.getByLabelText('purchaseImport.confirmReview'));
+  fireEvent.click(screen.getByRole('button', { name: 'purchaseImport.confirmPurchase' }));
+  await waitFor(() =>
+    expect(state.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ supplier_id: 107, firm_id: 8 })
+    )
+  );
+});
+it('allows a name or phone directory search to replace an unavailable extracted supplier', async () => {
+  const result = fileResult('supplier-correction');
+  result.data.supplier = { id: '999', name: 'Former supplier' };
+  state.supplierUnavailable = true;
+  state.extract.mockReturnValue({ unwrap: async () => result });
+  const { container } = render(<PurchaseBillImportPage />);
+  chooseFile(
+    container.querySelectorAll('input[type=file]')[0],
+    new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'common.retry' }));
+  expect(state.retrySupplier).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByLabelText('purchaseImport.confirmReview'));
+  expect(
+    (screen.getByRole('button', { name: 'purchaseImport.confirmPurchase' }) as HTMLButtonElement)
+      .disabled
+  ).toBe(true);
+  const field = screen.getByRole('combobox', { name: 'purchases.selectSupplierTitle' });
+  fireEvent.focus(field);
+  fireEvent.change(field, { target: { value: '9991111' } });
+  fireEvent.click(await screen.findByRole('button', { name: /Coastal Foods/ }));
+  expect(state.supplierSearch).toHaveBeenCalledWith(
+    expect.objectContaining({ search: '9991111', isActive: true })
+  );
+  expect(screen.getByDisplayValue('Coastal Branch')).toBeTruthy();
+  expect((screen.getByLabelText('purchaseImport.confirmReview') as HTMLInputElement).checked).toBe(
+    false
+  );
+  expect(state.confirm).not.toHaveBeenCalled();
+});

@@ -259,3 +259,83 @@ it.each([
     expect(journal.acknowledged).toBe(0);
   }
 });
+
+it.each([409, 503])('ignores a delayed %s failure from a replaced allowance', async (status) => {
+  fixture.journal = { ...blank(scope), snapshot: fresh() };
+  let rejectStatus!: (reason: unknown) => void;
+  fixture.send.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        rejectStatus = reject;
+      })
+  );
+  renderHook(useCounterSync);
+  await waitFor(() =>
+    expect(fixture.send).toHaveBeenCalledWith({ path: 'status', body: undefined })
+  );
+  const replacement = {
+    ...blank(scope),
+    snapshot: { ...fresh(), id: 'replacement' },
+    entries: [receipt],
+    acknowledged: 0,
+  };
+  fixture.journal = replacement;
+  await act(async () => {
+    rejectStatus({ status, error: 'Old allowance ended' });
+  });
+  expect(fixture.journal).toEqual(replacement);
+  expect(fixture.journal.error).toBeUndefined();
+  expect(fixture.journal.offlineSince).toBeUndefined();
+  expect(fixture.journal.entries).toEqual([receipt]);
+});
+it.each([
+  'offline',
+  'closing',
+  'server error',
+  'unreconciled',
+  'unacknowledged',
+  'recovery',
+] as const)(
+  'blocks reserved stock handoff while the current allowance has %s state',
+  async (condition) => {
+    const j: Journal = { ...blank(scope), snapshot: fresh() };
+    const states = {
+      offline: { offlineSince: Date.now() },
+      closing: { closing: true },
+      'server error': { error: 'bad reconciliation' },
+      unreconciled: { entries: [receipt], acknowledged: 1 },
+      unacknowledged: { entries: [receipt], acknowledged: 0 },
+      recovery: { recoveryHold: true },
+    };
+    Object.assign(j, states[condition]);
+    fixture.journal = j;
+    await expect(beginOnlineHandoff(scope, 'grant', 'sale')).rejects.toThrow(
+      'Wait for saved receipts'
+    );
+    expect(fixture.journal.handoff).toBeUndefined();
+    expect(fixture.send).not.toHaveBeenCalled();
+  }
+);
+it('retires an expired empty allowance only after successful reconciliation', async () => {
+  const snapshot = fresh();
+  snapshot.expires = Date.now() - 1000;
+  const expired: Journal = { ...blank(scope), snapshot, paused: true };
+  fixture.journal = expired;
+  renderHook(useCounterSync);
+  await waitFor(() => expect(expired.archive?.[0].snapshot.id).toBe('grant'));
+  expect(fixture.send).toHaveBeenCalledWith({ path: 'grant/finish', body: { seq: 0 } });
+  expect(expired.snapshot).toBeUndefined();
+  expect(expired.archive?.[0].entries).toEqual([]);
+});
+it('retains an unsettled recovery copy with all receipt lines for support', async () => {
+  const j: Journal = { ...blank(scope), snapshot: fresh(), entries: [receipt], recoveryHold: true };
+  fixture.journal = j;
+  fixture.send.mockResolvedValue({ closed: true, seq: 0 });
+  renderHook(useCounterSync);
+  await waitFor(() =>
+    expect(fixture.send).toHaveBeenCalledWith({ path: 'grant/settlement', body: undefined })
+  );
+  expect(j.archive).toBeUndefined();
+  expect(j.entries).toEqual([receipt]);
+  expect(j.recoveryHold).toBe(true);
+});
