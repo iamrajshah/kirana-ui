@@ -2,6 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { LazyQuickPartyCreate } from './LazyQuickCreate';
 import { QuickPartyCreate } from './QuickPartyCreate';
 const api = vi.hoisted(() => ({
   customer: vi.fn(),
@@ -39,8 +40,10 @@ it.each([
     const focus = vi.fn();
     const party = { id: '31', name: 'Market', phone: '9998887766' };
     api[kind].mockResolvedValue({ data: party });
-    render(<QuickPartyCreate kind={kind} focusName={focus} onClose={cancel} onCreated={created} />);
-    const name = screen.getByRole('textbox', { name: label });
+    render(
+      <LazyQuickPartyCreate kind={kind} focusName={focus} onClose={cancel} onCreated={created} />
+    );
+    const name = await screen.findByRole('textbox', { name: label });
     const phone = screen.getByRole('textbox', { name: 'customers.customerPhone' });
     expect(focus).toHaveBeenCalledWith(name);
     const save = screen.getByRole('button', { name: 'common.save' });

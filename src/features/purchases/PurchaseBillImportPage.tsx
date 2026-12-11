@@ -41,7 +41,7 @@ import {
 } from '@core/api/purchaseImportApi';
 import { useGetSupplierByIdQuery, useGetSuppliersQuery } from '@core/api/supplierApi';
 import { useGetFirmsQuery } from '@core/api/firmApi';
-import { useLazySearchVariantsQuery } from '@core/api/productApi';
+import { useSearchVariantsQuery } from '@core/api/productApi';
 import { apiErrorMessage } from '@core/services/notificationService';
 import { formatCurrency } from '@utils/helpers';
 import { attemptPurchaseBillImageOcr, type PurchaseBillOcrProgress } from './purchaseBillOcr';
@@ -159,15 +159,16 @@ function usePurchaseImportSuppliers(selectedSupplierId: string, enabled: boolean
   return { selectedSupplier, options, setSupplierSearch, retrySupplier, supplierFailed };
 }
 
-const PurchaseBillImportPage: React.FC = () => {
+function PurchaseImportWorkspace({
+  currentUser,
+  recoveryStorageKey,
+}: Readonly<{
+  currentUser: ReturnType<typeof selectCurrentUser>;
+  recoveryStorageKey: string | null;
+}>) {
   const { t } = useTranslation();
   const history = useHistory();
-  const currentUser = useAppSelector(selectCurrentUser);
   const commercialAccess = useAppSelector(selectCommercialAccess);
-  const recoveryStorageKey = useMemo(() => {
-    if (!currentUser?.id || !currentUser.tenant?.id) return null;
-    return `${PURCHASE_IMPORT_RECOVERY_PREFIX}:${currentUser.tenant.id}:${currentUser.id}`;
-  }, [currentUser?.id, currentUser?.tenant?.id]);
   const initialRecovery = useMemo(
     () => readRecoveryState(recoveryStorageKey),
     [recoveryStorageKey]
@@ -200,14 +201,12 @@ const PurchaseBillImportPage: React.FC = () => {
     Boolean(initialRecoveryDraftId)
   );
   const {
-    data: recoveryResponse,
+    currentData: recoveryResponse,
     isFetching: isRecovering,
     isError: recoveryFailed,
   } = useGetPurchaseImportDraftQuery(recoveryDraftId, {
     skip: !shouldHydrateRecovery || !recoveryDraftId,
   });
-  const [searchVariants, { data: variantResults, isFetching: isSearching }] =
-    useLazySearchVariantsQuery();
   const { data: firmsResponse } = useGetFirmsQuery({ active: true });
   const firms = useMemo(() => firmsResponse?.data.firms ?? [], [firmsResponse?.data.firms]);
   const [draft, setDraft] = useState<EditableDraft | null>(null);
@@ -232,6 +231,11 @@ const PurchaseBillImportPage: React.FC = () => {
   const mappingFocus = useDisclosureFocus();
   const [mappingLineId, setMappingLineId] = useState<string | null>(null);
   const [mappingSearch, setMappingSearch] = useState('');
+  const search = mappingSearch.trim();
+  const { currentData: variantResults, isFetching: isSearching } = useSearchVariantsQuery(
+    { search },
+    { skip: !mappingLineId || search.length < 2 }
+  );
   const [error, setError] = useState('');
   const [confirmedReview, setConfirmedReview] = useState(false);
   const [ocrProgress, setOcrProgress] = useState<PurchaseBillOcrProgress | null>(null);
@@ -326,6 +330,7 @@ const PurchaseBillImportPage: React.FC = () => {
   }, [draft?.draftId, history]);
 
   const clearRecovery = () => {
+    cancelPreviousUpload();
     removeRecoveryState(recoveryStorageKey);
     setDraft(null);
     setFoodLicenceId('');
@@ -504,7 +509,6 @@ const PurchaseBillImportPage: React.FC = () => {
     const query = line.productName || line.rawText || '';
     setMappingLineId(line.lineId);
     setMappingSearch(query);
-    if (query.trim().length >= 2) void searchVariants({ search: query.trim() });
   };
 
   const validItems =
@@ -544,6 +548,7 @@ const PurchaseBillImportPage: React.FC = () => {
 
   const confirm = async () => {
     if (!draft || !canConfirm) return;
+    const submittedGeneration = uploadGeneration.current;
     setError('');
     try {
       const response = await confirmImport({
@@ -578,9 +583,11 @@ const PurchaseBillImportPage: React.FC = () => {
         prices_include_tax: pricesIncludeTax,
         acknowledge_total_mismatch: confirmedMismatch,
       }).unwrap();
+      if (submittedGeneration !== uploadGeneration.current) return;
       removeRecoveryState(recoveryStorageKey);
       history.replace(`/purchases/${response.data.purchase.id}`);
     } catch (cause) {
+      if (submittedGeneration !== uploadGeneration.current) return;
       setRecoveryNotice('CONFIRMED');
       setError(apiErrorMessage(cause, t('purchaseImport.confirmFailed'), true));
     }
@@ -891,12 +898,7 @@ const PurchaseBillImportPage: React.FC = () => {
                           }}
                           value={mappingSearch}
                           placeholder={t('purchaseImport.searchProduct')}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            setMappingSearch(value);
-                            if (value.trim().length >= 2)
-                              void searchVariants({ search: value.trim() });
-                          }}
+                          onChange={(event) => setMappingSearch(event.target.value)}
                         />
                         {isSearching ? (
                           <IonSpinner />
@@ -1197,7 +1199,10 @@ const PurchaseBillImportPage: React.FC = () => {
                         max={amount}
                         step="0.01"
                         value={paymentAmount}
-                        onChange={(event) => setPaymentAmount(event.target.value)}
+                        onChange={(event) => {
+                          setPaymentAmount(event.target.value);
+                          setConfirmedReview(false);
+                        }}
                       />
                     </FieldFeedback>
                   </label>
@@ -1207,9 +1212,10 @@ const PurchaseBillImportPage: React.FC = () => {
                       error={fieldError(confirmImportError, 'payment_mode')}
                       value={paymentMode}
                       interface="popover"
-                      onIonChange={(event) =>
-                        setPaymentMode(event.detail.value as ImportPaymentMode)
-                      }
+                      onIonChange={(event) => {
+                        setPaymentMode(event.detail.value as ImportPaymentMode);
+                        setConfirmedReview(false);
+                      }}
                     >
                       {(['CASH', 'UPI', 'CARD', 'BANK'] as const).map((mode) => (
                         <SelectionOption key={mode} value={mode}>
@@ -1253,6 +1259,13 @@ const PurchaseBillImportPage: React.FC = () => {
       </IonContent>
     </IonPage>
   );
-};
+}
 
-export default PurchaseBillImportPage;
+export default function PurchaseBillImportPage() {
+  const user = useAppSelector(selectCurrentUser);
+  const owner =
+    user?.id && user.tenant?.id
+      ? `${PURCHASE_IMPORT_RECOVERY_PREFIX}:${user.tenant.id}:${user.id}`
+      : null;
+  return <PurchaseImportWorkspace key={owner} currentUser={user} recoveryStorageKey={owner} />;
+}
