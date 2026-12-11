@@ -1,6 +1,6 @@
 import { FieldFeedback } from '@components/FieldFeedback';
 import { SelectionControl } from '@components/SelectionControl';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -213,6 +213,11 @@ const BarcodeLabel: React.FC<BarcodeLabelProps> = ({
   );
 };
 
+function storeBarcodeForLabel(variant: ProductVariant | null, generated: StoreBarcodeInfo | null) {
+  if (generated && generated.variant_id === variant?.id) return generated.barcode;
+  return variant?.barcodes?.find((item) => item.is_active && /^20\d{11}$/.test(item.barcode))?.barcode || '';
+}
+
 export const ProductBarcodeLabelModal: React.FC<Props> = ({
   isOpen,
   shopName,
@@ -222,10 +227,8 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
   isDemo = false,
 }) => {
   const { t, i18n } = useTranslation();
-  const existing = variant?.barcodes?.find(
-    (barcode) => barcode.is_active && /^20\d{11}$/.test(barcode.barcode)
-  );
   const [generated, setGenerated] = useState<StoreBarcodeInfo | null>(null);
+  const generationRequest = useRef(0);
   const [copiesInput, setCopiesInput] = useState('1');
   const [labelPreset, setLabelPreset] = useState('CUSTOM');
   const [defaultsSaved, setDefaultsSaved] = useState(false);
@@ -236,7 +239,7 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
   } | null>(null);
   const [error, setError] = useState('');
   const [generateBarcode, { isLoading }] = useGenerateStoreBarcodeMutation();
-  const barcode = generated?.barcode || existing?.barcode || '';
+  const barcode = storeBarcodeForLabel(variant, generated);
   const {
     showPrice,
     showShopName,
@@ -376,6 +379,9 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
     setLabelOptions(createDefaultLabelOptions());
     setPrintJob(null);
     setError('');
+    return () => {
+      generationRequest.current += 1;
+    };
   }, [variant?.id]);
 
   useEffect(() => {
@@ -411,17 +417,25 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
 
   const handleGenerate = async () => {
     if (!variant) return;
+    const requestId = ++generationRequest.current;
     setError('');
     try {
       const response = await generateBarcode({ variantId: variant.id }).unwrap();
-      setGenerated(response.data);
+      if (requestId === generationRequest.current) setGenerated(response.data);
     } catch (cause) {
-      setError(apiErrorMessage(cause, t('products.barcodeGenerateFailed')));
+      if (requestId === generationRequest.current) {
+        setError(apiErrorMessage(cause, t('products.barcodeGenerateFailed')));
+      }
     }
   };
 
-  const handleDismiss = () => {
+  const cancelPendingWork = () => {
+    generationRequest.current += 1;
     setPrintJob(null);
+  };
+
+  const handleDismiss = () => {
+    cancelPendingWork();
     onDismiss();
   };
 
@@ -533,7 +547,7 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
   return (
     <IonModal
       isOpen={isOpen}
-      onWillDismiss={() => setPrintJob(null)}
+      onWillDismiss={cancelPendingWork}
       onDidDismiss={handleDismiss}
       className="product-barcode-modal"
     >

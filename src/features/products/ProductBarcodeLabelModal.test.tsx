@@ -1,9 +1,10 @@
 import React, { type PropsWithChildren } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProductVariant } from '@core/types';
 import { ProductBarcodeLabelModal } from './ProductBarcodeLabelModal';
 
+const generateBarcode = vi.hoisted(() => vi.fn());
 const native = vi.hoisted(() => ({ enabled: false, pdf: vi.fn(), print: vi.fn() }));
 vi.mock('@capacitor/core', () => ({
   Capacitor: {
@@ -27,7 +28,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 vi.mock('@core/api/productApi', () => ({
-  useGenerateStoreBarcodeMutation: () => [vi.fn(), { isLoading: false }],
+  useGenerateStoreBarcodeMutation: () => [generateBarcode, { isLoading: false }],
 }));
 
 vi.mock('./Ean13Barcode', () => ({
@@ -137,6 +138,7 @@ const variant: ProductVariant = {
 
 afterEach(() => {
   cleanup();
+  generateBarcode.mockReset();
   native.enabled = false;
   native.pdf.mockReset();
   native.print.mockReset();
@@ -145,6 +147,72 @@ afterEach(() => {
 });
 
 describe('ProductBarcodeLabelModal', () => {
+  it('keeps a delayed generation on its original variant and allows the current variant to retry', async () => {
+    const label = (id: string) => (
+      <ProductBarcodeLabelModal
+        isOpen
+        shopName="Shop"
+        productName={id}
+        variant={{ ...variant, id, barcodes: [] }}
+        onDismiss={vi.fn()}
+      />
+    );
+    let complete!: (value: unknown) => void;
+    const delayed = new Promise((resolve) => {
+      complete = resolve;
+    });
+    const result = (id: string) => ({
+      data: { variant_id: id, barcode: '2001173897723', is_active: true },
+    });
+    generateBarcode
+      .mockReturnValueOnce({ unwrap: () => delayed })
+      .mockReturnValueOnce({ unwrap: () => Promise.reject(new Error('Unavailable')) })
+      .mockReturnValueOnce({ unwrap: () => Promise.resolve(result('second')) });
+    const generate = () => screen.getByRole('button', { name: 'products.generateBarcode' });
+    const view = render(label('first'));
+    fireEvent.click(generate());
+    view.rerender(label('second'));
+    await act(async () => {
+      complete(result('first'));
+    });
+    expect(screen.queryByRole('button', { name: /products.printBarcodeLabels/ })).toBeNull();
+    fireEvent.click(generate());
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    fireEvent.click(generate());
+    expect(await screen.findByRole('button', { name: /products.printBarcodeLabels/ })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(generateBarcode.mock.calls).toEqual([
+      [{ variantId: 'first' }],
+      [{ variantId: 'second' }],
+      [{ variantId: 'second' }],
+    ]);
+  });
+
+  it('discards a pending generation error as soon as dismissal begins', async () => {
+    let fail!: (cause: Error) => void;
+    generateBarcode.mockReturnValue({
+      unwrap: () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    });
+    render(
+      <ProductBarcodeLabelModal
+        isOpen
+        shopName="Shop"
+        productName="Rice"
+        variant={{ ...variant, barcodes: [] }}
+        onDismiss={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'products.generateBarcode' }));
+    fireEvent.click(screen.getByRole('button', { name: 'dismiss modal early' }));
+    await act(async () => {
+      fail(new Error('Request timed out'));
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('prints all 50 QR labels over five larger sheets and preserves EAN identity', () => {
     vi.spyOn(window, 'print').mockImplementation(() => undefined);
     render(

@@ -90,6 +90,11 @@ export default function ProductTaxWorkspace({ onClose }: Readonly<{ onClose: () 
   const [preview, { isLoading: previewing }] = usePreviewProductTaxMutation();
   const [apply, { isLoading: applying }] = useApplyProductTaxMutation();
   const rows = data?.data.rows ?? [];
+  const selectedRows = rows.filter((row) => selected.includes(row.variantId));
+  const changePage = (next: number) => {
+    setSelected([]);
+    setSkip(next);
+  };
   const dirty = Object.keys(drafts).length > 0;
   const busy = previewing || applying;
   useEffect(() => {
@@ -211,7 +216,7 @@ export default function ProductTaxWorkspace({ onClose }: Readonly<{ onClose: () 
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          setSkip(0);
+          changePage(0);
           setQuery(search.trim());
         }}
       >
@@ -234,7 +239,7 @@ export default function ProductTaxWorkspace({ onClose }: Readonly<{ onClose: () 
             disabled={dirty || busy}
             onChange={(event) => {
               setIncomplete(event.target.checked);
-              setSkip(0);
+              changePage(0);
             }}
           />
           {t('taxWorkspace.incompleteOnly')}
@@ -263,8 +268,8 @@ export default function ProductTaxWorkspace({ onClose }: Readonly<{ onClose: () 
         </label>
         <button
           type="button"
-          disabled={!selected.length}
-          onClick={() => selected.forEach((id) => edit(id, 'hsnCode', bulkHsn))}
+          disabled={!selectedRows.length}
+          onClick={() => selectedRows.forEach((row) => edit(row.variantId, 'hsnCode', bulkHsn))}
         >
           {t('taxWorkspace.applyHsn')}
         </button>
@@ -278,8 +283,8 @@ export default function ProductTaxWorkspace({ onClose }: Readonly<{ onClose: () 
         </label>
         <button
           type="button"
-          disabled={!selected.length}
-          onClick={() => selected.forEach((id) => edit(id, 'gstPercent', bulkGst))}
+          disabled={!selectedRows.length}
+          onClick={() => selectedRows.forEach((row) => edit(row.variantId, 'gstPercent', bulkGst))}
         >
           {t('taxWorkspace.applyGst')}
         </button>
@@ -380,7 +385,7 @@ export default function ProductTaxWorkspace({ onClose }: Readonly<{ onClose: () 
         <button
           type="button"
           disabled={skip === 0 || dirty || busy || isFetching}
-          onClick={() => setSkip(skip - 25)}
+          onClick={() => changePage(skip - 25)}
         >
           {t('taxWorkspace.previous')}
         </button>
@@ -390,7 +395,7 @@ export default function ProductTaxWorkspace({ onClose }: Readonly<{ onClose: () 
         <button
           type="button"
           disabled={skip + 25 >= (data?.data.total ?? 0) || dirty || busy || isFetching}
-          onClick={() => setSkip(skip + 25)}
+          onClick={() => changePage(skip + 25)}
         >
           {t('taxWorkspace.next')}
         </button>

@@ -1,3 +1,4 @@
+import { isValidUnitCost } from './productPricing';
 import { fieldError } from '@core/services/fieldErrors';
 import { ProductPriceFields } from '@components/ProductPriceFields';
 import { useProductBarcodeCapture } from './useProductBarcodeCapture';
@@ -54,11 +55,6 @@ import './stock-workspace.css';
 
 const PAGE_SIZE = 50;
 const ProductTaxWorkspace = lazy(() => import('./ProductTaxWorkspace'));
-
-function isValidUnitCost(value: string) {
-  const amount = Number(value);
-  return Number.isFinite(amount) && amount >= 0;
-}
 
 function validateProductPricing(productName: string, price: string, mrpPrice: string) {
   if (!productName.trim()) return 'products.productNameRequired';

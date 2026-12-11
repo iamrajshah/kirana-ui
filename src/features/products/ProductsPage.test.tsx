@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   infiniteComplete: vi.fn(),
   push: vi.fn(),
   query: vi.fn(),
+  categories: [] as unknown[],
   createProduct: vi.fn(),
   createVariant: vi.fn(),
 }));
@@ -48,7 +49,9 @@ vi.mock('@core/api/productApi', () => ({
   useCreateProductMutation: () => [state.createProduct, { isLoading: false }],
   useCreateVariantMutation: () => [state.createVariant, { isLoading: false }],
 }));
-vi.mock('@core/api/categoryApi', () => ({ useGetCategoriesQuery: () => ({ data: { data: [] } }) }));
+vi.mock('@core/api/categoryApi', () => ({
+  useGetCategoriesQuery: () => ({ data: { data: state.categories } }),
+}));
 vi.mock('@components', () => ({
   SearchBar: ({ onChange }: { onChange: (value: string) => void }) => (
     <input aria-label="search" onChange={(event) => onChange(event.target.value)} />
@@ -70,8 +73,52 @@ vi.mock('@components', () => ({
       onChange={(event) => onChange?.(event.target.value)}
     />
   ),
-  Select: () => <select />,
-  AddCategoryModal: () => null,
+  Select: ({
+    label,
+    value,
+    options,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    options: { value: string; label: string }[];
+    onChange: (v: string) => void;
+  }) => (
+    <label>
+      {label}
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  ),
+  AddCategoryModal: ({
+    isOpen,
+    onDidDismiss,
+    onCategoryCreated,
+  }: {
+    isOpen: boolean;
+    onDidDismiss: () => void;
+    onCategoryCreated: (category: unknown) => void;
+  }) =>
+    isOpen ? (
+      <button
+        onClick={() => {
+          onCategoryCreated({
+            id: 9,
+            name: 'Rice',
+            default_hsn_code: '1006',
+            default_gst_percent: 0,
+          });
+          onDidDismiss();
+        }}
+      >
+        Choose created category
+      </button>
+    ) : null,
   Button: ({ children, onClick }: PropsWithChildren<{ onClick?: () => void }>) => (
     <button onClick={onClick}>{children}</button>
   ),
@@ -361,3 +408,65 @@ vi.mock('@components/Input', () => ({
     </label>
   ),
 }));
+it('applies new category tax defaults, preserves corrected variant metadata through save failure, and submits one product', async () => {
+  state.createProduct.mockReturnValueOnce({
+    unwrap: () => Promise.reject({ data: { message: 'Product submission unavailable' } }),
+  });
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    render(<ProductsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'products.addManually' }));
+    const change = (name: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(name), { target: { value } });
+    const save = screen.getByRole('button', { name: 'products.createProductButton' });
+    fireEvent.click(screen.getByRole('button', { name: 'products.addNewCategory' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Choose created category' }));
+    expect((screen.getByLabelText('taxFields.hsnCode') as HTMLInputElement).value).toBe('1006');
+    expect((screen.getByLabelText('products.gstLabel') as HTMLInputElement).value).toBe('0');
+    change('products.productNameLabel', 'Packed rice');
+    change('products.imageUrlLabel', ' https://example.test/rice.png ');
+    change('products.sellingPriceLabel', '20');
+    change('products.mrpPriceLabel', '19');
+    fireEvent.click(save);
+    expect(screen.getByText('products.mrpBelowSellingPrice')).toBeTruthy();
+    change('products.mrpPriceLabel', '25');
+    change('products.brandLabel', 'Daily');
+    change('products.sizeLabel', '500g');
+    change('foundation.barcode.barcode', ' 89000000123 ');
+    change('products.purchaseCostLabel', '10');
+    change('products.extraCostLabel', '100000000');
+    fireEvent.click(save);
+    expect(screen.getByText('products.purchaseCostInvalid')).toBeTruthy();
+    change('products.extraCostLabel', '1.20');
+    change('products.gstLabel', '101');
+    fireEvent.click(save);
+    expect(screen.getByText('taxFields.unsupportedGstRate')).toBeTruthy();
+    change('products.gstLabel', '5');
+    expect(state.createProduct).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    await screen.findByText('Product submission unavailable');
+    fireEvent.click(save);
+    await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(2));
+    expect(state.createProduct).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        name: 'Packed rice',
+        image_url: 'https://example.test/rice.png',
+        category_id: 9,
+        hsn_code: '1006',
+        initial_variant: expect.objectContaining({
+          brand: 'Daily',
+          size: '500g',
+          barcode: '89000000123',
+          purchase_price: 10,
+          additional_cost_per_unit: 1.2,
+          selling_price: 20,
+          mrp_price: 25,
+          gst_percent: 5,
+        }),
+      })
+    );
+    expect(state.createVariant).not.toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+  }
+});
