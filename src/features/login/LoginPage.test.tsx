@@ -495,3 +495,54 @@ vi.mock('@components/SelectionControl', async () => {
   const ionic = await import('@ionic/react');
   return { SelectionControl: ionic.IonSelect, SelectionOption: ionic.IonSelectOption };
 });
+
+function submitPassword(identifier: string, password: string) {
+  if (identifier)
+    fireEvent.change(screen.getByLabelText('auth.emailOrPhone'), { target: { value: identifier } });
+  if (password)
+    fireEvent.change(screen.getByLabelText('auth.password'), { target: { value: password } });
+  fireEvent.submit(screen.getByRole('button', { name: 'auth.loginButton' }).closest('form')!);
+}
+
+it.each([
+  [401, 'auth.invalidCredentials'],
+  [500, 'auth.serverError'],
+  [503, 'auth.loginError'],
+])('keeps the user on sign-in and explains a failed %s password login', async (status, message) => {
+  mocks.login.mockRejectedValueOnce({ status });
+  render(<LoginPage />);
+  submitPassword('9876543210', 'example-test');
+  expect((await screen.findByRole('alert')).textContent).toBe(message);
+  expect(mocks.login).toHaveBeenCalledWith(expect.objectContaining({ phone: '9876543210' }));
+  expect(mocks.dispatch).not.toHaveBeenCalled();
+  expect(mocks.replace).not.toHaveBeenCalled();
+});
+
+it('shows the server rejection when a credential exchange is unsuccessful, and accepts a corrected retry', async () => {
+  mocks.login
+    .mockResolvedValueOnce({ success: false, message: 'Account is inactive' })
+    .mockResolvedValueOnce({
+      success: true,
+      data: { access_token: 'local', refresh_token: 'local-refresh', user: { id: '7' } },
+    });
+  render(<LoginPage />);
+  submitPassword('shop@example.test', 'first');
+  expect((await screen.findByRole('alert')).textContent).toBe('Account is inactive');
+  submitPassword('shop@example.test', 'corrected');
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/dashboard'));
+});
+
+it('keeps missing and offline sign-in attempts on the login form', async () => {
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  try {
+    render(<LoginPage />);
+    submitPassword('', '');
+    expect((await screen.findByRole('alert')).textContent).toBe('auth.fillAllFields');
+    expect(mocks.login).not.toHaveBeenCalled();
+    mocks.login.mockRejectedValueOnce({ status: 'FETCH_ERROR' });
+    submitPassword('shop@example.test', 'example-test');
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('auth.networkError'));
+  } finally {
+    online.mockRestore();
+  }
+});
