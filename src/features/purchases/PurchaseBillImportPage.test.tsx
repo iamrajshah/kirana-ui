@@ -900,23 +900,41 @@ it('only offers mappings for the active product search and restores the row acti
   expect(state.confirm).not.toHaveBeenCalled();
 });
 
-it.each(['acknowledged','uncertain'])('keeps a previous cashier’s %s purchase response away from the replacement session', async(outcome)=>{
-  state.extract.mockReturnValue({unwrap:async()=>fileResult('original-cashier')});
-  let settle:()=>void=()=>{throw new Error('Expected a pending purchase confirmation');};
-  state.confirm.mockReturnValue({unwrap:()=>new Promise((resolve,reject)=>{
-    settle=()=>outcome==='acknowledged'?resolve({data:{purchase:{id:'original-purchase'}}}):reject(new Error('Transport failed'));
-  })});
-  const view=render(<PurchaseBillImportPage/>);
-  chooseFile(view.container.querySelectorAll('input[type=file]')[1],new File(['bill'],'bill.pdf',{type:'application/pdf'}));
-  await screen.findByText('original-cashier');
-  fireEvent.click(screen.getByLabelText('purchaseImport.confirmReview'));
-  fireEvent.click(screen.getByRole('button',{name:'purchaseImport.confirmPurchase'}));
-  expect(state.confirm).toHaveBeenCalledOnce();
-  state.activeUser={id:'colleague',roles:['OWNER'],tenant:{id:'tenant-1'}};
-  view.rerender(<PurchaseBillImportPage/>);
-  await act(async()=>{settle();});
-  expect(state.replace).not.toHaveBeenCalledWith('/purchases/original-purchase');
-  expect(screen.queryByText('Transport failed')).toBeNull();
-  expect(sessionStorage.getItem('kirana.purchase-import-draft:tenant-1:colleague')).toBeNull();
-  expect(sessionStorage.getItem('kirana.purchase-import-draft:tenant-1:user-1')).toContain('original-cashier');
-});
+it.each(['acknowledged', 'uncertain'])(
+  'keeps a previous cashier’s %s purchase response away from the replacement session',
+  async (outcome) => {
+    state.extract.mockReturnValue({ unwrap: async () => fileResult('original-cashier') });
+    let settle: () => void = () => {
+      throw new Error('Expected a pending purchase confirmation');
+    };
+    state.confirm.mockReturnValue({
+      unwrap: () =>
+        new Promise((resolve, reject) => {
+          settle = () =>
+            outcome === 'acknowledged'
+              ? resolve({ data: { purchase: { id: 'original-purchase' } } })
+              : reject(new Error('Transport failed'));
+        }),
+    });
+    const view = render(<PurchaseBillImportPage />);
+    chooseFile(
+      view.container.querySelectorAll('input[type=file]')[1],
+      new File(['bill'], 'bill.pdf', { type: 'application/pdf' })
+    );
+    await screen.findByText('original-cashier');
+    fireEvent.click(screen.getByLabelText('purchaseImport.confirmReview'));
+    fireEvent.click(screen.getByRole('button', { name: 'purchaseImport.confirmPurchase' }));
+    expect(state.confirm).toHaveBeenCalledOnce();
+    state.activeUser = { id: 'colleague', roles: ['OWNER'], tenant: { id: 'tenant-1' } };
+    view.rerender(<PurchaseBillImportPage />);
+    await act(async () => {
+      settle();
+    });
+    expect(state.replace).not.toHaveBeenCalledWith('/purchases/original-purchase');
+    expect(screen.queryByText('Transport failed')).toBeNull();
+    expect(sessionStorage.getItem('kirana.purchase-import-draft:tenant-1:colleague')).toBeNull();
+    expect(sessionStorage.getItem('kirana.purchase-import-draft:tenant-1:user-1')).toContain(
+      'original-cashier'
+    );
+  }
+);

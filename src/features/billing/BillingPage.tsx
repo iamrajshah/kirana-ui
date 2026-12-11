@@ -2,7 +2,6 @@ import { protectUnsavedBill } from './unsavedBillGuard';
 import { useDisclosureFocus } from '@components/useDisclosureFocus';
 import { isNativeMobile } from '@core/auth/deviceIdentity';
 import { hasPermission } from '@core/permissions/permissions';
-import './counterWork.translations';
 import { LazyQuickProductCreate as QuickProductCreate } from '@components/LazyQuickCreate';
 import { LazyQuickPartyCreate as QuickPartyCreate } from '@components/LazyQuickCreate';
 import {
@@ -1014,7 +1013,9 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     !showWhatsAppPaste &&
     !showCustomerSearch &&
     !quickProduct;
-  useCounterScanner(counterScannerReady, addScannedBarcode);
+  useCounterScanner(counterScannerReady, addScannedBarcode, () =>
+    notificationService.warning(t('counterWork.scanInterrupted'))
+  );
 
   const updateQuantity = (variantId: string, quantity: number) => {
     replaceCartItems((current) => {
@@ -2917,6 +2918,8 @@ export const BillingPage: React.FC = () => {
   if (location.pathname === ROUTES.BILLING)
     editId.current = new URLSearchParams(location.search).get('edit') || 'local';
   const vault = useBillingVault();
+  const sessionVersion = useAppSelector((state) => state.auth.sessionVersion);
+  const owner = `${user?.tenant?.id}:${user?.id}:${sessionVersion}`;
   const history = useHistory();
   const fallbackKey = new URLSearchParams(location.search).get('onlineBill');
   const onlineBill = fallbackKey && /^[0-9a-f-]{36}$/.test(fallbackKey) ? fallbackKey : undefined;
@@ -2940,8 +2943,8 @@ export const BillingPage: React.FC = () => {
     }
     if (onlineBill) {
       return (
-        <OnlineBillRecovery key={onlineBill} billKey={onlineBill}>
-          <BillingWorkspacePage key={onlineBill} onlineBill={onlineBill} />
+        <OnlineBillRecovery key={owner + ':' + onlineBill} owner={owner} billKey={onlineBill}>
+          <BillingWorkspacePage onlineBill={onlineBill} />
         </OnlineBillRecovery>
       );
     }

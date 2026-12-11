@@ -1,3 +1,12 @@
+import { authApi } from './authApi';
+import { subscriptionApi } from './subscriptionApi';
+import { purchaseImportApi } from './purchaseImportApi';
+import { purchaseApi } from './purchaseApi';
+import { expiryApi } from './expiryApi';
+import { inventoryApi } from './inventoryApi';
+import { categoryApi } from './categoryApi';
+import { foodLicenceApi } from './foodLicenceApi';
+import { firmApi } from './firmApi';
 import { configureStore } from '@reduxjs/toolkit';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiSlice } from './apiSlice';
@@ -505,4 +514,204 @@ it('uses the public legal version, account consent state and owner-supported acc
   const reason = { reason: 'Close training registration' };
   await store.dispatch(lifecycle.requestAccountDeletion.initiate(reason)).unwrap();
   last('POST', '/account/deletion-request', reason);
+});
+
+it('loads active firms and preserves the chosen business identity, banking fields and invoice prefix through creation and changes', async () => {
+  const api = firmApi.endpoints;
+  respond = () => Response.json({ success: true, data: { firms: [{ id: 'firm-one' }] } });
+  await store.dispatch(api.getFirms.initiate(undefined, { subscribe: false })).unwrap();
+  query('/firms');
+  await store.dispatch(api.getFirms.initiate({ active: true }, { subscribe: false })).unwrap();
+  query('/firms', { active: 'true' });
+  const firm = {
+    code: 'MAIN',
+    legal_name: 'Main Stores',
+    display_name: 'Main Store',
+    is_active: true,
+    gstin: null,
+    pan: null,
+    address_line1: null,
+    address_line2: null,
+    city: null,
+    state: 'Gujarat',
+    state_code: '24',
+    postal_code: null,
+    phone: null,
+    invoice_prefix: 'MS',
+    bank_accounts: [],
+  };
+  await store.dispatch(api.createFirm.initiate(firm)).unwrap();
+  last('POST', '/firms', firm);
+  await store
+    .dispatch(
+      api.updateFirm.initiate({
+        id: 'firm-one',
+        changes: { display_name: 'Town Market', phone: null },
+      })
+    )
+    .unwrap();
+  last('PATCH', '/firms/firm-one', { display_name: 'Town Market', phone: null });
+  await store.dispatch(api.setDefaultSalesFirm.initiate('firm-one')).unwrap();
+  last('POST', '/firms/firm-one/default-sales');
+});
+
+it('filters food licences by firm and sends the original revision without changing registration identifiers on edit', async () => {
+  const api = foodLicenceApi.endpoints;
+  await store.dispatch(api.getFoodLicences.initiate(undefined, { subscribe: false })).unwrap();
+  query('/food-licences');
+  await store
+    .dispatch(api.getFoodLicences.initiate({ firm_id: '2' }, { subscribe: false }))
+    .unwrap();
+  query('/food-licences', { firm_id: '2' });
+  const details = {
+    label: 'Counter',
+    holder_name: 'Fixture Shop',
+    premises_address: 'Test Premises',
+    valid_from: '2026-01-01',
+    expiry_date: null,
+    is_active: true,
+  };
+  const created = { ...details, firm_id: '2', licence_number: '12345678900001' };
+  await store.dispatch(api.createFoodLicence.initiate(created)).unwrap();
+  last('POST', '/food-licences', created);
+  const changes = { ...details, expiry_date: '2028-01-01', version: 3 };
+  await store.dispatch(api.updateFoodLicence.initiate({ id: '4', changes })).unwrap();
+  last('PATCH', '/food-licences/4', changes);
+});
+
+it('keeps optimistic stock count versions with zero stock and zero threshold and keys damaged batch removals to their own intent', async () => {
+  const api = inventoryApi.endpoints;
+  respond = () => Response.json({ success: true, data: [], pagination: { total: 82, take: 50 } });
+  const page = await store
+    .dispatch(
+      api.getInventory.initiate({ skip: 50, take: 50, search: 'tea' }, { subscribe: false })
+    )
+    .unwrap();
+  query('/inventory', { skip: '50', take: '50', search: 'tea' });
+  expect(page.meta).toEqual({ total: 82, limit: 50 });
+  await store.dispatch(api.getLowStock.initiate(undefined, { subscribe: false })).unwrap();
+  query('/inventory/low-stock');
+  const count = {
+    reason: 'Physical count',
+    lines: [{ variant_id: '7', quantity: 0, expected_version: 3 }],
+  };
+  await store.dispatch(api.reconcileStockCount.initiate(count)).unwrap();
+  last('POST', '/inventory/counts', count);
+  const changed = {
+    quantity: 0,
+    expected_version: 4,
+    low_stock_threshold: 0,
+    count_reason: 'New count',
+  };
+  await store.dispatch(api.updateInventory.initiate({ variant_id: '7', ...changed })).unwrap();
+  last('PATCH', '/inventory/7', changed);
+  const expiry = expiryApi.endpoints;
+  await store.dispatch(expiry.getExpiryAlerts.initiate(undefined, { subscribe: false })).unwrap();
+  query('/inventory/expiry-alerts');
+  await store
+    .dispatch(expiry.getExpiryAlerts.initiate({ windowDays: 45 }, { subscribe: false }))
+    .unwrap();
+  query('/inventory/expiry-alerts', { windowDays: '45' });
+  const removal = { quantity: 2, reason: 'Damaged in storage', disposition: 'DAMAGED' as const };
+  await store
+    .dispatch(
+      expiry.adjustExpiryBatch.initiate({
+        batchId: 'batch-one',
+        idempotencyKey: 'stock-adjustment-1',
+        ...removal,
+      })
+    )
+    .unwrap();
+  last('POST', '/inventory/batches/batch-one/adjust', removal);
+  expect(calls.at(-1)?.key).toBe('stock-adjustment-1');
+});
+
+it('preserves zero-rated category and tax defaults, and reads the requested supplier purchase and its confirmation draft', async () => {
+  const api = categoryApi.endpoints;
+  const category = { name: 'Rice', default_hsn_code: '1006', default_gst_percent: 0 };
+  await store.dispatch(api.createCategory.initiate(category)).unwrap();
+  last('POST', '/categories', category);
+  const changes = { ...category, default_hsn_code: null };
+  await store.dispatch(api.updateCategory.initiate({ id: 2, ...changes })).unwrap();
+  last('PATCH', '/categories/2', changes);
+  const purchase = purchaseApi.endpoints;
+  const filters = {
+    supplier_id: '7',
+    firm_id: '2',
+    food_licence_id: '4',
+    status: 'PARTIAL' as const,
+    page: 2,
+    limit: 50,
+  };
+  await store.dispatch(purchase.getPurchases.initiate(filters, { subscribe: false })).unwrap();
+  query('/purchases', {
+    supplier_id: '7',
+    firm_id: '2',
+    food_licence_id: '4',
+    status: 'PARTIAL',
+    page: '2',
+    limit: '50',
+  });
+  await store.dispatch(purchase.getPurchases.initiate(undefined, { subscribe: false })).unwrap();
+  query('/purchases');
+  await store.dispatch(purchase.getPurchaseById.initiate('9', { subscribe: false })).unwrap();
+  query('/purchases/9');
+  await store
+    .dispatch(
+      purchaseImportApi.endpoints.getPurchaseImportDraft.initiate('draft-nine', {
+        subscribe: false,
+      })
+    )
+    .unwrap();
+  query('/purchases/import/draft-nine');
+});
+
+it('keeps requested renewal totals in paise and uploads the proof to that single request', async () => {
+  const api = subscriptionApi.endpoints;
+  respond = () => Response.json({ data: [{ id: 'renewal-one' }] });
+  expect(
+    await store.dispatch(api.listRenewals.initiate(undefined, { subscribe: false })).unwrap()
+  ).toEqual([{ id: 'renewal-one' }]);
+  query('/subscription/renewals');
+  respond = () => Response.json({ data: { id: 'renewal-one' } });
+  const renewal = {
+    planCode: 'PRO' as const,
+    billingCycle: 'YEARLY' as const,
+    provider: 'BANK',
+    transactionReference: 'fixture-reference',
+    amountPaise: 12345,
+  };
+  expect(await store.dispatch(api.submitRenewal.initiate(renewal)).unwrap()).toEqual({
+    id: 'renewal-one',
+  });
+  last('POST', '/subscription/renewals', renewal);
+  await store
+    .dispatch(
+      api.uploadRenewalProof.initiate({
+        requestId: 'renewal-one',
+        file: new File(['sample proof'], 'proof.pdf', { type: 'application/pdf' }),
+      })
+    )
+    .unwrap();
+  expect(calls.at(-1)).toMatchObject({
+    method: 'POST',
+    path: '/subscription/renewals/renewal-one/proof',
+    body: expect.stringContaining('proof.pdf'),
+  });
+});
+
+it('scopes device lookup and revocation to the selected staff session and sends logout scope explicitly', async () => {
+  const api = authApi.endpoints;
+  await store.dispatch(api.getDevices.initiate(undefined, { subscribe: false })).unwrap();
+  query('/auth/devices');
+  await store
+    .dispatch(api.getDevices.initiate({ userId: 'cashier-2' }, { subscribe: false }))
+    .unwrap();
+  query('/auth/devices', { userId: 'cashier-2' });
+  await store.dispatch(api.revokeDevice.initiate('tablet-1')).unwrap();
+  last('DELETE', '/auth/devices/tablet-1');
+  await store
+    .dispatch(api.logout.initiate({ scope: 'current', refresh_token: 'fixture-current-tab' }))
+    .unwrap();
+  last('POST', '/auth/logout', { scope: 'current', refresh_token: 'fixture-current-tab' });
 });

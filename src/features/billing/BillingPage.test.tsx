@@ -1,6 +1,7 @@
 import type { Entry, Journal, Snapshot } from '../offline/counterJournal';
 import { ChangedReceipt } from '../offline/useOfflineBilling';
 const counter = vi.hoisted(() => ({
+  vault: { scope: '', ready: true, error: '', retry: vi.fn() },
   journal: undefined as Journal | undefined,
   active: false,
   disconnected: false,
@@ -17,7 +18,7 @@ vi.mock('../offline/printReceipt', () => ({
   printReceipt: (...args: unknown[]) => counter.print(...args),
 }));
 vi.mock('../offline/counterSync', () => ({
-  useBillingVault: () => ({ scope: '' }),
+  useBillingVault: () => counter.vault,
   useCounterKey: () => '',
   beginOnlineHandoff: (...args: unknown[]) => counter.begin(...args),
   endOnlineHandoff: (...args: unknown[]) => counter.end(...args),
@@ -382,6 +383,7 @@ vi.mock('@ionic/react', () => {
 });
 
 beforeEach(() => {
+  counter.vault = { scope: '', ready: true, error: '', retry: vi.fn() };
   counter.journal = undefined;
   counter.active = false;
   counter.disconnected = false;
@@ -2148,4 +2150,27 @@ it('requires whole units and a product choice, then stages only the available st
   expect(screen.queryByRole('spinbutton', { name: 'billing.quantityFor Assam tea' })).toBeNull();
   expect(mocks.createInvoice).not.toHaveBeenCalled();
   expect(mocks.createPayment).not.toHaveBeenCalled();
+});
+
+it('keeps sales locked while the offline vault opens and offers a separate online checkout only when the browser has connectivity', () => {
+  mocks.search = '';
+  counter.vault = { scope: 'tenant/cashier', ready: false, error: '', retry: vi.fn() };
+  const browserOnline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const view = render(<BillingPage />);
+  expect(screen.getByRole('status').textContent).toContain('offlineCounter.unlocking');
+  expect(screen.queryByRole('button', { name: 'offlineCounter.onlineOnly' })).toBeNull();
+  counter.vault.error = 'Counter journal unavailable';
+  view.rerender(<BillingPage />);
+  expect(screen.getByRole('status').textContent).toContain('Counter journal unavailable');
+  fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+  expect(counter.vault.retry).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: 'offlineCounter.onlineOnly' })).toBeNull();
+  browserOnline.mockReturnValue(true);
+  view.rerender(<BillingPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'offlineCounter.onlineOnly' }));
+  expect(mocks.historyPush).toHaveBeenCalledWith(
+    expect.stringMatching(/^\/billing\?onlineBill=[0-9a-f-]{36}$/)
+  );
+  expect(mocks.createInvoice).not.toHaveBeenCalled();
+  browserOnline.mockRestore();
 });
