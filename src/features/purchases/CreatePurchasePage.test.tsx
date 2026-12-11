@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   loadPurchaseCosts: vi.fn(() => ({
     unwrap: () => Promise.resolve({ data: [{ variant_id: '1', purchase_price: 40 }] }),
   })),
+  supplierPage: vi.fn(),
   suppliers: [
     {
       id: '7',
@@ -56,7 +57,9 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('@components/Navbar', () => ({ Navbar: () => null }));
 vi.mock('../../core/api/supplierApi', () => ({
-  useGetSuppliersQuery: () => ({ data: { data: state.suppliers } }),
+  useGetSuppliersQuery: (params: { search?: string }) => ({
+    currentData: { data: state.supplierPage(params) ?? state.suppliers },
+  }),
 }));
 vi.mock('../../core/api/firmApi', () => ({
   useGetFirmsQuery: () => ({
@@ -107,14 +110,23 @@ vi.mock('@components', () => ({
   SearchBar: ({
     onChange,
     onKeyDown,
+    placeholder,
   }: {
+    placeholder?: string;
     onChange: (value: string) => void;
     onKeyDown: React.KeyboardEventHandler<HTMLButtonElement>;
-  }) => (
-    <button onClick={() => onChange('sa')} onKeyDown={onKeyDown}>
-      search test product
-    </button>
-  ),
+  }) =>
+    placeholder === 'suppliers.searchSuppliers' ? (
+      <input
+        aria-label={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKeyDown as unknown as React.KeyboardEventHandler<HTMLInputElement>}
+      />
+    ) : (
+      <button onClick={() => onChange('sa')} onKeyDown={onKeyDown}>
+        search test product
+      </button>
+    ),
   Input: ({
     label,
     value,
@@ -354,3 +366,42 @@ vi.mock('@core/api/foodLicenceApi', () => ({
   useCreateFoodLicenceMutation: () => [vi.fn(), { isLoading: false }],
   useUpdateFoodLicenceMutation: () => [vi.fn(), { isLoading: false }],
 }));
+
+it('finds a supplier outside the first page, preserves the selected firm after search and submits its jurisdiction', async () => {
+  const outside = {
+    ...state.suppliers[0],
+    id: '83',
+    name: 'Remote supplier',
+    phone: '9111111111',
+    state: 'Gujarat',
+    state_code: '24',
+  };
+  state.supplierPage.mockImplementation(({ search }: { search?: string }) =>
+    search === '9111111111' ? [outside] : state.suppliers
+  );
+  try {
+    render(<CreatePurchasePage />);
+    fireEvent.click(screen.getByRole('button', { name: 'purchases.selectSupplierButton' }));
+    const search = screen.getByRole('textbox', { name: 'suppliers.searchSuppliers' });
+    fireEvent.change(search, { target: { value: '9111111111' } });
+    expect(screen.queryByRole('button', { name: /Gemini Oils/ })).toBeNull();
+    expect(await screen.findByRole('button', { name: /Remote supplier/ })).toBeTruthy();
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    fireEvent.keyDown(search, { key: 'ArrowUp' });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(
+      screen.getByRole('button', { name: /purchases.selectSupplierSelected Remote supplier/ })
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('purchases.invoiceNumberLabel'), {
+      target: { value: 'IN-83' },
+    });
+    await selectSalt();
+    fireEvent.click(screen.getByRole('button', { name: 'purchases.createPurchaseButton' }));
+    await screen.findByText('purchases.selectSupplierButton');
+    expect(state.createPurchase).toHaveBeenCalledWith(
+      expect.objectContaining({ supplier_id: 83, firm_id: 2, place_of_supply_code: '24' })
+    );
+  } finally {
+    state.supplierPage.mockReset();
+  }
+});

@@ -22,7 +22,9 @@ vi.mock('@core/hooks', () => ({
 vi.mock('react-router', () => ({ useHistory: () => ({ push: vi.fn() }) }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@components/Navbar', () => ({ Navbar: () => null }));
-vi.mock('@core/api/supplierApi', () => ({ useGetSuppliersQuery: () => ({ data: { data: [] } }) }));
+vi.mock('@core/api/supplierApi', () => ({
+  useGetSuppliersQuery: () => ({ currentData: { data: [] } }),
+}));
 vi.mock('@core/api/firmApi', () => ({
   useGetFirmsQuery: () => ({ data: { data: { firms: [] } }, isLoading: false }),
 }));

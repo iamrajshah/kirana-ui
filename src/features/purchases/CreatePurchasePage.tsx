@@ -34,7 +34,7 @@ import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router';
 import { Navbar } from '@components/Navbar';
 
-import { useGetSuppliersQuery } from '../../core/api/supplierApi';
+import { useGetSuppliersQuery, type Supplier } from '../../core/api/supplierApi';
 import { useCreatePurchaseMutation } from '../../core/api/purchaseApi';
 import { useGetFirmsQuery } from '../../core/api/firmApi';
 import {
@@ -104,7 +104,17 @@ const CreatePurchasePage: React.FC = () => {
   const [searchVariants, { currentData: variantsData, isFetching: typedSearchLoading }] =
     useLazySearchVariantsQuery();
   const [loadPurchaseCosts] = useLazyGetProductPurchaseCostsQuery();
-  const { data: suppliersData } = useGetSuppliersQuery({});
+  const [supplierSearch, setSupplierSearch] = useState('');
+  const supplierQuery = useDebouncedValue(supplierSearch.trim(), 200);
+  const {
+    currentData: suppliersData,
+    isError: supplierSearchFailed,
+    refetch: retrySuppliers,
+  } = useGetSuppliersQuery({
+    page: 1,
+    limit: 50,
+    search: supplierQuery || undefined,
+  });
   const { data: firmsData, isLoading: firmsLoading } = useGetFirmsQuery({ active: true });
   const [
     createPurchase,
@@ -132,7 +142,10 @@ const CreatePurchasePage: React.FC = () => {
   const [cart, setCart] = useState<CartItem[]>([]);
   const currentCart = useRef(cart);
   currentCart.current = cart;
-  const [selectedSupplierId, setSelectedSupplierId] = useState('');
+  const [chosenSupplier, setChosenSupplier] = useState<Supplier | null>(null);
+  const selectedSupplierId = chosenSupplier?.id ?? '';
+  const selectedSupplier =
+    suppliers.find((item) => item.id === selectedSupplierId) ?? chosenSupplier;
   const [selectedFirmId, setSelectedFirmId] = useState('');
   const [foodLicenceId, setFoodLicenceId] = useState('');
   useEffect(() => {
@@ -148,7 +161,6 @@ const CreatePurchasePage: React.FC = () => {
   const [supplierHighlight, setSupplierHighlight] = useState(0);
   const quickPartyFocus = useDisclosureFocus();
   const [quickSupplier, setQuickSupplier] = useState(false);
-  const [supplierSearch, setSupplierSearch] = useState('');
 
   useEffect(() => {
     const additions = pendingAdditions.current;
@@ -158,20 +170,19 @@ const CreatePurchasePage: React.FC = () => {
   }, [costScope]);
 
   useEffect(() => {
-    if (!selectedSupplierId || firms.length === 0) return;
-    const supplier = suppliers.find((item) => item.id === selectedSupplierId);
-    if (supplier) {
-      setSelectedFirmId((currentFirmId) =>
-        reconcilePurchaseFirmId(supplier, firms, currentFirmId, firmWasOverridden)
-      );
-    }
-  }, [firmWasOverridden, firms, selectedSupplierId, suppliers]);
+    if (!selectedSupplier || firms.length === 0) return;
+    setSelectedFirmId((currentFirmId) =>
+      reconcilePurchaseFirmId(selectedSupplier, firms, currentFirmId, firmWasOverridden)
+    );
+  }, [firmWasOverridden, firms, selectedSupplier]);
 
-  const filteredSuppliers = suppliers.filter((supplier) => {
-    const term = supplierSearch.trim().toLowerCase();
-    return !term || supplier.name.toLowerCase().includes(term) || supplier.phone?.includes(term);
-  });
-  const selectedSupplier = suppliers.find((supplier) => supplier.id === selectedSupplierId);
+  const filteredSuppliers = supplierQuery === supplierSearch.trim() ? suppliers : [];
+  function chooseSupplier(supplier: Supplier) {
+    setChosenSupplier(supplier);
+    setFirmWasOverridden(false);
+    setSelectedFirmId(resolvePurchaseFirmId(supplier, firms));
+    setShowSupplierModal(false);
+  }
 
   useEffect(() => {
     if (debouncedSearch.trim().length >= 2) {
@@ -444,7 +455,7 @@ const CreatePurchasePage: React.FC = () => {
 
       // Reset form
       setCart([]);
-      setSelectedSupplierId('');
+      setChosenSupplier(null);
       setSelectedFirmId('');
       setFirmWasOverridden(false);
       setInvoiceNumber('');
@@ -476,7 +487,7 @@ const CreatePurchasePage: React.FC = () => {
               <FieldFeedback error={purchaseError('supplier_id')}>
                 <Button onClick={() => setShowSupplierModal(true)} fullWidth>
                   {selectedSupplierId
-                    ? `${t('purchases.selectSupplierSelected')} ${suppliers.find((s) => s.id === selectedSupplierId)?.name}`
+                    ? `${t('purchases.selectSupplierSelected')} ${selectedSupplier?.name}`
                     : t('purchases.selectSupplierButton')}
                 </Button>
               </FieldFeedback>
@@ -545,13 +556,11 @@ const CreatePurchasePage: React.FC = () => {
                   </SelectionOption>
                 ))}
               </SelectionControl>
-              {selectedSupplierId &&
-                suppliers.find((supplier) => supplier.id === selectedSupplierId)
-                  ?.default_purchase_firm && (
-                  <IonText color="medium">
-                    <small>{t('purchases.supplierDefaultFirm')}</small>
-                  </IonText>
-                )}
+              {selectedSupplier?.default_purchase_firm && (
+                <IonText color="medium">
+                  <small>{t('purchases.supplierDefaultFirm')}</small>
+                </IonText>
+              )}
             </div>
 
             <FoodLicenceSelector
@@ -1121,12 +1130,7 @@ const CreatePurchasePage: React.FC = () => {
                 if (event.key === 'Enter') {
                   event.preventDefault();
                   const supplier = filteredSuppliers[supplierHighlight];
-                  if (supplier) {
-                    setSelectedSupplierId(supplier.id);
-                    setFirmWasOverridden(false);
-                    setSelectedFirmId(resolvePurchaseFirmId(supplier, firms));
-                    setShowSupplierModal(false);
-                  }
+                  if (supplier) chooseSupplier(supplier);
                 }
               }}
               placeholder={t('suppliers.searchSuppliers')}
@@ -1157,27 +1161,24 @@ const CreatePurchasePage: React.FC = () => {
                 quickPartyFocus.restore();
               }}
               onCreated={(supplier) => {
-                setSelectedSupplierId(supplier.id);
-                setFirmWasOverridden(false);
-                setSelectedFirmId(resolvePurchaseFirmId(supplier, firms));
+                chooseSupplier(supplier);
                 setQuickSupplier(false);
                 quickPartyFocus.restore();
-                setShowSupplierModal(false);
               }}
             />
+          )}
+          {supplierSearchFailed && (
+            <div role="alert">
+              <p>{t('suppliers.loadError')}</p>
+              <button onClick={() => void retrySuppliers()}>{t('common.retry')}</button>
+            </div>
           )}
           <IonList>
             {filteredSuppliers.map((supplier, index) => (
               <IonItem
                 key={supplier.id}
                 button
-                onClick={() => {
-                  setSelectedSupplierId(supplier.id);
-                  setFirmWasOverridden(false);
-                  const defaultFirmId = resolvePurchaseFirmId(supplier, firms);
-                  setSelectedFirmId(defaultFirmId);
-                  setShowSupplierModal(false);
-                }}
+                onClick={() => chooseSupplier(supplier)}
                 color={
                   selectedSupplierId === supplier.id || index === supplierHighlight
                     ? 'light'

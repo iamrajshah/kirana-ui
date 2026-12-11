@@ -152,6 +152,16 @@ const PurchaseBillImportPage: React.FC = () => {
   const ocrController = useRef<AbortController | null>(null);
   const manualLineSequence = useRef(0);
   const [extractBill, { isLoading: isExtracting }] = useExtractPurchaseBillMutation();
+  const uploadGeneration = useRef(0);
+  const activeUpload = useRef<ReturnType<typeof extractBill> | null>(null);
+  function cancelPreviousUpload() {
+    uploadGeneration.current++;
+    ocrController.current?.abort();
+    ocrController.current = null;
+    activeUpload.current?.abort?.();
+    activeUpload.current = null;
+  }
+  useEffect(() => cancelPreviousUpload, [recoveryStorageKey]);
   const [confirmImport, { isLoading: isConfirming, error: confirmImportError }] =
     useConfirmPurchaseImportMutation();
   const [recoveryDraftId, setRecoveryDraftId] = useState(initialRecoveryDraftId);
@@ -357,8 +367,53 @@ const PurchaseBillImportPage: React.FC = () => {
     setConfirmedMismatch(false);
   };
 
+  async function readImage(
+    file: File,
+    isCurrent: () => boolean
+  ): Promise<
+    | {
+        extractedText?: string;
+        ocrConfidence?: number;
+        localWarning?: string;
+      }
+    | undefined
+  > {
+    const controller = new AbortController();
+    ocrController.current = controller;
+    setOcrProgress({ status: 'loading', progress: 0 });
+    try {
+      const result = await attemptPurchaseBillImageOcr(file, {
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (isCurrent()) setOcrProgress(progress);
+        },
+      });
+      if (!isCurrent()) return;
+      if (result.status === 'CANCELLED') {
+        setError(t('purchaseImport.ocrCancelled'));
+        return;
+      }
+      if (result.status === 'TEXT')
+        return { extractedText: result.text, ocrConfidence: result.confidence };
+      return {
+        localWarning: t(
+          result.status === 'NO_TEXT' ? 'purchaseImport.ocrNoText' : 'purchaseImport.ocrUnavailable'
+        ),
+      };
+    } finally {
+      if (isCurrent()) {
+        ocrController.current = null;
+        setOcrProgress(null);
+      }
+    }
+  }
+
   const selectFile = async (file?: File) => {
     if (!file) return;
+    cancelPreviousUpload();
+    const generation = uploadGeneration.current;
+    const isCurrent = () => generation === uploadGeneration.current;
+    setOcrProgress(null);
     setError('');
     const invalidFile = validateImportFile(file);
     if (invalidFile) {
@@ -366,40 +421,11 @@ const PurchaseBillImportPage: React.FC = () => {
       return;
     }
 
-    let extractedText: string | undefined;
-    let ocrConfidence: number | undefined;
-    let localWarning: string | undefined;
     try {
-      if (file.type.startsWith('image/')) {
-        const controller = new AbortController();
-        ocrController.current = controller;
-        setOcrProgress({ status: 'loading', progress: 0 });
-        try {
-          const result = await attemptPurchaseBillImageOcr(file, {
-            signal: controller.signal,
-            onProgress: setOcrProgress,
-          });
-          if (result.status === 'CANCELLED') {
-            setError(t('purchaseImport.ocrCancelled'));
-            return;
-          }
-          if (result.status === 'TEXT') {
-            extractedText = result.text;
-            ocrConfidence = result.confidence;
-          } else {
-            localWarning = t(
-              result.status === 'NO_TEXT'
-                ? 'purchaseImport.ocrNoText'
-                : 'purchaseImport.ocrUnavailable'
-            );
-          }
-        } finally {
-          ocrController.current = null;
-          setOcrProgress(null);
-        }
-      }
-
-      const response = await extractBill({
+      const ocr = file.type.startsWith('image/') ? await readImage(file, isCurrent) : {};
+      if (!ocr || !isCurrent()) return;
+      const { extractedText, ocrConfidence, localWarning } = ocr;
+      const upload = extractBill({
         document: file,
         ...(extractedText
           ? {
@@ -408,7 +434,11 @@ const PurchaseBillImportPage: React.FC = () => {
               ocrConfidence,
             }
           : {}),
-      }).unwrap();
+      });
+      activeUpload.current = upload;
+      const response = await upload.unwrap();
+      if (!isCurrent()) return;
+      activeUpload.current = null;
       const extracted = response.data;
       const editableDraft = normalizeDraft({
         ...extracted,
@@ -432,7 +462,10 @@ const PurchaseBillImportPage: React.FC = () => {
       setPaymentAmount('0');
       setConfirmedReview(false);
     } catch (cause) {
-      setError(apiErrorMessage(cause, t('purchaseImport.extractFailed'), true));
+      if (isCurrent()) {
+        activeUpload.current = null;
+        setError(apiErrorMessage(cause, t('purchaseImport.extractFailed'), true));
+      }
     }
   };
 

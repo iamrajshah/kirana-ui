@@ -1,10 +1,11 @@
 import React, { type PropsWithChildren } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import PurchaseBillImportPage from './PurchaseBillImportPage';
 
 const state = vi.hoisted(() => ({
   extract: vi.fn(),
+  ocr: vi.fn(),
   confirm: vi.fn(),
   getDraft: vi.fn(),
   replace: vi.fn(),
@@ -13,6 +14,9 @@ const state = vi.hoisted(() => ({
   recoveryError: false,
 }));
 
+vi.mock('./purchaseBillOcr', () => ({
+  attemptPurchaseBillImageOcr: (...args: unknown[]) => state.ocr(...args),
+}));
 vi.mock('react-router-dom', () => ({
   useHistory: () => ({ replace: state.replace }),
 }));
@@ -135,6 +139,7 @@ vi.mock('@ionic/react', () => {
 
 afterEach(() => {
   cleanup();
+  state.ocr.mockReset();
   state.extract.mockReset();
   state.confirm.mockReset();
   state.getDraft.mockReset();
@@ -654,3 +659,116 @@ vi.mock('@components/SelectionControl', async () => {
   const ionic = await import('@ionic/react');
   return { SelectionControl: ionic.IonSelect, SelectionOption: ionic.IonSelectOption };
 });
+
+const fileResult = (name: string) => ({
+  data: {
+    draftId: name,
+    status: 'READY',
+    invoiceNumber: name,
+    invoiceDate: '2026-12-10',
+    supplier: { id: '7', name: 'Supplier' },
+    warnings: [],
+    items: [
+      {
+        lineId: 'line',
+        productName: name,
+        variantId: '12',
+        quantity: 1,
+        unitPrice: 24,
+        gstRate: 0,
+      },
+    ],
+  },
+});
+function chooseFile(input: Element, file: File) {
+  fireEvent.change(input, { target: { files: [file] } });
+}
+it.each([
+  ['TEXT', undefined],
+  ['NO_TEXT', 'purchaseImport.ocrNoText'],
+  ['UNAVAILABLE', 'purchaseImport.ocrUnavailable'],
+] as const)(
+  'uses %s image extraction to prepare a review without committing a purchase',
+  async (status, warning) => {
+    state.ocr.mockResolvedValue({ status, text: 'Invoice content', confidence: 0.93 });
+    state.extract.mockReturnValue({ unwrap: async () => fileResult('image-review') });
+    const { container } = render(<PurchaseBillImportPage />);
+    const file = new File(['photo'], 'bill.png', { type: 'image/png' });
+    chooseFile(container.querySelectorAll('input[type=file]')[0], file);
+    expect(await screen.findByText('image-review')).toBeTruthy();
+    expect(state.extract).toHaveBeenCalledWith(
+      status === 'TEXT'
+        ? {
+            document: file,
+            extractionSource: 'CLIENT_EXTRACTED_TEXT',
+            extractedText: 'Invoice content',
+            ocrConfidence: 0.93,
+          }
+        : { document: file }
+    );
+    if (warning) expect(screen.getByText(warning)).toBeTruthy();
+    expect(state.confirm).not.toHaveBeenCalled();
+  }
+);
+it('honours cancellation before upload and lets the operator choose a different file', async () => {
+  state.ocr.mockImplementation(
+    (_file: File, { signal }: { signal: AbortSignal }) =>
+      new Promise((resolve) =>
+        signal.addEventListener('abort', () => resolve({ status: 'CANCELLED' }), { once: true })
+      )
+  );
+  const { container } = render(<PurchaseBillImportPage />);
+  const input = container.querySelectorAll('input[type=file]')[0];
+  chooseFile(input, new File(['scan'], 'bill.jpg', { type: 'image/jpeg' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'common.cancel' }));
+  expect(await screen.findByText('purchaseImport.ocrCancelled')).toBeTruthy();
+  expect(state.extract).not.toHaveBeenCalled();
+});
+it('ignores the old image OCR completion when a PDF has replaced it', async () => {
+  let finish!: (result: { status: 'TEXT'; text: string; confidence: number }) => void;
+  state.ocr.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  state.extract.mockReturnValue({ unwrap: async () => fileResult('PDF-review') });
+  const { container } = render(<PurchaseBillImportPage />);
+  const inputs = container.querySelectorAll('input[type=file]');
+  chooseFile(inputs[0], new File(['scan'], 'initial.png', { type: 'image/png' }));
+  const pdf = new File(['pdf'], 'replacement.pdf', { type: 'application/pdf' });
+  chooseFile(inputs[1], pdf);
+  expect(await screen.findByText('PDF-review')).toBeTruthy();
+  await act(async () => finish({ status: 'TEXT', text: 'old-scan', confidence: 0.8 }));
+  expect(state.extract).toHaveBeenCalledTimes(1);
+  expect(state.extract).toHaveBeenCalledWith({ document: pdf });
+  expect(state.confirm).not.toHaveBeenCalled();
+});
+it.each([true, false])(
+  'keeps the newest bill review when an older upload completes late (success %s)',
+  async (success) => {
+    const abort = vi.fn();
+    let finish!: () => void;
+    state.extract
+      .mockReturnValueOnce({
+        abort,
+        unwrap: () =>
+          new Promise((resolve, reject) => {
+            finish = () =>
+              success ? resolve(fileResult('old-review')) : reject(new Error('old-error'));
+          }),
+      })
+      .mockReturnValueOnce({ unwrap: async () => fileResult('new-review') });
+    const { container } = render(<PurchaseBillImportPage />);
+    const input = container.querySelectorAll('input[type=file]')[1];
+    chooseFile(input, new File(['old'], 'old.pdf', { type: 'application/pdf' }));
+    chooseFile(input, new File(['new'], 'new.pdf', { type: 'application/pdf' }));
+    expect(await screen.findByText('new-review')).toBeTruthy();
+    await act(async () => finish());
+    expect(abort).toHaveBeenCalledOnce();
+    expect(screen.queryByText('old-review')).toBeNull();
+    expect(screen.queryByText('old-error')).toBeNull();
+    expect(screen.getByText('new-review')).toBeTruthy();
+    expect(state.confirm).not.toHaveBeenCalled();
+  }
+);
