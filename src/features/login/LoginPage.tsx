@@ -1,7 +1,7 @@
 import { fieldError } from '@core/services/fieldErrors';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import { MobileSignup } from './MobileSignup';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { IonContent, IonPage, IonToast, IonIcon, IonToggle } from '@ionic/react';
 import { useTranslation } from 'react-i18next';
 import { language as languageIcon, contrast } from 'ionicons/icons';
@@ -32,6 +32,10 @@ import type { DeviceLimitDetails } from '@core/api/authApi';
 import { DeviceLimitDialog } from './DeviceLimitDialog';
 
 const LockedCounterExport = React.lazy(() => import('../offline/LockedCounterExport'));
+
+function googleErrorMessage(error: unknown, fallback: string) {
+  return apiErrorMessage(error && typeof error === 'object' ? error : {}, fallback, true);
+}
 
 export const LoginPage: React.FC = () => {
   const { t, i18n } = useTranslation();
@@ -65,6 +69,14 @@ export const LoginPage: React.FC = () => {
   const [deviceRetryBusy, setDeviceRetryBusy] = useState(false);
   const deviceRetry = useRef<((replaceDeviceId: string) => Promise<void>) | null>(null);
 
+  const signInAttempt = useRef(0);
+  useEffect(
+    () => () => {
+      signInAttempt.current += 1;
+    },
+    []
+  );
+
   const languages = [
     { code: 'en', name: 'English' },
     { code: 'hi', name: 'हिंदी' },
@@ -97,7 +109,16 @@ export const LoginPage: React.FC = () => {
     return t(navigator.onLine ? 'auth.loginError' : 'auth.networkError');
   };
 
+  const finishAuthentication = useCallback(
+    async (auth: Parameters<typeof setCredentials>[0]) => {
+      await dispatch(setCredentials(auth));
+      history.replace(auth.isFirstLogin ? ROUTES.CHANGE_PASSWORD : ROUTES.DASHBOARD);
+    },
+    [dispatch, history]
+  );
+
   const handleLogin = async (replaceDeviceId?: string) => {
+    const attempt = ++signInAttempt.current;
     setError('');
 
     if (!emailOrPhone || !password) {
@@ -114,6 +135,7 @@ export const LoginPage: React.FC = () => {
       const device = await getDeviceDescriptor();
       const response = await login({ ...credentials, device, replaceDeviceId }).unwrap();
 
+      if (attempt !== signInAttempt.current) return;
       if (!response.success || !response.data) {
         setError(response.message || t('auth.loginError'));
         return;
@@ -121,30 +143,22 @@ export const LoginPage: React.FC = () => {
       if (linkRequired && googleCredential) {
         await dispatch(setCredentials(response.data));
         const linked = await linkGoogle({ ...googleCredential, device }).unwrap();
-        await dispatch(setCredentials(linked.data.auth));
-        history.replace(linked.data.auth.isFirstLogin ? ROUTES.CHANGE_PASSWORD : ROUTES.DASHBOARD);
+        if (attempt !== signInAttempt.current) return;
+        await finishAuthentication(linked.data.auth);
         return;
       }
-      await dispatch(setCredentials(response.data));
-      history.replace(response.data.isFirstLogin ? ROUTES.CHANGE_PASSWORD : ROUTES.DASHBOARD);
+      await finishAuthentication(response.data);
     } catch (err: unknown) {
+      if (attempt !== signInAttempt.current) return;
       if (handleDeviceLimit(err, (deviceId) => handleLogin(deviceId))) return;
       setError(loginErrorMessage(err));
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     void handleLogin();
   };
-
-  const finishAuthentication = useCallback(
-    async (auth: Parameters<typeof setCredentials>[0]) => {
-      await dispatch(setCredentials(auth));
-      history.replace(auth.isFirstLogin ? ROUTES.CHANGE_PASSWORD : ROUTES.DASHBOARD);
-    },
-    [dispatch, history]
-  );
 
   const handleGoogleCredential = useCallback(
     async (
@@ -161,7 +175,10 @@ export const LoginPage: React.FC = () => {
         return;
       }
       setError('');
+      const attempt = ++signInAttempt.current;
       setIdentityOutcome('');
+      setMemberships([]);
+      setProvisioningToken('');
       setLinkRequired(false);
       setGoogleCredential({ credential, source });
       try {
@@ -178,6 +195,7 @@ export const LoginPage: React.FC = () => {
             { consentType: 'TERMS', documentVersion: productInformation.legal.termsVersion },
           ],
         }).unwrap();
+        if (attempt !== signInAttempt.current) return;
         if (response.data.outcome === 'AUTHENTICATED' && response.data.auth) {
           await finishAuthentication(response.data.auth);
         } else if (response.data.outcome === 'MEMBERSHIP_SELECTION_REQUIRED') {
@@ -192,17 +210,12 @@ export const LoginPage: React.FC = () => {
           setIdentityOutcome(t('auth.googleLinkRequired'));
         }
       } catch (err: unknown) {
+        if (attempt !== signInAttempt.current) return;
         if (
           handleDeviceLimit(err, (deviceId) => handleGoogleCredential(credential, source, deviceId))
         )
           return;
-        setError(
-          apiErrorMessage(
-            err && typeof err === 'object' ? (err as never) : {},
-            t('auth.googleError'),
-            true
-          )
-        );
+        setError(googleErrorMessage(err, t('auth.googleError')));
       }
     },
     [finishAuthentication, googleExchange, handleDeviceLimit, legalAccepted, productInformation, t]
@@ -210,6 +223,7 @@ export const LoginPage: React.FC = () => {
 
   const handleMembership = async (membership: SessionMembership, replaceDeviceId?: string) => {
     if (!googleCredential) return;
+    const attempt = ++signInAttempt.current;
     setError('');
     try {
       const response = await selectMembership({
@@ -218,17 +232,13 @@ export const LoginPage: React.FC = () => {
         device: await getDeviceDescriptor(),
         replaceDeviceId,
       }).unwrap();
+      if (attempt !== signInAttempt.current) return;
       if (response.data.auth) await finishAuthentication(response.data.auth);
       else setError(t('auth.googleError'));
     } catch (err: unknown) {
+      if (attempt !== signInAttempt.current) return;
       if (handleDeviceLimit(err, (deviceId) => handleMembership(membership, deviceId))) return;
-      setError(
-        apiErrorMessage(
-          err && typeof err === 'object' ? (err as never) : {},
-          t('auth.googleError'),
-          true
-        )
-      );
+      setError(googleErrorMessage(err, t('auth.googleError')));
     }
   };
 

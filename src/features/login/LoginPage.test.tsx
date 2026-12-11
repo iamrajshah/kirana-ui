@@ -546,3 +546,148 @@ it('keeps missing and offline sign-in attempts on the login form', async () => {
     online.mockRestore();
   }
 });
+
+const googleStart = () =>
+  fireEvent.click(screen.getByRole('button', { name: 'google-provider-success' }));
+
+it('drops an outgoing membership list and ignores a late exchange when the next sign-in has already selected a different account', async () => {
+  let answer!: (value: unknown) => void;
+  mocks.googleExchange
+    .mockResolvedValueOnce({
+      data: {
+        outcome: 'MEMBERSHIP_SELECTION_REQUIRED',
+        memberships: [{ userId: '7', tenantId: '11', tenantName: 'Earlier shop', active: true }],
+      },
+    })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        })
+    )
+    .mockResolvedValueOnce({ data: { outcome: 'MEMBERSHIP_SELECTION_REQUIRED' } });
+  render(<LoginPage />);
+  fireEvent.click(screen.getByRole('checkbox'));
+  googleStart();
+  await screen.findByRole('button', { name: 'Earlier shop' });
+  googleStart();
+  await waitFor(() => expect(mocks.googleExchange).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole('button', { name: 'Earlier shop' })).toBeNull();
+  googleStart();
+  await waitFor(() => expect(mocks.googleExchange).toHaveBeenCalledTimes(3));
+  await React.act(async () => {
+    answer({ data: { outcome: 'AUTHENTICATED', auth: { user: { id: '7' } } } });
+  });
+  expect(mocks.dispatch).not.toHaveBeenCalled();
+  expect(mocks.replace).not.toHaveBeenCalled();
+});
+
+it('does not finish a prior membership lookup after a fresh password session or show a stale error', async () => {
+  let finish!: (value: unknown) => void;
+  mocks.googleExchange.mockResolvedValueOnce({
+    data: {
+      outcome: 'MEMBERSHIP_SELECTION_REQUIRED',
+      memberships: [{ userId: '8', tenantId: '6', tenantName: 'Frozen shop', active: true }],
+    },
+  });
+  mocks.selectMembership.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  mocks.login.mockResolvedValueOnce({ success: true, data: { user: { id: '10' } } });
+  render(<LoginPage />);
+  fireEvent.click(screen.getByRole('checkbox'));
+  googleStart();
+  fireEvent.click(await screen.findByRole('button', { name: 'Frozen shop' }));
+  await waitFor(() => expect(mocks.selectMembership).toHaveBeenCalledTimes(1));
+  submitPassword('new@example.test', 'new-test');
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledTimes(1));
+  await React.act(async () => {
+    finish({ data: { auth: { user: { id: '8' } } } });
+  });
+  expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+  expect(mocks.dispatch.mock.calls[0][0].payload.user.id).toBe('10');
+});
+
+it('routes an authenticated Google first login to the change-password screen', async () => {
+  mocks.googleExchange.mockResolvedValueOnce({
+    data: { outcome: 'AUTHENTICATED', auth: { user: { id: '7' }, isFirstLogin: true } },
+  });
+  render(<LoginPage />);
+  fireEvent.click(screen.getByRole('checkbox'));
+  googleStart();
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith('/change-password'));
+});
+
+it.each([
+  [{ data: { message: 'Selected membership is inactive' } }, 'Selected membership is inactive'],
+  ['upstream unavailable', 'auth.googleError'],
+])(
+  'displays the current membership error and leaves the shop unselected',
+  async (error, message) => {
+    mocks.googleExchange.mockResolvedValueOnce({
+      data: {
+        outcome: 'MEMBERSHIP_SELECTION_REQUIRED',
+        memberships: [{ userId: '7', tenantId: '11', tenantName: 'Kirana books', active: true }],
+      },
+    });
+    mocks.selectMembership.mockRejectedValueOnce(error);
+    render(<LoginPage />);
+    fireEvent.click(screen.getByRole('checkbox'));
+    googleStart();
+    fireEvent.click(await screen.findByRole('button', { name: 'Kirana books' }));
+    await screen.findByText(String(message));
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  }
+);
+
+it('allows Google to ask for a new device selection on membership entry without accepting an empty authentication result', async () => {
+  const old = {
+    id: 'old-counter',
+    name: 'Old shop browser',
+    platform: 'WEB',
+    lastSeenAt: '2026-11-03',
+  };
+  mocks.googleExchange.mockResolvedValueOnce({
+    data: {
+      outcome: 'MEMBERSHIP_SELECTION_REQUIRED',
+      memberships: [{ userId: '8', tenantId: '6', tenantName: 'Second shop', active: true }],
+    },
+  });
+  mocks.selectMembership
+    .mockRejectedValueOnce({
+      data: { code: 'DEVICE_LIMIT_REACHED', details: { limit: 1, devices: [old] } },
+    })
+    .mockResolvedValueOnce({ data: {} });
+  render(<LoginPage />);
+  fireEvent.click(screen.getByRole('checkbox'));
+  googleStart();
+  fireEvent.click(await screen.findByRole('button', { name: 'Second shop' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'replace-old-device' }));
+  await screen.findByText('auth.googleError');
+  expect(mocks.selectMembership).toHaveBeenLastCalledWith(
+    expect.objectContaining({ userId: '8', replaceDeviceId: 'old-counter' })
+  );
+  expect(mocks.dispatch).not.toHaveBeenCalled();
+});
+
+it('ignores the login response after navigation away, including rejected requests', async () => {
+  let fail!: (reason: unknown) => void;
+  mocks.login.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      })
+  );
+  const view = render(<LoginPage />);
+  submitPassword('shop@example.test', 'chosen-test');
+  await waitFor(() => expect(mocks.login).toHaveBeenCalledOnce());
+  view.unmount();
+  await React.act(async () => {
+    fail('late');
+  });
+  expect(mocks.dispatch).not.toHaveBeenCalled();
+  expect(mocks.replace).not.toHaveBeenCalled();
+});
