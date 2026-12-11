@@ -29,16 +29,37 @@ const data = vi.hoisted(() => ({
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (s: string) => s }) }));
 vi.mock('@components/Navbar', () => ({ Navbar: () => null }));
+const customerQueries = vi.hoisted(() => vi.fn());
 vi.mock('@core/api/customerApi', () => ({
-  useGetCustomersQuery: () => ({
-    data: { data: [{ id: '9', name: 'QA customer', phone: '0000' }] },
-  }),
+  useGetCustomersQuery: (params: { skip: number; take: number; search: string }) => {
+    customerQueries(params);
+    return {
+      currentData: {
+        data:
+          params.search === 'Remote'
+            ? [{ id: '10', name: 'Remote shop', phone: '1234' }]
+            : [{ id: '9', name: 'QA customer', phone: '0000' }],
+      },
+    };
+  },
 }));
 vi.mock('@core/api/invoiceApi', () => ({
   useLazyGetPendingInvoicesByCustomerQuery: () => [
     data.pending,
     { data: { data: data.invoices }, isLoading: data.loading },
   ],
+}));
+vi.mock('./useCashierPayment', () => ({
+  useCashierPayment: () => ({
+    submit: async (request: unknown, finalize?: () => Promise<void>) => {
+      if (finalize) await finalize();
+      return data.create(request).unwrap();
+    },
+    notice: null,
+    isLoading: false,
+    error: undefined,
+    reset: data.reset,
+  }),
 }));
 vi.mock('@core/api/paymentApi', () => ({
   useCreatePaymentMutation: () => [data.create, { isLoading: false, reset: data.reset }],
@@ -69,30 +90,37 @@ vi.mock('@components', () => ({
     </label>
   ),
   Select: ({
+    onSearch,
     label,
     value,
     onChange,
     options,
     error,
   }: {
+    onSearch?: (query: string) => void;
     label: string;
     value: string;
     onChange: (s: string) => void;
     options: Array<{ value: string; label: string }>;
     error?: string;
   }) => (
-    <label>
-      {label}
-      <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="" />
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+    <div>
+      {onSearch && (
+        <input aria-label="Find customer" onChange={(event) => onSearch(event.target.value)} />
+      )}
+      <label>
+        {label}
+        <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)}>
+          <option value="" />
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
       {error && <span role="alert">{error}</span>}
-    </label>
+    </div>
   ),
 }));
 vi.mock('@ionic/react', () => {
@@ -227,4 +255,12 @@ it('replays an unchanged failed payment with its original key and accepts a manu
   await waitFor(() => expect(data.create).toHaveBeenCalledTimes(2));
   expect(data.create.mock.calls[1][0]).toEqual(first);
   await screen.findByText('payments.paymentRecorded');
+});
+
+it('queries the server for customer matches outside the initial allocation list with a supported page size', async () => {
+  render(<PaymentPage />);
+  expect(customerQueries).toHaveBeenCalledWith({ skip: 0, take: 50, search: '' });
+  fireEvent.change(screen.getByLabelText('Find customer'), { target: { value: 'Remote' } });
+  await screen.findByRole('option', { name: /Remote shop/ });
+  expect(customerQueries).toHaveBeenCalledWith({ skip: 0, take: 50, search: 'Remote' });
 });

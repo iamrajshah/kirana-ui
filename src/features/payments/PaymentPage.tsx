@@ -22,7 +22,8 @@ import { Navbar } from '@components/Navbar';
 import { Select, Input } from '@components';
 import { useGetCustomersQuery } from '@core/api/customerApi';
 import { useLazyGetPendingInvoicesByCustomerQuery } from '@core/api/invoiceApi';
-import { useCreatePaymentMutation } from '@core/api/paymentApi';
+import { useDebouncedValue } from '@hooks/useDebouncedValue';
+import { useCashierPayment } from './useCashierPayment';
 import { formatCurrency, formatDateTime } from '@utils/helpers';
 import type { PaymentMode, Invoice } from '@core/types';
 import { useTranslation } from 'react-i18next';
@@ -37,15 +38,20 @@ interface InvoiceAllocation {
 
 export const PaymentPage: React.FC = () => {
   const { t } = useTranslation();
-  const { data: customersData } = useGetCustomersQuery({ skip: 0, take: 1000 });
+  const [customerSearch, setCustomerSearch] = useState('');
+  const search = useDebouncedValue(customerSearch, 200);
+  const { currentData: customersData } = useGetCustomersQuery({ skip: 0, take: 50, search });
   const [getPendingInvoices, { data: pendingInvoicesData, isLoading: loadingInvoices }] =
     useLazyGetPendingInvoicesByCustomerQuery();
-  const [
-    createPayment,
-    { isLoading: creating, error: createPaymentError, reset: resetPaymentError },
-  ] = useCreatePaymentMutation();
-
   const paymentAttempt = useRef(createIdempotentAttempt());
+  const {
+    submit: createPayment,
+    notice,
+    isLoading: creating,
+    error: createPaymentError,
+    reset: resetPaymentError,
+  } = useCashierPayment((key) => paymentAttempt.current.acknowledge(key));
+
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('CASH');
   const [attempted, setAttempted] = useState(false);
@@ -171,7 +177,7 @@ export const PaymentPage: React.FC = () => {
     if (!request) return;
     let succeeded = false;
     try {
-      await createPayment(request).unwrap();
+      await createPayment(request);
       succeeded = true;
 
       setToastMessage(t('payments.paymentRecorded'));
@@ -242,6 +248,7 @@ export const PaymentPage: React.FC = () => {
     <IonPage>
       <Navbar title={t('payments.recordPayment')} />
       <IonContent className="ion-padding">
+        {notice}
         <div className="max-w-4xl mx-auto">
           {/* Customer Selection */}
           <IonCard>
@@ -257,6 +264,7 @@ export const PaymentPage: React.FC = () => {
                 label={`${t('payments.selectCustomerLabel')} *`}
                 value={selectedCustomerId}
                 onChange={setSelectedCustomerId}
+                onSearch={setCustomerSearch}
                 options={customers}
                 placeholder={t('common.placeholders.chooseCustomer')}
                 required

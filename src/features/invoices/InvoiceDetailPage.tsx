@@ -25,7 +25,7 @@ import {
   useGetInvoiceByIdQuery,
 } from '../../core/api/invoiceApi';
 import { useGetTenantSettingsQuery } from '@core/api/tenantSettingsApi';
-import { useCreatePaymentMutation } from '@core/api/paymentApi';
+import { useCashierPayment } from '../payments/useCashierPayment';
 import { PaymentModal } from '@components/PaymentModal';
 import { apiErrorMessage } from '@core/services/notificationService';
 import type { PaymentMode } from '@core/types';
@@ -54,13 +54,17 @@ const InvoiceDetailPage: React.FC = () => {
   const { data: settingsData } = useGetTenantSettingsQuery();
   const [finalizeInvoice, { isLoading: finalizing }] = useFinalizeInvoiceMutation();
   const [cancelInvoice, { isLoading: cancelling }] = useCancelInvoiceMutation();
-  const [createPayment, { isLoading: creatingPayment, error: paymentValidationError }] =
-    useCreatePaymentMutation();
+  const paymentAttempt = useRef(createIdempotentAttempt());
+  const {
+    submit: createPayment,
+    notice,
+    isLoading: creatingPayment,
+    error: paymentValidationError,
+  } = useCashierPayment((key) => paymentAttempt.current.acknowledge(key));
   const receiptOutput = useReceiptOutput();
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showCancelAlert, setShowCancelAlert] = useState(false);
   const [toast, setToast] = useState<{ color: 'success' | 'danger'; message: string } | null>(null);
-  const paymentAttempt = useRef(createIdempotentAttempt());
   const finalizedDraft = useRef<string | null>(null);
   const paymentReturnTo = useMemo(
     () => new URLSearchParams(history.location?.search ?? '').get('returnTo'),
@@ -113,18 +117,23 @@ const InvoiceDetailPage: React.FC = () => {
     );
     if (!request) return;
     let succeeded = false;
-    let paymentSent = false;
+    const finalizeDraft =
+      invoice?.status === 'DRAFT' && finalizedDraft.current !== id
+        ? async () => {
+            try {
+              await finalizeInvoice({ id }).unwrap();
+              finalizedDraft.current = id;
+            } catch (error) {
+              void documentQuery.refetch();
+              throw error;
+            }
+          }
+        : undefined;
     try {
-      if (invoice?.status === 'DRAFT' && finalizedDraft.current !== id) {
-        await finalizeInvoice({ id }).unwrap();
-        finalizedDraft.current = id;
-      }
-      paymentSent = true;
-      await createPayment(request).unwrap();
+      await createPayment(request, finalizeDraft);
       succeeded = true;
     } catch (error: unknown) {
-      if (paymentSent) paymentAttempt.current.preserveUncertainPayment(error);
-      else void documentQuery.refetch();
+      paymentAttempt.current.preserveUncertainPayment(error);
       setToast({
         color: 'danger',
         message: apiErrorMessage(error, t('invoiceDetail.paymentFailed')),
@@ -191,6 +200,7 @@ const InvoiceDetailPage: React.FC = () => {
       <IonPage>
         {header}
         <IonContent className="ion-padding">
+          {notice}
           <div className="invoice-workspace-state" role="status" aria-label={t('common.loading')}>
             <IonSpinner />
           </div>
@@ -204,6 +214,7 @@ const InvoiceDetailPage: React.FC = () => {
       <IonPage>
         {header}
         <IonContent className="ion-padding">
+          {notice}
           <div className="invoice-workspace-state" role="alert">
             <strong>{t('invoiceDetail.documentUnavailable')}</strong>
             <p>{t('invoiceDetail.documentUnavailableHint')}</p>
@@ -358,6 +369,7 @@ const InvoiceDetailPage: React.FC = () => {
       <IonPage>
         {header}
         <IonContent>
+          {notice}
           <main
             className="invoice-workspace"
             aria-busy={documentQuery.isFetching || receiptOutput.isBusy}
@@ -502,6 +514,7 @@ const InvoiceDetailPage: React.FC = () => {
     <IonPage>
       {header}
       <IonContent className="ion-padding">
+        {notice}
         <main className="invoice-draft-workspace">
           <IonCard>
             <IonCardContent>

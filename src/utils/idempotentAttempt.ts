@@ -30,6 +30,12 @@ export const createIdempotentAttempt = () => {
       if (typeof status !== 'number' || ![400, 401, 403, 404, 422].includes(status))
         mustReplay = true;
     },
+    acknowledge(key: string): void {
+      if (current?.key === key && !pending) {
+        current = null;
+        mustReplay = false;
+      }
+    },
     finish(succeeded: boolean): void {
       pending = false;
       if (succeeded) {

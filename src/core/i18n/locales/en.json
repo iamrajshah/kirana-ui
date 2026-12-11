@@ -1176,6 +1176,18 @@
     "businessPlanRequired": "Business plan is required to add another legal firm."
   },
   "payments": {
+    "recovery": {
+      "title": "Pending payment",
+      "pending": "A payment is awaiting confirmation. Check the original payment before collecting again.",
+      "check": "Check original payment",
+      "replay": "Retry original payment",
+      "draft": "Open original invoice",
+      "recorded": "Payment recorded.",
+      "original": "Original payment: {{amount}} ({{mode}}).",
+      "unavailable": "Payment recovery is unavailable. No new payment can be sent.",
+      "scopeChanged": "Sign in to the original shop and staff account to recover the payment.",
+      "mismatch": "The original payment could not be confirmed. Keep this record and reconcile it with the shop owner."
+    },
     "retryOriginalPayment": "The previous payment may already be recorded. Retry its original details to confirm the result before entering a different payment.",
     "searchPayments": "Search payments by customer, mode, amount or date...",
     "searchCustomers": "Search customers by name or phone",

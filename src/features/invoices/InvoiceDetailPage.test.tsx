@@ -122,6 +122,18 @@ vi.mock('../../core/api/invoiceApi', () => ({
 vi.mock('@core/api/tenantSettingsApi', () => ({
   useGetTenantSettingsQuery: () => ({ data: { data: { default_paper_width: 'MM58' } } }),
 }));
+vi.mock('../payments/useCashierPayment', () => ({
+  useCashierPayment: () => ({
+    submit: async (request: unknown, finalize?: () => Promise<void>) => {
+      if (finalize) await finalize();
+      return trigger(mocks.createPayment)(request).unwrap();
+    },
+    notice: null,
+    isLoading: false,
+    error: undefined,
+    reset: vi.fn(),
+  }),
+}));
 vi.mock('@core/api/paymentApi', () => ({
   useCreatePaymentMutation: () => [trigger(mocks.createPayment), { isLoading: false }],
 }));

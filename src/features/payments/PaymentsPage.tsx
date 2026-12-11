@@ -30,7 +30,8 @@ import {
 } from '@ionic/react';
 import { add, close } from 'ionicons/icons';
 import { useTranslation } from 'react-i18next';
-import { useGetPaymentsQuery, useCreatePaymentMutation } from '@core/api/paymentApi';
+import { useCashierPayment } from './useCashierPayment';
+import { useGetPaymentsQuery } from '@core/api/paymentApi';
 import { useLazySearchCustomersQuery } from '@core/api/customerApi';
 import { useLazyGetPendingInvoicesByCustomerQuery } from '@core/api/invoiceApi';
 import { Input, Select, Button, EmptyState, SearchBar } from '@components';
@@ -53,8 +54,13 @@ export const PaymentsPage: React.FC = () => {
     searchCustomers,
     { data: customersData, isLoading: customersLoading, isFetching: customersFetching },
   ] = useLazySearchCustomersQuery();
-  const [createPayment, { isLoading: creating, error: createPaymentError }] =
-    useCreatePaymentMutation();
+  const paymentAttempt = useRef(createIdempotentAttempt());
+  const {
+    submit: createPayment,
+    notice,
+    isLoading: creating,
+    error: createPaymentError,
+  } = useCashierPayment((key) => paymentAttempt.current.acknowledge(key));
 
   const [attempted, setAttempted] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -73,7 +79,6 @@ export const PaymentsPage: React.FC = () => {
   const [showSuccess, setShowSuccess] = useState(false);
   const [showError, setShowError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const paymentAttempt = useRef(createIdempotentAttempt());
   const paymentModalRef = useRef<HTMLIonModalElement | null>(null);
   const customerSearchReady =
     debouncedCustomerSearch.length >= 2 || (customerSearch.length > 0 && !customerSearch.trim());
@@ -144,7 +149,7 @@ export const PaymentsPage: React.FC = () => {
     if (!request) return;
     let succeeded = false;
     try {
-      await createPayment(request).unwrap();
+      await createPayment(request);
       succeeded = true;
 
       try {
@@ -309,6 +314,7 @@ export const PaymentsPage: React.FC = () => {
     <IonPage>
       <Navbar title={t('payments.title')} />
       <IonContent>
+        {!showModal && notice}
         <div className="workspace-page">
           <div className="workspace-header">
             <div>
@@ -370,6 +376,7 @@ export const PaymentsPage: React.FC = () => {
               </IonToolbar>
             </IonHeader>
             <IonContent className="ion-padding">
+              {notice}
               {selectedCustomer ? (
                 <div className="payment-customer-selected">
                   <div>

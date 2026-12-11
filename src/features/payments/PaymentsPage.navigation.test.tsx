@@ -24,6 +24,18 @@ vi.mock('@core/commercial/useDeviceWriteAccess', () => ({ useDeviceWriteAccess: 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
 }));
+vi.mock('./useCashierPayment', () => ({
+  useCashierPayment: () => ({
+    submit: async (request: unknown, finalize?: () => Promise<void>) => {
+      if (finalize) await finalize();
+      return createPayment(request).unwrap();
+    },
+    notice: null,
+    isLoading: false,
+    error: undefined,
+    reset: vi.fn(),
+  }),
+}));
 vi.mock('@core/api/paymentApi', () => ({
   useGetPaymentsQuery: () => ({
     data: { data: [] },
