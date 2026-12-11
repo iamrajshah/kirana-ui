@@ -59,7 +59,7 @@ function ownerKey(auth: ReturnType<typeof store.getState>['auth']) {
 }
 export const useCounterKey = () => useAppSelector((state) => ownerKey(state.auth));
 export async function request<T>(owner: string, path: string, body?: unknown) {
-  if (ownerKey(store.getState().auth) !== owner)
+  if (!owner || ownerKey(store.getState().auth) !== owner)
     throw Error('Sign in to the original counter account');
   const task = store.dispatch(api.endpoints.offlineCounterRequest.initiate({ path, body }));
   try {
@@ -122,6 +122,7 @@ export function wake() {
 const onlineHandoffs = new Set<string>();
 
 export async function beginOnlineHandoff(key: string, id: string, intent: string) {
+  if (onlineHandoffs.has(id)) throw Error('This counter already has an online handoff in progress');
   onlineHandoffs.add(id);
   try {
     const j = await changeJournal(key, (v) => {
@@ -144,8 +145,8 @@ export async function beginOnlineHandoff(key: string, id: string, intent: string
     throw error;
   }
 }
-export function endOnlineHandoff(intent: string) {
-  if (onlineHandoffs.delete(intent)) wake();
+export function endOnlineHandoff(grantId: string) {
+  if (onlineHandoffs.delete(grantId)) wake();
 }
 
 export async function finish(key: string, pause = false) {

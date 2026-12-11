@@ -339,3 +339,158 @@ it('retains an unsettled recovery copy with all receipt lines for support', asyn
   expect(j.entries).toEqual([receipt]);
   expect(j.recoveryHold).toBe(true);
 });
+
+it('keeps the active checkout handoff frozen when a second checkout requests the same allowance', async () => {
+  const journal: Journal = { ...blank(scope), snapshot: fresh(), paused: true };
+  fixture.journal = journal;
+  await beginOnlineHandoff(scope, 'grant', 'first-online-bill');
+  await expect(beginOnlineHandoff(scope, 'grant', 'another-bill')).rejects.toThrow(
+    'handoff in progress'
+  );
+  try {
+    const { result } = renderHook(useBillingVault);
+    renderHook(useCounterSync);
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(journal.handoff).toBe('first-online-bill');
+    expect(fixture.send).not.toHaveBeenCalled();
+    await act(async () => {
+      endOnlineHandoff('other-grant');
+    });
+    expect(journal.archive).toBeUndefined();
+    await act(async () => {
+      endOnlineHandoff('grant');
+    });
+    await waitFor(() => expect(journal.archive).toHaveLength(1));
+    expect(fixture.send).toHaveBeenCalledExactlyOnceWith({
+      path: 'grant/finish',
+      body: { seq: 0 },
+    });
+  } finally {
+    endOnlineHandoff('grant');
+  }
+});
+
+it.each(['balanced', 'wrong ledger', 'wrong stock', 'wrong sequence', 'wrong grant'] as const)(
+  'reconciles an uploaded split cash/credit receipt only against the matching allowance and amounts (%s)',
+  async (outcome) => {
+    const snapshot = fresh();
+    snapshot.customers = [
+      { id: 'buyer', name: 'Known buyer', balance: 100, state_code: null, gstin: null },
+    ];
+    snapshot.products = [
+      {
+        id: 'rice',
+        name: 'Rice',
+        sku: null,
+        barcodes: [],
+        price: 25,
+        mrp: null,
+        gst: 0,
+        hsn: null,
+        unit: null,
+        quantity: 10,
+      },
+    ];
+    const entry = {
+      ...receipt,
+      customer: 'buyer',
+      lines: [{ id: 'rice', quantity: 2 }],
+      total: 50,
+      cash: 30,
+    };
+    const journal: Journal = { ...blank(scope), snapshot, entries: [entry] };
+    fixture.journal = journal;
+    fixture.send.mockImplementation(async ({ path }: { path: string }) => {
+      if (path === 'status') return { id: 'grant', last_seq: 0 };
+      if (path === 'grant/receipts') return { seq: 1 };
+      if (path === 'grant/reconcile')
+        return {
+          id: outcome === 'wrong grant' ? 'retired' : 'grant',
+          seq: outcome === 'wrong sequence' ? 0 : 1,
+          cash: 30,
+          ledger: { buyer: outcome === 'wrong ledger' ? 25 : 20 },
+          stock: { rice: outcome === 'wrong stock' ? 7 : 8 },
+          balances: { buyer: 120 },
+        };
+    });
+    renderHook(useCounterSync);
+    await waitFor(() =>
+      expect(fixture.send).toHaveBeenCalledWith({ path: 'grant/reconcile', body: undefined })
+    );
+    expect(fixture.send).toHaveBeenCalledWith({ path: 'grant/receipts', body: entry });
+    expect(journal.acknowledged).toBe(1);
+    if (outcome === 'balanced') {
+      await waitFor(() =>
+        expect(journal.reconciled).toMatchObject({ seq: 1, balances: { buyer: 120 } })
+      );
+      expect(journal.error).toBeUndefined();
+    } else if (outcome === 'wrong grant' || outcome === 'wrong sequence') {
+      expect(journal.reconciled).toBeUndefined();
+      expect(journal.error).toBeUndefined();
+    } else {
+      await waitFor(() => expect(journal.error).toContain('Counter totals differ'));
+      expect(journal.reconciled).toBeUndefined();
+    }
+    expect(journal.entries).toEqual([entry]);
+  }
+);
+
+it.each(['offline', 'paused'] as const)(
+  'prevents automatic allowance preparation while %s',
+  async (reason) => {
+    fixture.online = reason !== 'offline';
+    fixture.journal = { ...blank(scope), paused: reason === 'paused' };
+    const { result } = renderHook(useBillingVault);
+    renderHook(useCounterSync);
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(fixture.send).not.toHaveBeenCalled();
+    expect(fixture.journal.snapshot).toBeUndefined();
+  }
+);
+it('reuses saved reserve settings when preparing a fresh allowance automatically', async () => {
+  fixture.journal = { ...blank(scope), preferences: { units: 12, collectExisting: true } };
+  renderHook(useCounterSync);
+  await waitFor(() => expect(fixture.journal?.snapshot).toBeTruthy());
+  expect(fixture.send).toHaveBeenCalledWith({
+    path: 'prepare',
+    body: { id: fixture.journal.snapshot!.id, units: 12, collectExisting: true, automatic: true },
+  });
+});
+it('leaves a recovery hold pending while the original counter is offline', async () => {
+  fixture.online = false;
+  fixture.journal = { ...blank(scope), snapshot: fresh(), recoveryHold: true };
+  const { result } = renderHook(useBillingVault);
+  renderHook(useCounterSync);
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  expect(fixture.journal.recoveryHold).toBe(true);
+  expect(fixture.send).not.toHaveBeenCalled();
+});
+it('fails closed before reading a register if both requested and active counter scopes are empty', async () => {
+  fixture.native = true;
+  await expect(request('', 'status')).rejects.toThrow('original counter');
+  expect(fixture.send).not.toHaveBeenCalled();
+});
+it.each(['missing worker', 'inactive worker', 'missing registration'])(
+  'does not reserve stock with %s',
+  async (reason) => {
+    vi.stubGlobal('navigator', {
+      storage: { persist: async () => true, persisted: async () => true },
+      serviceWorker:
+        reason === 'missing worker'
+          ? undefined
+          : {
+              register: async () => (reason === 'missing registration' ? undefined : {}),
+              ready: Promise.resolve({ active: reason === 'inactive worker' ? null : {} }),
+            },
+    });
+    await expect(prepare(scope, 3, false)).rejects.toThrow(/offline billing|downloading/);
+    expect(fixture.send).not.toHaveBeenCalled();
+    expect(fixture.journal?.preparationId).toBeUndefined();
+  }
+);
