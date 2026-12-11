@@ -1,10 +1,16 @@
 import React, { type PropsWithChildren } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import PurchaseBillImportPage from './PurchaseBillImportPage';
 
 const state = vi.hoisted(() => ({
+  activeUser: { id: 'user-1', roles: ['OWNER'], tenant: { id: 'tenant-1' } },
+  supplierSearch: vi.fn(),
+  supplierRecord: vi.fn(),
+  retrySupplier: vi.fn(),
+  supplierUnavailable: false,
   extract: vi.fn(),
+  ocr: vi.fn(),
   confirm: vi.fn(),
   getDraft: vi.fn(),
   replace: vi.fn(),
@@ -13,6 +19,9 @@ const state = vi.hoisted(() => ({
   recoveryError: false,
 }));
 
+vi.mock('./purchaseBillOcr', () => ({
+  attemptPurchaseBillImageOcr: (...args: unknown[]) => state.ocr(...args),
+}));
 vi.mock('react-router-dom', () => ({
   useHistory: () => ({ replace: state.replace }),
 }));
@@ -26,9 +35,7 @@ vi.mock('@core/auth/authSlice', () => ({
 }));
 vi.mock('@core/hooks', () => ({
   useAppSelector: (selector: string) =>
-    selector === 'current-user-selector'
-      ? { id: 'user-1', roles: ['OWNER'], tenant: { id: 'tenant-1' } }
-      : { status: 'ACTIVE' },
+    selector === 'current-user-selector' ? state.activeUser : { status: 'ACTIVE' },
 }));
 vi.mock('@core/commercial/commercialAccess', () => ({
   canUseCommercialFeature: () => state.expiryAccess,
@@ -39,26 +46,40 @@ vi.mock('@core/api/purchaseImportApi', () => ({
   useGetPurchaseImportDraftQuery: (draftId: string, options: { skip: boolean }) => {
     state.getDraft(draftId, options);
     return {
-      data: state.recoveryData ? { data: state.recoveryData } : undefined,
+      currentData: state.recoveryData ? { data: state.recoveryData } : undefined,
       isFetching: false,
       isError: state.recoveryError,
     };
   },
 }));
-vi.mock('@core/api/supplierApi', () => ({
-  useGetSuppliersQuery: () => ({
-    data: {
-      data: [
-        {
-          id: '7',
-          name: 'Gemini Oils',
-          is_active: true,
-          default_purchase_firm_id: '3',
-        },
-      ],
+vi.mock('@core/api/supplierApi', () => {
+  const first = { id: '7', name: 'Gemini Oils', is_active: true, default_purchase_firm_id: '3' };
+  const distant = {
+    id: '107',
+    name: 'Coastal Foods',
+    phone: '5559991111',
+    is_active: true,
+    default_purchase_firm_id: '8',
+  };
+  return {
+    useGetSuppliersQuery: (args: { search?: string }) => {
+      state.supplierSearch(args);
+      return {
+        currentData: { data: args.search === '9991111' ? [distant] : [first] },
+        refetch: state.retrySupplier,
+      };
     },
-  }),
-}));
+    useGetSupplierByIdQuery: (id: string, { skip }: { skip: boolean }) => {
+      state.supplierRecord(id, { skip });
+      const visible = !skip && id === distant.id;
+      return {
+        currentData: visible ? { data: distant } : undefined,
+        isError: !skip && id !== distant.id && state.supplierUnavailable,
+        refetch: state.retrySupplier,
+      };
+    },
+  };
+});
 vi.mock('@core/api/firmApi', () => ({
   useGetFirmsQuery: () => ({
     data: {
@@ -70,29 +91,27 @@ vi.mock('@core/api/firmApi', () => ({
             is_default_sales: true,
             is_active: true,
           },
+          { id: '8', display_name: 'Coastal Branch', is_default_sales: false, is_active: true },
         ],
       },
     },
   }),
 }));
 vi.mock('@core/api/productApi', () => ({
-  useLazySearchVariantsQuery: () => [
-    vi.fn(),
-    {
-      data: {
-        data: [
-          {
-            id: '42',
-            product_name: 'Sugar 1 kg',
-            sku: 'SUGAR-1KG',
-            gst_percent: 5,
-            hsn_code: '1701',
-          },
-        ],
-      },
-      isFetching: false,
-    },
-  ],
+  useSearchVariantsQuery: ({ search }: { search: string }, { skip }: { skip: boolean }) => {
+    const result = {
+      id: '42',
+      product_name: 'Sugar 1 kg',
+      sku: 'SUGAR-1KG',
+      gst_percent: 5,
+      hsn_code: '1701',
+    };
+    return {
+      data: { data: [result] },
+      currentData: !skip && /sugar/i.test(search) ? { data: [result] } : undefined,
+      isFetching: !skip && search === 'pending',
+    };
+  },
 }));
 vi.mock('@ionic/react', () => {
   const Container = ({ children }: PropsWithChildren) => <div>{children}</div>;
@@ -134,7 +153,13 @@ vi.mock('@ionic/react', () => {
 });
 
 afterEach(() => {
+  state.activeUser = { id: 'user-1', roles: ['OWNER'], tenant: { id: 'tenant-1' } };
   cleanup();
+  state.supplierUnavailable = false;
+  state.retrySupplier.mockClear();
+  state.supplierSearch.mockClear();
+  state.supplierRecord.mockClear();
+  state.ocr.mockReset();
   state.extract.mockReset();
   state.confirm.mockReset();
   state.getDraft.mockReset();
@@ -479,6 +504,9 @@ it('recovers from zero, spurious and missed OCR lines with explicit add and remo
   expect(screen.getByText('purchaseImport.noItems')).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'purchaseImport.addItem' }));
+  const productSearch = screen.getByRole('textbox', { name: 'purchaseImport.searchProduct' });
+  expect(screen.queryByRole('button', { name: /Sugar 1 kg/ })).toBeNull();
+  fireEvent.change(productSearch, { target: { value: 'Sugar' } });
   fireEvent.click(screen.getByRole('button', { name: /Sugar 1 kg/ }));
   fireEvent.change(screen.getByLabelText('purchases.unitPrice'), { target: { value: '100' } });
   fireEvent.click(screen.getByRole('checkbox'));
@@ -654,3 +682,259 @@ vi.mock('@components/SelectionControl', async () => {
   const ionic = await import('@ionic/react');
   return { SelectionControl: ionic.IonSelect, SelectionOption: ionic.IonSelectOption };
 });
+
+const fileResult = (name: string) => ({
+  data: {
+    draftId: name,
+    status: 'READY',
+    invoiceNumber: name,
+    invoiceDate: '2026-12-10',
+    supplier: { id: '7', name: 'Supplier' },
+    warnings: [],
+    items: [
+      {
+        lineId: 'line',
+        productName: name,
+        variantId: '12',
+        quantity: 1,
+        unitPrice: 24,
+        gstRate: 0,
+      },
+    ],
+  },
+});
+function chooseFile(input: Element, file: File) {
+  fireEvent.change(input, { target: { files: [file] } });
+}
+it.each([
+  ['TEXT', undefined],
+  ['NO_TEXT', 'purchaseImport.ocrNoText'],
+  ['UNAVAILABLE', 'purchaseImport.ocrUnavailable'],
+] as const)(
+  'uses %s image extraction to prepare a review without committing a purchase',
+  async (status, warning) => {
+    state.ocr.mockResolvedValue({ status, text: 'Invoice content', confidence: 0.93 });
+    state.extract.mockReturnValue({ unwrap: async () => fileResult('image-review') });
+    const { container } = render(<PurchaseBillImportPage />);
+    const file = new File(['photo'], 'bill.png', { type: 'image/png' });
+    chooseFile(container.querySelectorAll('input[type=file]')[0], file);
+    expect(await screen.findByText('image-review')).toBeTruthy();
+    expect(state.extract).toHaveBeenCalledWith(
+      status === 'TEXT'
+        ? {
+            document: file,
+            extractionSource: 'CLIENT_EXTRACTED_TEXT',
+            extractedText: 'Invoice content',
+            ocrConfidence: 0.93,
+          }
+        : { document: file }
+    );
+    if (warning) expect(screen.getByText(warning)).toBeTruthy();
+    expect(state.confirm).not.toHaveBeenCalled();
+  }
+);
+it('honours cancellation before upload and lets the operator choose a different file', async () => {
+  state.ocr.mockImplementation(
+    (_file: File, { signal }: { signal: AbortSignal }) =>
+      new Promise((resolve) =>
+        signal.addEventListener('abort', () => resolve({ status: 'CANCELLED' }), { once: true })
+      )
+  );
+  const { container } = render(<PurchaseBillImportPage />);
+  const input = container.querySelectorAll('input[type=file]')[0];
+  chooseFile(input, new File(['scan'], 'bill.jpg', { type: 'image/jpeg' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'common.cancel' }));
+  expect(await screen.findByText('purchaseImport.ocrCancelled')).toBeTruthy();
+  expect(state.extract).not.toHaveBeenCalled();
+});
+it('ignores the old image OCR completion when a PDF has replaced it', async () => {
+  let finish!: (result: { status: 'TEXT'; text: string; confidence: number }) => void;
+  state.ocr.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+  );
+  state.extract.mockReturnValue({ unwrap: async () => fileResult('PDF-review') });
+  const { container } = render(<PurchaseBillImportPage />);
+  const inputs = container.querySelectorAll('input[type=file]');
+  chooseFile(inputs[0], new File(['scan'], 'initial.png', { type: 'image/png' }));
+  const pdf = new File(['pdf'], 'replacement.pdf', { type: 'application/pdf' });
+  chooseFile(inputs[1], pdf);
+  expect(await screen.findByText('PDF-review')).toBeTruthy();
+  await act(async () => finish({ status: 'TEXT', text: 'old-scan', confidence: 0.8 }));
+  expect(state.extract).toHaveBeenCalledTimes(1);
+  expect(state.extract).toHaveBeenCalledWith({ document: pdf });
+  expect(state.confirm).not.toHaveBeenCalled();
+});
+it.each([true, false])(
+  'keeps the newest bill review when an older upload completes late (success %s)',
+  async (success) => {
+    const abort = vi.fn();
+    let finish!: () => void;
+    state.extract
+      .mockReturnValueOnce({
+        abort,
+        unwrap: () =>
+          new Promise((resolve, reject) => {
+            finish = () =>
+              success ? resolve(fileResult('old-review')) : reject(new Error('old-error'));
+          }),
+      })
+      .mockReturnValueOnce({ unwrap: async () => fileResult('new-review') });
+    const { container } = render(<PurchaseBillImportPage />);
+    const input = container.querySelectorAll('input[type=file]')[1];
+    chooseFile(input, new File(['old'], 'old.pdf', { type: 'application/pdf' }));
+    chooseFile(input, new File(['new'], 'new.pdf', { type: 'application/pdf' }));
+    expect(await screen.findByText('new-review')).toBeTruthy();
+    await act(async () => finish());
+    expect(abort).toHaveBeenCalledOnce();
+    expect(screen.queryByText('old-review')).toBeNull();
+    expect(screen.queryByText('old-error')).toBeNull();
+    expect(screen.getByText('new-review')).toBeTruthy();
+    expect(state.confirm).not.toHaveBeenCalled();
+  }
+);
+
+it('resolves an extracted supplier beyond the initial directory and applies its own purchase firm', async () => {
+  const result = fileResult('coastal-import');
+  result.data.supplier = { id: '107', name: 'Coastal Foods' };
+  state.extract.mockReturnValue({ unwrap: async () => result });
+  state.confirm.mockReturnValue({ unwrap: async () => ({ data: { purchase: { id: '91' } } }) });
+  const { container } = render(<PurchaseBillImportPage />);
+  chooseFile(
+    container.querySelectorAll('input[type=file]')[0],
+    new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
+  );
+  expect(await screen.findByDisplayValue('Coastal Foods')).toBeTruthy();
+  expect(screen.getByDisplayValue('Coastal Branch')).toBeTruthy();
+  expect(state.supplierRecord).toHaveBeenCalledWith('107', { skip: false });
+  fireEvent.click(screen.getByLabelText('purchaseImport.confirmReview'));
+  fireEvent.click(screen.getByRole('button', { name: 'purchaseImport.confirmPurchase' }));
+  await waitFor(() =>
+    expect(state.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ supplier_id: 107, firm_id: 8 })
+    )
+  );
+});
+it('allows a name or phone directory search to replace an unavailable extracted supplier', async () => {
+  const result = fileResult('supplier-correction');
+  result.data.supplier = { id: '999', name: 'Former supplier' };
+  state.supplierUnavailable = true;
+  state.extract.mockReturnValue({ unwrap: async () => result });
+  const { container } = render(<PurchaseBillImportPage />);
+  chooseFile(
+    container.querySelectorAll('input[type=file]')[0],
+    new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'common.retry' }));
+  expect(state.retrySupplier).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByLabelText('purchaseImport.confirmReview'));
+  expect(
+    (screen.getByRole('button', { name: 'purchaseImport.confirmPurchase' }) as HTMLButtonElement)
+      .disabled
+  ).toBe(true);
+  const field = screen.getByRole('combobox', { name: 'purchases.selectSupplierTitle' });
+  fireEvent.focus(field);
+  fireEvent.change(field, { target: { value: '9991111' } });
+  fireEvent.click(await screen.findByRole('button', { name: /Coastal Foods/ }));
+  expect(state.supplierSearch).toHaveBeenCalledWith(
+    expect.objectContaining({ search: '9991111', isActive: true })
+  );
+  expect(screen.getByDisplayValue('Coastal Branch')).toBeTruthy();
+  expect((screen.getByLabelText('purchaseImport.confirmReview') as HTMLInputElement).checked).toBe(
+    false
+  );
+  expect(state.confirm).not.toHaveBeenCalled();
+});
+
+it('keeps an extracted invoice and its edited supplier payment in the originating tenant and cashier session', async () => {
+  state.extract.mockReturnValue({ unwrap: async () => fileResult('store-one-only') });
+  const view = render(<PurchaseBillImportPage />);
+  chooseFile(
+    view.container.querySelectorAll('input[type=file]')[1],
+    new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
+  );
+  await screen.findByText('store-one-only');
+  const changeField = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const review = screen.getByLabelText('purchaseImport.confirmReview') as HTMLInputElement;
+  fireEvent.click(review);
+  changeField('purchases.paymentAmountLabel', '4');
+  expect(review.checked).toBe(false);
+  fireEvent.click(review);
+  changeField('purchases.paymentModeLabel', 'UPI');
+  expect(review.checked).toBe(false);
+  changeField('purchases.invoiceNumberLabel', 'CORRECTED-1');
+  changeField('purchases.invoiceDateLabel', '2026-11-12');
+  expect(sessionStorage.getItem('kirana.purchase-import-draft:tenant-1:user-1')).toContain(
+    'CORRECTED-1'
+  );
+  state.activeUser = { id: 'user-2', roles: ['OWNER'], tenant: { id: 'tenant-2' } };
+  view.rerender(<PurchaseBillImportPage />);
+  expect(screen.queryByText('store-one-only')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'purchaseImport.confirmPurchase' })).toBeNull();
+  expect(sessionStorage.getItem('kirana.purchase-import-draft:tenant-2:user-2')).toBeNull();
+  expect(state.confirm).not.toHaveBeenCalled();
+});
+
+it('only offers mappings for the active product search and restores the row action when Escape cancels', async () => {
+  state.extract.mockReturnValue({ unwrap: async () => fileResult('mapping-draft') });
+  const view = render(<PurchaseBillImportPage />);
+  chooseFile(
+    view.container.querySelectorAll('input[type=file]')[1],
+    new File(['invoice'], 'bill.pdf', { type: 'application/pdf' })
+  );
+  const open = await screen.findByRole('button', { name: 'purchaseImport.changeMapping' });
+  fireEvent.click(open);
+  const search = screen.getByRole('textbox', { name: 'purchaseImport.searchProduct' });
+  fireEvent.change(search, { target: { value: 'Sugar' } });
+  expect(screen.getByRole('button', { name: /Sugar 1 kg/ })).toBeTruthy();
+  for (const value of ['pending', 's', '']) {
+    fireEvent.change(search, { target: { value } });
+    expect(screen.queryByRole('button', { name: /Sugar 1 kg/ })).toBeNull();
+  }
+  fireEvent.keyDown(search, { key: 'Escape' });
+  expect(screen.queryByRole('textbox', { name: 'purchaseImport.searchProduct' })).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(open));
+  expect(state.confirm).not.toHaveBeenCalled();
+});
+
+it.each(['acknowledged', 'uncertain'])(
+  'keeps a previous cashier’s %s purchase response away from the replacement session',
+  async (outcome) => {
+    state.extract.mockReturnValue({ unwrap: async () => fileResult('original-cashier') });
+    let settle: () => void = () => {
+      throw new Error('Expected a pending purchase confirmation');
+    };
+    state.confirm.mockReturnValue({
+      unwrap: () =>
+        new Promise((resolve, reject) => {
+          settle = () =>
+            outcome === 'acknowledged'
+              ? resolve({ data: { purchase: { id: 'original-purchase' } } })
+              : reject(new Error('Transport failed'));
+        }),
+    });
+    const view = render(<PurchaseBillImportPage />);
+    chooseFile(
+      view.container.querySelectorAll('input[type=file]')[1],
+      new File(['bill'], 'bill.pdf', { type: 'application/pdf' })
+    );
+    await screen.findByText('original-cashier');
+    fireEvent.click(screen.getByLabelText('purchaseImport.confirmReview'));
+    fireEvent.click(screen.getByRole('button', { name: 'purchaseImport.confirmPurchase' }));
+    expect(state.confirm).toHaveBeenCalledOnce();
+    state.activeUser = { id: 'colleague', roles: ['OWNER'], tenant: { id: 'tenant-1' } };
+    view.rerender(<PurchaseBillImportPage />);
+    await act(async () => {
+      settle();
+    });
+    expect(state.replace).not.toHaveBeenCalledWith('/purchases/original-purchase');
+    expect(screen.queryByText('Transport failed')).toBeNull();
+    expect(sessionStorage.getItem('kirana.purchase-import-draft:tenant-1:colleague')).toBeNull();
+    expect(sessionStorage.getItem('kirana.purchase-import-draft:tenant-1:user-1')).toContain(
+      'original-cashier'
+    );
+  }
+);

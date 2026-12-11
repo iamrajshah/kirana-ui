@@ -42,19 +42,21 @@ export const MobileSignup: React.FC<{
     setError('');
     setValidationError(undefined);
     try {
-      const payload =
-        action === 'request'
-          ? {
-              phone,
-              name,
-              password,
-              ...(email.trim() ? { email: email.trim() } : {}),
-              privacyVersion: legal.privacyVersion,
-              termsVersion: legal.termsVersion,
-            }
-          : action === 'verify'
-            ? { challengeId: challenge, otp }
-            : { phone, password };
+      let payload;
+      if (action === 'request') {
+        payload = {
+          phone,
+          name,
+          password,
+          ...(email.trim() ? { email: email.trim() } : {}),
+          privacyVersion: legal.privacyVersion,
+          termsVersion: legal.termsVersion,
+        };
+      } else if (action === 'verify') {
+        payload = { challengeId: challenge, otp };
+      } else {
+        payload = { phone, password };
+      }
       const data = await runInActiveWorkspace(async () => {
         const response = await fetch(`${API_BASE_URL}/auth/signup/mobile/${action}`, {
           method: 'POST',

@@ -1,5 +1,5 @@
 import { SelectionControl } from '@components/SelectionControl';
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { IonButton, IonContent, IonHeader, IonTitle, IonToolbar } from '@ionic/react';
 import { useTranslation } from 'react-i18next';
 import type { BillingSearchVariant } from '@core/api/productApi';
@@ -13,24 +13,23 @@ interface Props {
 
 export const WhatsAppPastePanel: React.FC<Props> = ({ catalog, onCancel, onConfirm }) => {
   const { t } = useTranslation();
+  const fieldId = useId();
   const [text, setText] = useState('');
   const [lines, setLines] = useState<CompiledWhatsAppLine[]>([]);
   const catalogById = useMemo(
     () => new Map(catalog.map((variant) => [variant.id, variant])),
     [catalog]
   );
-  const resolvedCount = lines.filter((line) => line.selectedVariantId).length;
+  const resolvedItems = lines.flatMap((line) => {
+    const variant = line.selectedVariantId ? catalogById.get(line.selectedVariantId) : undefined;
+    return variant ? [{ variant, quantity: line.quantity }] : [];
+  });
+  const canAdd =
+    resolvedItems.length > 0 && resolvedItems.every((item) => Number.isInteger(item.quantity));
 
   const compile = () => setLines(compileWhatsAppList(text, catalog));
   const updateLine = (id: string, changes: Partial<CompiledWhatsAppLine>) =>
     setLines((current) => current.map((line) => (line.id === id ? { ...line, ...changes } : line)));
-  const confirm = () => {
-    const items = lines.flatMap((line) => {
-      const variant = line.selectedVariantId ? catalogById.get(line.selectedVariantId) : undefined;
-      return variant ? [{ variant, quantity: line.quantity }] : [];
-    });
-    onConfirm(items);
-  };
 
   return (
     <>
@@ -45,7 +44,10 @@ export const WhatsAppPastePanel: React.FC<Props> = ({ catalog, onCancel, onConfi
           aria-label={t('billing.whatsapp.listLabel')}
           className="dialog-field min-h-40 w-full rounded-xl border border-gray-300 p-3"
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value);
+            setLines([]);
+          }}
           placeholder={t('billing.whatsapp.placeholder')}
           maxLength={5_000}
         />
@@ -60,7 +62,7 @@ export const WhatsAppPastePanel: React.FC<Props> = ({ catalog, onCancel, onConfi
 
         {lines.length > 0 && (
           <section className="mt-4 grid gap-3" aria-label={t('billing.whatsapp.reviewResults')}>
-            {lines.map((line) => (
+            {lines.map((line, index) => (
               <article
                 key={line.id}
                 className="dialog-surface rounded-xl border border-gray-200 p-3"
@@ -72,6 +74,13 @@ export const WhatsAppPastePanel: React.FC<Props> = ({ catalog, onCancel, onConfi
                     <input
                       className="mt-1 min-h-touch w-full rounded-lg border border-gray-300 px-2"
                       type="number"
+                      aria-invalid={!Number.isInteger(line.quantity)}
+                      aria-describedby={
+                        !Number.isInteger(line.quantity)
+                          ? `${fieldId}-quantity-${index}`
+                          : undefined
+                      }
+                      step="1"
                       min="1"
                       max="999"
                       value={line.quantity}
@@ -81,6 +90,11 @@ export const WhatsAppPastePanel: React.FC<Props> = ({ catalog, onCancel, onConfi
                         })
                       }
                     />
+                    {!Number.isInteger(line.quantity) && (
+                      <span id={`${fieldId}-quantity-${index}`} role="alert">
+                        {t('inventory.validQuantity')}
+                      </span>
+                    )}
                   </label>
                   <label>
                     {t('billing.whatsapp.product')}
@@ -92,13 +106,15 @@ export const WhatsAppPastePanel: React.FC<Props> = ({ catalog, onCancel, onConfi
                       }
                     >
                       <option value="">{t('billing.whatsapp.unresolved')}</option>
-                      {line.alternatives.map((variant) => (
-                        <option value={variant.id} key={variant.id}>
-                          {[variant.product_name, variant.brand, variant.size]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </option>
-                      ))}
+                      {line.alternatives
+                        .filter((variant) => catalogById.has(variant.id))
+                        .map((variant) => (
+                          <option value={variant.id} key={variant.id}>
+                            {[variant.product_name, variant.brand, variant.size]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </option>
+                        ))}
                     </SelectionControl>
                   </label>
                 </div>
@@ -106,11 +122,11 @@ export const WhatsAppPastePanel: React.FC<Props> = ({ catalog, onCancel, onConfi
             ))}
             <p>
               {t('billing.whatsapp.resolvedSummary', {
-                resolved: resolvedCount,
+                resolved: resolvedItems.length,
                 total: lines.length,
               })}
             </p>
-            <IonButton expand="block" onClick={confirm} disabled={resolvedCount === 0}>
+            <IonButton expand="block" onClick={() => onConfirm(resolvedItems)} disabled={!canAdd}>
               {t('billing.whatsapp.addToBill')}
             </IonButton>
           </section>

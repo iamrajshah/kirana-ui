@@ -45,7 +45,6 @@ export const CategoriesPage: React.FC = () => {
   const [showModal, setShowModal] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [categoryName, setCategoryName] = useState('');
-  const [categoryDescription, setCategoryDescription] = useState('');
 
   const [showSuccess, setShowSuccess] = useState(false);
   const [showError, setShowError] = useState(false);
@@ -71,7 +70,6 @@ export const CategoriesPage: React.FC = () => {
     setEditingId(null);
     setHsn('');
     setGst('');
-    setCategoryDescription('');
   };
 
   const errors = categoryFieldErrors(t, categoryName, hsn, gst);
@@ -111,6 +109,73 @@ export const CategoriesPage: React.FC = () => {
     }
   };
 
+  const renderCategories = () => {
+    if (isLoading) {
+      return (
+        <div className="loading-container">
+          <IonSpinner />
+          <p>{t('categories.loading')}</p>
+        </div>
+      );
+    }
+    if (isError) {
+      return (
+        <div className="workspace-state">
+          <p>{t('categories.loadFailed')}</p>
+          <IonButton onClick={() => refetch()}>{t('dashboard.retry')}</IonButton>
+        </div>
+      );
+    }
+    return (
+      <>
+        {categories.length === 0 ? (
+          <div className="workspace-state">{t('categories.empty')}</div>
+        ) : (
+          <IonList className="workspace-grid">
+            {categories.map((category) => (
+              <IonCard key={category.id} className="workspace-record">
+                <IonItem lines="none">
+                  <IonLabel>
+                    <h2>{category.name}</h2>
+                    <p>
+                      {t('taxFields.hsnCode')}: {category.default_hsn_code || '—'} ·{' '}
+                      {t('products.gstLabel')}: {category.default_gst_percent ?? '—'}
+                    </p>
+                    <IonButton
+                      fill="clear"
+                      onClick={() => {
+                        setEditingId(category.id);
+                        setCategoryName(category.name);
+                        setHsn(category.default_hsn_code || '');
+                        setGst(
+                          category.default_gst_percent == null
+                            ? ''
+                            : String(category.default_gst_percent)
+                        );
+                        setShowModal(true);
+                      }}
+                    >
+                      {t('common.edit')}
+                    </IonButton>
+                    {category.description && <p>{category.description}</p>}
+                  </IonLabel>
+                  <div slot="end" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <IonBadge color={category.is_active ? 'success' : 'medium'}>
+                      {category.is_active ? t('common.active') : t('common.inactive')}
+                    </IonBadge>
+                    <IonToggle
+                      checked={category.is_active}
+                      onIonChange={() => handleToggleStatus(category.id, category.is_active)}
+                    />
+                  </div>
+                </IonItem>
+              </IonCard>
+            ))}
+          </IonList>
+        )}
+      </>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('workspace.categories')} />
@@ -133,68 +198,7 @@ export const CategoriesPage: React.FC = () => {
               </IonButton>
             </div>
           </div>
-          {isLoading ? (
-            <div className="loading-container">
-              <IonSpinner />
-              <p>{t('categories.loading')}</p>
-            </div>
-          ) : isError ? (
-            <div className="workspace-state">
-              <p>{t('categories.loadFailed')}</p>
-              <IonButton onClick={() => refetch()}>{t('dashboard.retry')}</IonButton>
-            </div>
-          ) : (
-            <>
-              {categories.length === 0 ? (
-                <div className="workspace-state">{t('categories.empty')}</div>
-              ) : (
-                <IonList className="workspace-grid">
-                  {categories.map((category) => (
-                    <IonCard key={category.id} className="workspace-record">
-                      <IonItem lines="none">
-                        <IonLabel>
-                          <h2>{category.name}</h2>
-                          <p>
-                            {t('taxFields.hsnCode')}: {category.default_hsn_code || '—'} ·{' '}
-                            {t('products.gstLabel')}: {category.default_gst_percent ?? '—'}
-                          </p>
-                          <IonButton
-                            fill="clear"
-                            onClick={() => {
-                              setEditingId(category.id);
-                              setCategoryName(category.name);
-                              setHsn(category.default_hsn_code || '');
-                              setGst(
-                                category.default_gst_percent == null
-                                  ? ''
-                                  : String(category.default_gst_percent)
-                              );
-                              setShowModal(true);
-                            }}
-                          >
-                            {t('common.edit')}
-                          </IonButton>
-                          {category.description && <p>{category.description}</p>}
-                        </IonLabel>
-                        <div
-                          slot="end"
-                          style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-                        >
-                          <IonBadge color={category.is_active ? 'success' : 'medium'}>
-                            {category.is_active ? t('common.active') : t('common.inactive')}
-                          </IonBadge>
-                          <IonToggle
-                            checked={category.is_active}
-                            onIonChange={() => handleToggleStatus(category.id, category.is_active)}
-                          />
-                        </div>
-                      </IonItem>
-                    </IonCard>
-                  ))}
-                </IonList>
-              )}
-            </>
-          )}
+          {renderCategories()}
 
           {/* Add Category Modal */}
           <IonModal
@@ -250,16 +254,6 @@ export const CategoriesPage: React.FC = () => {
                   type="number"
                   min={0}
                   max={100}
-                />
-                <Input
-                  error={
-                    fieldError(createCategoryError, 'description') ??
-                    fieldError(updateCategoryError, 'description')
-                  }
-                  label={t('categories.optionalDescription')}
-                  value={categoryDescription}
-                  onChange={setCategoryDescription}
-                  placeholder={t('categories.descriptionPlaceholder')}
                 />
               </IonContent>
               <IonFooter>

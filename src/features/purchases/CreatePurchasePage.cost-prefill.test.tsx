@@ -22,7 +22,9 @@ vi.mock('@core/hooks', () => ({
 vi.mock('react-router', () => ({ useHistory: () => ({ push: vi.fn() }) }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@components/Navbar', () => ({ Navbar: () => null }));
-vi.mock('@core/api/supplierApi', () => ({ useGetSuppliersQuery: () => ({ data: { data: [] } }) }));
+vi.mock('@core/api/supplierApi', () => ({
+  useGetSuppliersQuery: () => ({ currentData: { data: [] } }),
+}));
 vi.mock('@core/api/firmApi', () => ({
   useGetFirmsQuery: () => ({ data: { data: { firms: [] } }, isLoading: false }),
 }));
@@ -150,9 +152,16 @@ beforeEach(() => {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
-      const url = new URL(
-        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-      );
+      const requestUrl = () => {
+        if (typeof input === 'string') {
+          return input;
+        }
+        if (input instanceof URL) {
+          return input.href;
+        }
+        return input.url;
+      };
+      const url = new URL(requestUrl());
       requests.push(url.pathname);
       if (url.pathname.endsWith('/products/search')) {
         const term = url.searchParams.get('q') || '';
@@ -160,7 +169,7 @@ beforeEach(() => {
           data: fixtures.filter((item) => item.product_name.toLowerCase().includes(term)),
         });
       }
-      const productId = url.pathname.match(/\/products\/(\d+)\/purchase-costs$/)?.[1];
+      const productId = /\/products\/(\d+)\/purchase-costs$/.exec(url.pathname)?.[1];
       return productId ? costReply(productId) : json({ message: 'Unexpected test request' }, 500);
     })
   );

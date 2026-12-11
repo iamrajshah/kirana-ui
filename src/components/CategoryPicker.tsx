@@ -9,11 +9,11 @@ export function CategoryPicker({
   value,
   onSelect,
   canCreate = false,
-}: {
+}: Readonly<{
   value: string;
   onSelect: (category: Category | null) => void;
   canCreate?: boolean;
-}) {
+}>) {
   const { t } = useTranslation();
   const [search, setSearch] = useState('');
   const query = useDebouncedValue(search, 200);

@@ -1,6 +1,21 @@
 import { apiSlice } from './apiSlice';
 import type { ApiResponse, PaginatedApiResponse, Payment, PaymentMode } from '../types';
 
+export interface PaymentRequest {
+  customer_id?: string;
+  amount: number;
+  payment_mode: PaymentMode;
+  invoice_id?: string;
+  reference_note?: string;
+  idempotency_key?: string;
+  invoice_allocations?: Array<{ invoice_id: string; amount: number }>;
+}
+
+export type RecoverablePaymentRequest = PaymentRequest & { idempotency_key: string };
+export type PaymentRecoveryResult =
+  | { state: 'RECORDED'; paymentId: string }
+  | { state: 'UNCONFIRMED'; request: RecoverablePaymentRequest };
+
 export interface SplitPaymentTender {
   payment_mode: Exclude<PaymentMode, 'ADJUSTMENT'>;
   amount: number;
@@ -26,18 +41,20 @@ export const paymentApi = apiSlice.injectEndpoints({
       }),
       providesTags: ['Payment'],
     }),
-    createPayment: builder.mutation<
-      ApiResponse<Payment>,
-      {
-        customer_id?: string;
-        amount: number;
-        payment_mode: PaymentMode;
-        invoice_id?: string;
-        reference_note?: string;
-        idempotency_key?: string;
-        invoice_allocations?: Array<{ invoice_id: string; amount: number }>; // Multi-invoice support
-      }
+    preparePaymentRecovery: builder.mutation<
+      ApiResponse<{ token: string }>,
+      RecoverablePaymentRequest
     >({
+      query: (body) => ({ url: '/payments/recovery/prepare', method: 'POST', body }),
+    }),
+    resolvePaymentRecovery: builder.mutation<ApiResponse<PaymentRecoveryResult>, string>({
+      query: (token) => ({ url: '/payments/recovery/resolve', method: 'POST', body: { token } }),
+      invalidatesTags: (result) =>
+        result?.data.state === 'RECORDED'
+          ? ['Payment', 'Invoice', 'Customer', 'Dashboard', 'Report']
+          : [],
+    }),
+    createPayment: builder.mutation<ApiResponse<Payment>, PaymentRequest>({
       query: (body) => ({
         url: '/payments',
         method: 'POST',
@@ -78,5 +95,10 @@ export const paymentApi = apiSlice.injectEndpoints({
   }),
 });
 
-export const { useGetPaymentsQuery, useCreatePaymentMutation, useCreateSplitPaymentMutation } =
-  paymentApi;
+export const {
+  useGetPaymentsQuery,
+  useCreatePaymentMutation,
+  useCreateSplitPaymentMutation,
+  usePreparePaymentRecoveryMutation,
+  useResolvePaymentRecoveryMutation,
+} = paymentApi;

@@ -223,8 +223,7 @@ const refreshSession = (
       extraOptions
     );
     const payload = refreshResult.data as
-      | { data?: { accessToken?: string; refreshToken?: string } }
-      | undefined;
+      { data?: { accessToken?: string; refreshToken?: string } } | undefined;
     if (!payload?.data?.accessToken || !payload.data.refreshToken) {
       const status = refreshResult.error?.status;
       if (
@@ -316,6 +315,89 @@ const notifyApiError = (error: FetchBaseQueryError): void => {
   }
 };
 
+function requestPolicy(args: ApiRequestArgs, forced: boolean) {
+  if (typeof args === 'string')
+    return { requestArgs: args, suppressErrorToast: false, skipReauth: false };
+  const { suppressErrorToast, skipReauth, ...requestArgs } = args;
+  return {
+    requestArgs,
+    suppressErrorToast: suppressErrorToast === true && !forced,
+    skipReauth: skipReauth === true,
+  };
+}
+
+async function checkDeviceRequest(
+  requestArgs: string | FetchArgs,
+  api: QueryApi,
+  suppressErrorToast: boolean
+): Promise<FetchBaseQueryError | undefined> {
+  const currentAccess = (api.getState() as { auth?: { sessionContext?: SessionContext } }).auth
+    ?.sessionContext?.commercialAccess as CommercialAccessSummary | undefined;
+  const requestPath = typeof requestArgs === 'string' ? requestArgs : requestArgs.url;
+  const method = typeof requestArgs === 'string' ? 'GET' : (requestArgs.method ?? 'GET');
+  const blockedFeature = currentAccess?.deviceAccess
+    ? (await import('@core/commercial/deviceRequestPolicy')).deviceRequestBlocked(
+        currentAccess,
+        requestPath,
+        method
+      )
+    : null;
+  if (blockedFeature) {
+    const denial = {
+      code: 'COMMERCIAL_DEVICE_DENIED' as const,
+      reason: 'Device access is restricted.',
+      action: 'CONTACT_SUPPORT' as const,
+      feature: blockedFeature,
+      accessStateVersion: currentAccess?.accessStateVersion,
+    };
+    if (!suppressErrorToast) notificationService.error(commercialDenialMessage(denial));
+    return { status: 403, data: { success: false, commercial: denial } };
+  }
+}
+
+function reconcileCommercialDenial(
+  error: FetchBaseQueryError,
+  api: QueryApi,
+  extraOptions: QueryExtraOptions
+) {
+  const errorData = error.data;
+  const commercialDenial =
+    errorData && typeof errorData === 'object' && 'commercial' in errorData
+      ? errorData.commercial
+      : null;
+  if (isCommercialDenial(commercialDenial)) {
+    const snapshot = readAuthSnapshot(api);
+    const previousVersion = (
+      (api.getState() as { auth?: { sessionContext?: SessionContext } }).auth?.sessionContext
+        ?.commercialAccess as CommercialAccessSummary | undefined
+    )?.accessStateVersion;
+    if (
+      snapshot &&
+      (commercialDenial.code === 'COMMERCIAL_DEVICE_DENIED' ||
+        commercialDenial.code === 'COMMERCIAL_ACCESS_STALE' ||
+        !commercialDenial.accessStateVersion ||
+        commercialDenial.accessStateVersion !== previousVersion)
+    ) {
+      void synchronizeSessionState(
+        api,
+        extraOptions,
+        snapshot,
+        commercialDenial.accessStateVersion
+      );
+    }
+  }
+}
+
+function shouldReportRequestError(
+  error: FetchBaseQueryError,
+  api: QueryApi,
+  suppressErrorToast: boolean,
+  skipReauth: boolean
+) {
+  if (suppressErrorToast || (skipReauth && error.status === 401)) return false;
+  return api.type !== 'query' || navigator.onLine || error.status !== 'FETCH_ERROR';
+}
+
 const baseQueryWithReauth: BaseQueryFn<ApiRequestArgs, unknown, FetchBaseQueryError> = async (
   args,
   api,
@@ -326,67 +408,16 @@ const baseQueryWithReauth: BaseQueryFn<ApiRequestArgs, unknown, FetchBaseQueryEr
   if (lease && !finish)
     return { error: { status: 'CUSTOM_ERROR', error: 'This POS tab is inactive.' } };
   try {
-    const requestsSilentInitialFailure =
-      typeof args === 'object' && args.suppressErrorToast === true;
-    const suppressErrorToast = requestsSilentInitialFailure && api.forced !== true;
-    const skipReauth = typeof args === 'object' && args.skipReauth === true;
-    const hasRequestPolicy =
-      typeof args === 'object' && ('suppressErrorToast' in args || 'skipReauth' in args);
-    const requestArgs = hasRequestPolicy ? { ...args } : args;
-    if (hasRequestPolicy && typeof requestArgs === 'object') {
-      delete requestArgs.suppressErrorToast;
-      delete requestArgs.skipReauth;
-    }
-    const currentAccess = (api.getState() as { auth?: { sessionContext?: SessionContext } }).auth
-      ?.sessionContext?.commercialAccess as CommercialAccessSummary | undefined;
-    const requestPath = typeof requestArgs === 'string' ? requestArgs : requestArgs.url;
-    const blockedFeature = currentAccess?.deviceAccess
-      ? (await import('@core/commercial/deviceRequestPolicy')).deviceRequestBlocked(
-          currentAccess,
-          requestPath,
-          typeof requestArgs === 'string' ? 'GET' : (requestArgs.method ?? 'GET')
-        )
-      : null;
-    if (blockedFeature) {
-      const denial = {
-        code: 'COMMERCIAL_DEVICE_DENIED' as const,
-        reason: 'Device access is restricted.',
-        action: 'CONTACT_SUPPORT' as const,
-        feature: blockedFeature,
-        accessStateVersion: currentAccess?.accessStateVersion,
-      };
-      if (!suppressErrorToast) notificationService.error(commercialDenialMessage(denial));
-      return { error: { status: 403, data: { success: false, commercial: denial } } };
-    }
+    const { requestArgs, suppressErrorToast, skipReauth } = requestPolicy(
+      args,
+      api.forced === true
+    );
+    const blocked = await checkDeviceRequest(requestArgs, api, suppressErrorToast);
+    if (blocked) return { error: blocked };
     let result = await baseQuery(requestArgs, api, extraOptions);
 
     if (result.error) {
-      const errorData = result.error.data;
-      const commercialDenial =
-        errorData && typeof errorData === 'object' && 'commercial' in errorData
-          ? errorData.commercial
-          : null;
-      if (isCommercialDenial(commercialDenial)) {
-        const snapshot = readAuthSnapshot(api);
-        const previousVersion = (
-          (api.getState() as { auth?: { sessionContext?: SessionContext } }).auth?.sessionContext
-            ?.commercialAccess as CommercialAccessSummary | undefined
-        )?.accessStateVersion;
-        if (
-          snapshot &&
-          (commercialDenial.code === 'COMMERCIAL_DEVICE_DENIED' ||
-            commercialDenial.code === 'COMMERCIAL_ACCESS_STALE' ||
-            !commercialDenial.accessStateVersion ||
-            commercialDenial.accessStateVersion !== previousVersion)
-        ) {
-          void synchronizeSessionState(
-            api,
-            extraOptions,
-            snapshot,
-            commercialDenial.accessStateVersion
-          );
-        }
-      }
+      reconcileCommercialDenial(result.error, api, extraOptions);
       // Handle different error types
       if (result.error.status === 401 && !skipReauth) {
         const refreshed = await refreshSession(api, extraOptions);
@@ -400,11 +431,7 @@ const baseQueryWithReauth: BaseQueryFn<ApiRequestArgs, unknown, FetchBaseQueryEr
         if (refreshed) {
           result = await baseQuery(requestArgs, api, extraOptions);
         }
-      } else if (
-        !suppressErrorToast &&
-        !(skipReauth && result.error.status === 401) &&
-        !(api.type === 'query' && !navigator.onLine && result.error.status === 'FETCH_ERROR')
-      ) {
+      } else if (shouldReportRequestError(result.error, api, suppressErrorToast, skipReauth)) {
         notifyApiError(result.error);
       }
     }

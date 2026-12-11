@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import './FieldHelp.css';
 
-export function FieldHelp({ label, text }: { label: string; text: string }) {
+export function FieldHelp({ label, text }: Readonly<{ label: string; text: string }>) {
   const { t } = useTranslation();
   const id = useId();
   const root = useRef<HTMLSpanElement>(null);
@@ -22,12 +22,14 @@ export function FieldHelp({ label, text }: { label: string; text: string }) {
     const fitWithinViewport = () => {
       const bounds = tooltip.current?.getBoundingClientRect();
       if (!bounds) return;
-      const correction =
-        bounds.left < 8
-          ? 8 - bounds.left
-          : bounds.right > window.innerWidth - 8
-            ? window.innerWidth - 8 - bounds.right
-            : 0;
+      let correction: number;
+      if (bounds.left < 8) {
+        correction = 8 - bounds.left;
+      } else if (bounds.right > window.innerWidth - 8) {
+        correction = window.innerWidth - 8 - bounds.right;
+      } else {
+        correction = 0;
+      }
       if (correction) setHorizontalOffset((offset) => offset + correction);
     };
     fitWithinViewport();

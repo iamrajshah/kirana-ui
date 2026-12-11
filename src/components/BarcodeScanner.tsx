@@ -9,6 +9,35 @@ interface BarcodeScannerComponentProps {
   onError?: (error: string) => void;
 }
 
+// The Capacitor plugin owns one camera and a single webview background.
+interface CameraSession {
+  cancelled: boolean;
+  nativeStarted: boolean;
+  setup?: Promise<void>;
+  cleanup?: Promise<void>;
+}
+let activeCamera: CameraSession | undefined;
+
+function releaseCamera(session: CameraSession) {
+  if (session.cleanup) return session.cleanup;
+  session.cancelled = true;
+  document.body.classList.remove('scanner-active');
+  session.cleanup = Promise.resolve().then(async () => {
+    if (session.nativeStarted) {
+      // A late hideBackground must finish before restoring the webview.
+      await session.setup?.catch(() => undefined);
+      await BarcodeScanner.showBackground().catch((error) =>
+        console.error('Error restoring scanner background:', error)
+      );
+      await BarcodeScanner.stopScan().catch((error) =>
+        console.error('Error stopping scan:', error)
+      );
+    }
+    if (activeCamera === session) activeCamera = undefined;
+  });
+  return session.cleanup;
+}
+
 export const BarcodeScannerComponent: React.FC<BarcodeScannerComponentProps> = ({
   onScan,
   onError,
@@ -17,101 +46,91 @@ export const BarcodeScannerComponent: React.FC<BarcodeScannerComponentProps> = (
   const [isScanning, setIsScanning] = useState(false);
   const [permissionBlocked, setPermissionBlocked] = useState(false);
   const isMountedRef = useRef(true);
-  const scanActiveRef = useRef(false);
+  const ownSession = useRef<CameraSession | undefined>(undefined);
+  const permissionRevision = useRef(0);
   const isMobile = isPlatform('capacitor');
 
   const checkPermission = useCallback(async () => {
+    const revision = ++permissionRevision.current;
     try {
       const status = await BarcodeScanner.checkPermission({ force: false });
-      if (isMountedRef.current) {
+      if (isMountedRef.current && revision === permissionRevision.current) {
         setPermissionBlocked(Boolean(status.denied || status.restricted || status.unknown));
       }
     } catch (error) {
       console.error('Error checking camera permission:', error);
-      if (isMountedRef.current) setPermissionBlocked(true);
+      if (isMountedRef.current && revision === permissionRevision.current)
+        setPermissionBlocked(true);
     }
   }, []);
 
-  const stopScan = useCallback(async () => {
-    if (!scanActiveRef.current) {
-      if (isMountedRef.current) setIsScanning(false);
-      return;
-    }
-    scanActiveRef.current = false;
-    document.body.classList.remove('scanner-active');
-    try {
-      await BarcodeScanner.showBackground();
-      await BarcodeScanner.stopScan();
-    } catch (error) {
-      console.error('Error stopping scan:', error);
-    } finally {
-      if (isMountedRef.current) setIsScanning(false);
-    }
+  const finishScan = useCallback(async (session: CameraSession) => {
+    await releaseCamera(session);
+    if (ownSession.current !== session) return;
+    ownSession.current = undefined;
+    if (isMountedRef.current) setIsScanning(false);
   }, []);
+  const stopScan = useCallback(() => {
+    if (ownSession.current) void finishScan(ownSession.current);
+  }, [finishScan]);
 
   useEffect(() => {
     isMountedRef.current = true;
     if (isMobile) void checkPermission();
     return () => {
       isMountedRef.current = false;
-      if (scanActiveRef.current) void stopScan();
+      stopScan();
     };
   }, [checkPermission, isMobile, stopScan]);
 
-  const startScan = async () => {
-    if (!isMobile) {
-      onError?.(t('foundation.barcode.mobileOnlyError'));
-      return;
+  async function requestCameraPermission(session: CameraSession) {
+    const permission = await BarcodeScanner.checkPermission({ force: true });
+    if (session.cancelled) return false;
+    if (!permission.granted) {
+      onError?.(
+        t(
+          permission.denied
+            ? 'foundation.barcode.permissionDenied'
+            : 'foundation.barcode.permissionRequired'
+        )
+      );
+      setPermissionBlocked(
+        Boolean(permission.denied || permission.restricted || permission.unknown)
+      );
+      return false;
     }
+    setPermissionBlocked(false);
+    return true;
+  }
 
+  const startScan = async () => {
+    if (!isMobile || ownSession.current) return;
+    if (activeCamera?.cleanup) await activeCamera.cleanup;
+    if (!isMountedRef.current || activeCamera) return;
+    const session: CameraSession = { cancelled: false, nativeStarted: false };
+    ownSession.current = session;
+    activeCamera = session;
+    permissionRevision.current++;
+    setIsScanning(true);
     try {
-      // Always request permission explicitly before scanning
-      const permissionStatus = await BarcodeScanner.checkPermission({ force: true });
-
-      if (!permissionStatus.granted) {
-        if (permissionStatus.denied) {
-          onError?.(t('foundation.barcode.permissionDenied'));
-        } else {
-          onError?.(t('foundation.barcode.permissionRequired'));
-        }
-        if (isMountedRef.current) {
-          setPermissionBlocked(
-            Boolean(
-              permissionStatus.denied || permissionStatus.restricted || permissionStatus.unknown
-            )
-          );
-        }
-        return;
-      }
-
-      if (!isMountedRef.current) return;
-      setPermissionBlocked(false);
-      scanActiveRef.current = true;
-      setIsScanning(true);
-
-      // Prepare scanner
-      await BarcodeScanner.prepare();
-
-      // Make background of WebView transparent
-      await BarcodeScanner.hideBackground();
-
-      // Add scanning class to body for styling
+      if (!(await requestCameraPermission(session))) return;
+      session.nativeStarted = true;
+      session.setup = BarcodeScanner.prepare();
+      await session.setup;
+      if (session.cancelled) return;
+      session.setup = BarcodeScanner.hideBackground();
+      await session.setup;
+      if (session.cancelled) return;
       document.body.classList.add('scanner-active');
-
-      // Start scanning
       const result = await BarcodeScanner.startScan();
-
-      if (isMountedRef.current && result.hasContent) {
-        onScan(result.content || '');
-      }
+      if (!session.cancelled && result.hasContent) onScan(result.content || '');
     } catch (error) {
-      console.error('Error scanning barcode:', error);
-      const err = error as Error;
-      if (isMountedRef.current) {
-        onError?.(err?.message || t('foundation.barcode.scanFailed'));
+      if (!session.cancelled) {
+        console.error('Error scanning barcode:', error);
+        onError?.(error instanceof Error ? error.message : t('foundation.barcode.scanFailed'));
       }
     } finally {
-      await stopScan();
+      await finishScan(session);
     }
   };
 

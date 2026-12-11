@@ -8,10 +8,10 @@ type FieldAttributes = {
 export function FieldFeedback({
   error,
   children,
-}: {
+}: Readonly<{
   error?: string;
   children: ReactElement<FieldAttributes>;
-}) {
+}>) {
   const id = useId();
   return (
     <>

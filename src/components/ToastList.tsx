@@ -10,12 +10,12 @@ function BillingNotice({
   color,
   icon,
   dismiss,
-}: {
+}: Readonly<{
   toast: ToastMessage;
   color: string;
   icon: string;
   dismiss: (id: string) => void;
-}) {
+}>) {
   const { t } = useTranslation();
   useEffect(() => {
     if (toast.duration === 0) return;
@@ -36,10 +36,10 @@ function BillingNotice({
 export default function ToastList({
   toasts,
   handleDismiss,
-}: {
+}: Readonly<{
   toasts: (ToastMessage & { billingWeb: boolean })[];
   handleDismiss: (toastId: string) => void;
-}) {
+}>) {
   const { t } = useTranslation();
   const getToastIcon = (type: ToastMessage['type']) => {
     switch (type) {

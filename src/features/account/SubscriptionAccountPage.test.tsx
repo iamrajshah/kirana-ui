@@ -5,6 +5,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SubscriptionAccountPage } from './SubscriptionAccountPage';
 
 const requestDeletion = vi.fn();
+const createSupport = vi.fn();
+const selectMembership = vi.fn();
+const supportState = {
+  isLoading: false,
+  isError: false,
+  isSuccess: false,
+  error: undefined as unknown,
+  reset: vi.fn(),
+};
 const store = vi.hoisted(() => ({ enabled: false }));
 vi.mock('@core/constants/storeBuild', () => ({
   get isIOSStoreBuild() {
@@ -26,7 +35,7 @@ const session = {
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values?: Record<string, unknown>) =>
-      `${key}${values?.plan ? `:${values.plan}` : ''}${values?.version ? `:${values.version}` : ''}`,
+      [key, values?.plan, values?.version].filter(Boolean).join(':'),
   }),
 }));
 vi.mock('@core/hooks', () => ({ useAppSelector: () => session }));
@@ -118,23 +127,31 @@ vi.mock('@core/api/lifecycleApi', () => ({
   }),
   useGetAccountSummaryQuery: () => ({ data: { consents: [], deletionRequest: null } }),
   useRequestAccountDeletionMutation: () => [requestDeletion, { isLoading: false }],
-  useCreateSupportRequestMutation: () => [vi.fn(), { isLoading: false }],
-  useSelectAccountMembershipMutation: () => [vi.fn(), { isLoading: false }],
+  useCreateSupportRequestMutation: () => [createSupport, supportState],
+  useSelectAccountMembershipMutation: () => [selectMembership, { isLoading: false }],
 }));
 vi.mock('@ionic/react', () => {
   const Box = ({ children }: PropsWithChildren) => <div>{children}</div>;
   return { IonPage: Box, IonContent: Box };
 });
 vi.mock('@components', () => ({
-  Button: ({ children, loading, ...props }: PropsWithChildren<Record<string, unknown>>) => {
-    void loading;
-    return <button {...props}>{children}</button>;
-  },
+  Button: ({ children, loading, type }: React.ComponentProps<'button'> & { loading?: boolean }) => (
+    <button type={type} disabled={loading}>
+      {children}
+    </button>
+  ),
 }));
 
 afterEach(() => {
   cleanup();
   store.enabled = false;
+  Object.assign(supportState, {
+    isError: false,
+    isLoading: false,
+    isSuccess: false,
+    error: undefined,
+  });
+  vi.clearAllMocks();
 });
 
 describe('SubscriptionAccountPage', () => {
@@ -180,5 +197,48 @@ describe('SubscriptionAccountPage', () => {
     fireEvent.click(confirmed);
     fireEvent.click(action);
     expect(requestDeletion).toHaveBeenCalledWith({ reason: 'QA deletion request' });
+  });
+});
+
+it('keeps inactive memberships historical, and switches only to an active alternate membership', () => {
+  const original = session.memberships;
+  session.memberships = [
+    ...original,
+    { userId: '21', tenantId: '31', tenantName: 'Second shop', active: true },
+    { userId: '25', tenantId: '35', tenantName: 'Old shop', active: false },
+  ];
+  try {
+    render(<SubscriptionAccountPage />);
+    expect((screen.getByRole('button', { name: /My Shop/ }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    expect(screen.queryByRole('button', { name: /Old shop/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Second shop' }));
+    expect(selectMembership).toHaveBeenCalledWith({ userId: '21' });
+    expect(screen.getByText(/Old shop/)).toBeTruthy();
+  } finally {
+    session.memberships = original;
+  }
+});
+it('associates both support errors, submits a trimmed request and clears the prior rejected state on edit', () => {
+  supportState.isError = true;
+  supportState.error = { data: { message: 'Try again' } };
+  createSupport.mockReturnValue({ unwrap: async () => ({}) });
+  render(<SubscriptionAccountPage />);
+  const subject = screen.getByRole('textbox', { name: 'account.subject' });
+  const message = screen.getByRole('textbox', { name: 'account.message' });
+  const form = subject.closest('form')!;
+  fireEvent.submit(form);
+  for (const field of [subject, message]) {
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+  }
+  expect(createSupport).not.toHaveBeenCalled();
+  fireEvent.change(subject, { target: { value: '  Stock report  ' } });
+  fireEvent.change(message, { target: { value: '  Review the latest stock export  ' } });
+  expect(supportState.reset).toHaveBeenCalledTimes(2);
+  fireEvent.submit(form);
+  expect(createSupport).toHaveBeenCalledWith({
+    subject: 'Stock report',
+    message: 'Review the latest stock export',
   });
 });

@@ -94,14 +94,16 @@ describe('failed session and subscription lifecycle callbacks', () => {
       const notifications: ToastMessage[] = [];
       const unsubscribe = notificationService.subscribe((message) => notifications.push(message));
       try {
-        const request =
-          operation === 'commercial access'
-            ? store.dispatch(subscriptionApi.endpoints.getCommercialAccess.initiate())
-            : operation === 'session context'
-              ? store.dispatch(lifecycleApi.endpoints.getSessionContext.initiate())
-              : store.dispatch(
-                  lifecycleApi.endpoints.selectAccountMembership.initiate({ userId: 'owner-b' })
-                );
+        let request;
+        if (operation === 'commercial access') {
+          request = store.dispatch(subscriptionApi.endpoints.getCommercialAccess.initiate());
+        } else if (operation === 'session context') {
+          request = store.dispatch(lifecycleApi.endpoints.getSessionContext.initiate());
+        } else {
+          request = store.dispatch(
+            lifecycleApi.endpoints.selectAccountMembership.initiate({ userId: 'owner-b' })
+          );
+        }
 
         await expect(request.unwrap()).rejects.toMatchObject({ status: 503 });
         // Let lifecycle promises settle too: awaiting the caller's unwrap does

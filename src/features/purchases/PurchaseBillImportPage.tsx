@@ -1,5 +1,8 @@
+import { useDisclosureFocus } from '@components/useDisclosureFocus';
 import { FieldFeedback } from '@components/FieldFeedback';
 import { fieldError } from '@core/services/fieldErrors';
+import { SearchableSelect } from '@components/SearchableSelect';
+import { useDebouncedValue } from '@hooks/useDebouncedValue';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import { FoodLicenceSelector } from '../food-licences/FoodLicenceSelector';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -30,18 +33,19 @@ import {
 } from '@core/constants/gstMasterData';
 import {
   type PurchaseImportDraft,
+  type ConfirmPurchaseImportInput,
   type PurchaseImportLine,
   useConfirmPurchaseImportMutation,
   useExtractPurchaseBillMutation,
   useGetPurchaseImportDraftQuery,
 } from '@core/api/purchaseImportApi';
-import { useGetSuppliersQuery } from '@core/api/supplierApi';
+import { useGetSupplierByIdQuery, useGetSuppliersQuery } from '@core/api/supplierApi';
 import { useGetFirmsQuery } from '@core/api/firmApi';
-import { useLazySearchVariantsQuery } from '@core/api/productApi';
+import { useSearchVariantsQuery } from '@core/api/productApi';
 import { apiErrorMessage } from '@core/services/notificationService';
 import { formatCurrency } from '@utils/helpers';
 import { attemptPurchaseBillImageOcr, type PurchaseBillOcrProgress } from './purchaseBillOcr';
-import { reconcilePurchaseFirmId, resolvePurchaseFirmId } from './purchaseFirmSelection';
+import { reconcilePurchaseFirmId } from './purchaseFirmSelection';
 import { useAppSelector } from '@core/hooks';
 import { selectCommercialAccess, selectCurrentUser } from '@core/auth/authSlice';
 import { canUseCommercialFeature } from '@core/commercial/commercialAccess';
@@ -51,6 +55,14 @@ import './PurchaseBillImportPage.css';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const ACCEPTED_FILE_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
+
+function validateImportFile(file: File) {
+  if (!ACCEPTED_FILE_TYPES.has(file.type)) return 'purchaseImport.unsupportedFile';
+  if (file.size > MAX_FILE_BYTES) return 'purchaseImport.fileTooLarge';
+  return undefined;
+}
+
+type ImportPaymentMode = NonNullable<ConfirmPurchaseImportInput['payment_mode']>;
 
 type EditableDraft = PurchaseImportDraft & { items: PurchaseImportLine[] };
 
@@ -63,7 +75,7 @@ interface PurchaseImportRecoveryState {
   firmWasOverridden: boolean;
   pricesIncludeTax: boolean;
   paymentAmount: string;
-  paymentMode: 'CASH' | 'UPI' | 'CARD' | 'BANK';
+  paymentMode: ImportPaymentMode;
 }
 
 const PURCHASE_IMPORT_RECOVERY_PREFIX = 'kirana.purchase-import-draft';
@@ -118,15 +130,45 @@ const draftIdFromLocation = () => {
   return new URLSearchParams(window.location.search).get('draftId')?.trim() ?? '';
 };
 
-const PurchaseBillImportPage: React.FC = () => {
+function usePurchaseImportSuppliers(selectedSupplierId: string, enabled: boolean) {
+  const [supplierSearch, setSupplierSearch] = useState('');
+  const supplierQuery = useDebouncedValue(supplierSearch.trim(), 200);
+  const directory = useGetSuppliersQuery(
+    {
+      limit: 50,
+      isActive: true,
+      search: supplierQuery || undefined,
+    },
+    { skip: !enabled }
+  );
+  const suppliers = directory.currentData?.data ?? [];
+  const listedSupplier = suppliers.find((supplier) => supplier.id === selectedSupplierId);
+  const supplierRecord = useGetSupplierByIdQuery(selectedSupplierId, {
+    skip: !enabled || !selectedSupplierId || Boolean(listedSupplier),
+  });
+  const selectedSupplier = listedSupplier ?? supplierRecord.currentData?.data;
+  const retrySupplier = directory.isError ? directory.refetch : supplierRecord.refetch;
+  const supplierFailed = directory.isError || (!listedSupplier && supplierRecord.isError);
+  const options = suppliers.map((supplier) => ({
+    value: supplier.id,
+    label: [supplier.name, supplier.phone].filter(Boolean).join(' · '),
+  }));
+  if (!listedSupplier && selectedSupplier?.is_active) {
+    options.push({ value: selectedSupplier.id, label: selectedSupplier.name });
+  }
+  return { selectedSupplier, options, setSupplierSearch, retrySupplier, supplierFailed };
+}
+
+function PurchaseImportWorkspace({
+  currentUser,
+  recoveryStorageKey,
+}: Readonly<{
+  currentUser: ReturnType<typeof selectCurrentUser>;
+  recoveryStorageKey: string | null;
+}>) {
   const { t } = useTranslation();
   const history = useHistory();
-  const currentUser = useAppSelector(selectCurrentUser);
   const commercialAccess = useAppSelector(selectCommercialAccess);
-  const recoveryStorageKey = useMemo(() => {
-    if (!currentUser?.id || !currentUser.tenant?.id) return null;
-    return `${PURCHASE_IMPORT_RECOVERY_PREFIX}:${currentUser.tenant.id}:${currentUser.id}`;
-  }, [currentUser?.id, currentUser?.tenant?.id]);
   const initialRecovery = useMemo(
     () => readRecoveryState(recoveryStorageKey),
     [recoveryStorageKey]
@@ -142,6 +184,16 @@ const PurchaseBillImportPage: React.FC = () => {
   const ocrController = useRef<AbortController | null>(null);
   const manualLineSequence = useRef(0);
   const [extractBill, { isLoading: isExtracting }] = useExtractPurchaseBillMutation();
+  const uploadGeneration = useRef(0);
+  const activeUpload = useRef<ReturnType<typeof extractBill> | null>(null);
+  function cancelPreviousUpload() {
+    uploadGeneration.current++;
+    ocrController.current?.abort();
+    ocrController.current = null;
+    activeUpload.current?.abort?.();
+    activeUpload.current = null;
+  }
+  useEffect(() => cancelPreviousUpload, [recoveryStorageKey]);
   const [confirmImport, { isLoading: isConfirming, error: confirmImportError }] =
     useConfirmPurchaseImportMutation();
   const [recoveryDraftId, setRecoveryDraftId] = useState(initialRecoveryDraftId);
@@ -149,20 +201,18 @@ const PurchaseBillImportPage: React.FC = () => {
     Boolean(initialRecoveryDraftId)
   );
   const {
-    data: recoveryResponse,
+    currentData: recoveryResponse,
     isFetching: isRecovering,
     isError: recoveryFailed,
   } = useGetPurchaseImportDraftQuery(recoveryDraftId, {
     skip: !shouldHydrateRecovery || !recoveryDraftId,
   });
-  const [searchVariants, { data: variantResults, isFetching: isSearching }] =
-    useLazySearchVariantsQuery();
-  const { data: suppliersResponse } = useGetSuppliersQuery({ limit: 100, isActive: true });
   const { data: firmsResponse } = useGetFirmsQuery({ active: true });
-  const suppliers = useMemo(() => suppliersResponse?.data ?? [], [suppliersResponse?.data]);
   const firms = useMemo(() => firmsResponse?.data.firms ?? [], [firmsResponse?.data.firms]);
   const [draft, setDraft] = useState<EditableDraft | null>(null);
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
+  const { selectedSupplier, options, setSupplierSearch, retrySupplier, supplierFailed } =
+    usePurchaseImportSuppliers(selectedSupplierId, Boolean(draft));
   const [selectedFirmId, setSelectedFirmId] = useState('');
   const [foodLicenceId, setFoodLicenceId] = useState('');
   const recoveredLicenceFirm = useRef<string | null>(null);
@@ -177,9 +227,15 @@ const PurchaseBillImportPage: React.FC = () => {
   const [pricesIncludeTax, setPricesIncludeTax] = useState(true);
   const [confirmedMismatch, setConfirmedMismatch] = useState(false);
   const [paymentAmount, setPaymentAmount] = useState('0');
-  const [paymentMode, setPaymentMode] = useState<'CASH' | 'UPI' | 'CARD' | 'BANK'>('CASH');
+  const [paymentMode, setPaymentMode] = useState<ImportPaymentMode>('CASH');
+  const mappingFocus = useDisclosureFocus();
   const [mappingLineId, setMappingLineId] = useState<string | null>(null);
   const [mappingSearch, setMappingSearch] = useState('');
+  const search = mappingSearch.trim();
+  const { currentData: variantResults, isFetching: isSearching } = useSearchVariantsQuery(
+    { search },
+    { skip: !mappingLineId || search.length < 2 }
+  );
   const [error, setError] = useState('');
   const [confirmedReview, setConfirmedReview] = useState(false);
   const [ocrProgress, setOcrProgress] = useState<PurchaseBillOcrProgress | null>(null);
@@ -195,13 +251,16 @@ const PurchaseBillImportPage: React.FC = () => {
     Math.abs(extractedTotal - calculated.total) > Math.max(1, extractedTotal * 0.01);
 
   useEffect(() => {
-    if (!selectedSupplierId || firms.length === 0) return;
-    const supplier = suppliers.find((item) => item.id === selectedSupplierId);
-    if (!supplier) return;
+    if (
+      !selectedSupplier?.is_active ||
+      firms.length === 0 ||
+      (draft?.status === 'CONFIRMED' && selectedFirmId)
+    )
+      return;
     setSelectedFirmId((currentFirmId) =>
-      reconcilePurchaseFirmId(supplier, firms, currentFirmId, firmWasOverridden)
+      reconcilePurchaseFirmId(selectedSupplier, firms, currentFirmId, firmWasOverridden)
     );
-  }, [firmWasOverridden, firms, selectedSupplierId, suppliers]);
+  }, [firmWasOverridden, firms, selectedSupplier, draft?.status, selectedFirmId]);
 
   useEffect(() => {
     if (!shouldHydrateRecovery || !recoveryResponse?.data) return;
@@ -271,6 +330,7 @@ const PurchaseBillImportPage: React.FC = () => {
   }, [draft?.draftId, history]);
 
   const clearRecovery = () => {
+    cancelPreviousUpload();
     removeRecoveryState(recoveryStorageKey);
     setDraft(null);
     setFoodLicenceId('');
@@ -304,7 +364,8 @@ const PurchaseBillImportPage: React.FC = () => {
     setConfirmedMismatch(false);
   };
 
-  const addLine = () => {
+  const addLine = (event: React.MouseEvent<HTMLIonButtonElement>) => {
+    mappingFocus.remember(event.currentTarget);
     const lineId = `manual-${Date.now()}-${manualLineSequence.current++}`;
     setDraft((current) =>
       current
@@ -345,52 +406,65 @@ const PurchaseBillImportPage: React.FC = () => {
     setConfirmedMismatch(false);
   };
 
+  async function readImage(
+    file: File,
+    isCurrent: () => boolean
+  ): Promise<
+    | {
+        extractedText?: string;
+        ocrConfidence?: number;
+        localWarning?: string;
+      }
+    | undefined
+  > {
+    const controller = new AbortController();
+    ocrController.current = controller;
+    setOcrProgress({ status: 'loading', progress: 0 });
+    try {
+      const result = await attemptPurchaseBillImageOcr(file, {
+        signal: controller.signal,
+        onProgress: (progress) => {
+          if (isCurrent()) setOcrProgress(progress);
+        },
+      });
+      if (!isCurrent()) return;
+      if (result.status === 'CANCELLED') {
+        setError(t('purchaseImport.ocrCancelled'));
+        return;
+      }
+      if (result.status === 'TEXT')
+        return { extractedText: result.text, ocrConfidence: result.confidence };
+      return {
+        localWarning: t(
+          result.status === 'NO_TEXT' ? 'purchaseImport.ocrNoText' : 'purchaseImport.ocrUnavailable'
+        ),
+      };
+    } finally {
+      if (isCurrent()) {
+        ocrController.current = null;
+        setOcrProgress(null);
+      }
+    }
+  }
+
   const selectFile = async (file?: File) => {
     if (!file) return;
+    cancelPreviousUpload();
+    const generation = uploadGeneration.current;
+    const isCurrent = () => generation === uploadGeneration.current;
+    setOcrProgress(null);
     setError('');
-    if (!ACCEPTED_FILE_TYPES.has(file.type)) {
-      setError(t('purchaseImport.unsupportedFile'));
-      return;
-    }
-    if (file.size > MAX_FILE_BYTES) {
-      setError(t('purchaseImport.fileTooLarge'));
+    const invalidFile = validateImportFile(file);
+    if (invalidFile) {
+      setError(t(invalidFile));
       return;
     }
 
-    let extractedText: string | undefined;
-    let ocrConfidence: number | undefined;
-    let localWarning: string | undefined;
     try {
-      if (file.type.startsWith('image/')) {
-        const controller = new AbortController();
-        ocrController.current = controller;
-        setOcrProgress({ status: 'loading', progress: 0 });
-        try {
-          const result = await attemptPurchaseBillImageOcr(file, {
-            signal: controller.signal,
-            onProgress: setOcrProgress,
-          });
-          if (result.status === 'CANCELLED') {
-            setError(t('purchaseImport.ocrCancelled'));
-            return;
-          }
-          if (result.status === 'TEXT') {
-            extractedText = result.text;
-            ocrConfidence = result.confidence;
-          } else {
-            localWarning = t(
-              result.status === 'NO_TEXT'
-                ? 'purchaseImport.ocrNoText'
-                : 'purchaseImport.ocrUnavailable'
-            );
-          }
-        } finally {
-          ocrController.current = null;
-          setOcrProgress(null);
-        }
-      }
-
-      const response = await extractBill({
+      const ocr = file.type.startsWith('image/') ? await readImage(file, isCurrent) : {};
+      if (!ocr || !isCurrent()) return;
+      const { extractedText, ocrConfidence, localWarning } = ocr;
+      const upload = extractBill({
         document: file,
         ...(extractedText
           ? {
@@ -399,7 +473,11 @@ const PurchaseBillImportPage: React.FC = () => {
               ocrConfidence,
             }
           : {}),
-      }).unwrap();
+      });
+      activeUpload.current = upload;
+      const response = await upload.unwrap();
+      if (!isCurrent()) return;
+      activeUpload.current = null;
       const extracted = response.data;
       const editableDraft = normalizeDraft({
         ...extracted,
@@ -411,27 +489,26 @@ const PurchaseBillImportPage: React.FC = () => {
       setShouldHydrateRecovery(false);
       setRecoveryNotice(null);
       setSelectedSupplierId(extracted.supplier?.id ?? '');
-      const extractedSupplier = suppliers.find((item) => item.id === extracted.supplier?.id);
-      setSelectedFirmId(
-        extractedSupplier
-          ? resolvePurchaseFirmId(extractedSupplier, firms)
-          : (firms.find((firm) => firm.is_default_sales)?.id ?? firms[0]?.id ?? '')
-      );
+      setSelectedFirmId('');
+      setSupplierSearch('');
       setFirmWasOverridden(false);
       setPricesIncludeTax(true);
       setConfirmedMismatch(false);
       setPaymentAmount('0');
       setConfirmedReview(false);
     } catch (cause) {
-      setError(apiErrorMessage(cause, t('purchaseImport.extractFailed'), true));
+      if (isCurrent()) {
+        activeUpload.current = null;
+        setError(apiErrorMessage(cause, t('purchaseImport.extractFailed'), true));
+      }
     }
   };
 
-  const beginMapping = (line: PurchaseImportLine) => {
+  const beginMapping = (line: PurchaseImportLine, trigger: HTMLElement) => {
+    mappingFocus.remember(trigger);
     const query = line.productName || line.rawText || '';
     setMappingLineId(line.lineId);
     setMappingSearch(query);
-    if (query.trim().length >= 2) void searchVariants({ search: query.trim() });
   };
 
   const validItems =
@@ -458,7 +535,7 @@ const PurchaseBillImportPage: React.FC = () => {
   const canConfirm = Boolean(
     draft &&
     validItems &&
-    selectedSupplierId &&
+    (selectedSupplier?.is_active || (draft.status === 'CONFIRMED' && selectedSupplierId)) &&
     selectedFirmId &&
     draft.invoiceNumber?.trim() &&
     draft.invoiceDate &&
@@ -471,6 +548,7 @@ const PurchaseBillImportPage: React.FC = () => {
 
   const confirm = async () => {
     if (!draft || !canConfirm) return;
+    const submittedGeneration = uploadGeneration.current;
     setError('');
     try {
       const response = await confirmImport({
@@ -505,9 +583,11 @@ const PurchaseBillImportPage: React.FC = () => {
         prices_include_tax: pricesIncludeTax,
         acknowledge_total_mismatch: confirmedMismatch,
       }).unwrap();
+      if (submittedGeneration !== uploadGeneration.current) return;
       removeRecoveryState(recoveryStorageKey);
       history.replace(`/purchases/${response.data.purchase.id}`);
     } catch (cause) {
+      if (submittedGeneration !== uploadGeneration.current) return;
       setRecoveryNotice('CONFIRMED');
       setError(apiErrorMessage(cause, t('purchaseImport.confirmFailed'), true));
     }
@@ -646,26 +726,30 @@ const PurchaseBillImportPage: React.FC = () => {
               )}
 
               <section className="workspace-record purchase-import-metadata">
-                <label>
-                  <span>{t('purchases.selectSupplierTitle')}</span>
-                  <SelectionControl
+                <div>
+                  <SearchableSelect
+                    label={t('purchases.selectSupplierTitle')}
                     error={fieldError(confirmImportError, 'supplier_id')}
                     value={selectedSupplierId}
-                    interface="popover"
-                    onIonChange={(event) => {
-                      setSelectedSupplierId(event.detail.value);
+                    placeholder={t('suppliers.searchSuppliers')}
+                    options={options}
+                    onSearch={setSupplierSearch}
+                    onChange={(supplierId) => {
+                      setSelectedSupplierId(supplierId);
                       setFirmWasOverridden(false);
                       setConfirmedReview(false);
                       setConfirmedMismatch(false);
                     }}
-                  >
-                    {suppliers.map((supplier) => (
-                      <SelectionOption key={supplier.id} value={supplier.id}>
-                        {supplier.name}
-                      </SelectionOption>
-                    ))}
-                  </SelectionControl>
-                </label>
+                  />
+                  {supplierFailed && (
+                    <p role="alert">
+                      {t('suppliers.loadError')}{' '}
+                      <button type="button" onClick={() => void retrySupplier()}>
+                        {t('common.retry')}
+                      </button>
+                    </p>
+                  )}
+                </div>
                 <label>
                   <span>{t('purchases.purchaseFirm')}</span>
                   <SelectionControl
@@ -788,7 +872,12 @@ const PurchaseBillImportPage: React.FC = () => {
                             : t('purchaseImport.notMapped')}
                         </strong>
                       </div>
-                      <IonButton fill="outline" size="small" onClick={() => beginMapping(item)}>
+                      <IonButton
+                        fill="outline"
+                        size="small"
+                        aria-expanded={mappingLineId === item.lineId}
+                        onClick={(event) => beginMapping(item, event.currentTarget)}
+                      >
                         {item.variantId
                           ? t('purchaseImport.changeMapping')
                           : t('purchaseImport.mapProduct')}
@@ -796,17 +885,20 @@ const PurchaseBillImportPage: React.FC = () => {
                     </div>
 
                     {mappingLineId === item.lineId && (
-                      <div className="purchase-import-search">
+                      <div data-disclosure-content className="purchase-import-search">
                         <input
-                          autoFocus
+                          ref={mappingFocus.enter}
+                          aria-label={t('purchaseImport.searchProduct')}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Escape') {
+                              event.preventDefault();
+                              setMappingLineId(null);
+                              mappingFocus.restore();
+                            }
+                          }}
                           value={mappingSearch}
                           placeholder={t('purchaseImport.searchProduct')}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            setMappingSearch(value);
-                            if (value.trim().length >= 2)
-                              void searchVariants({ search: value.trim() });
-                          }}
+                          onChange={(event) => setMappingSearch(event.target.value)}
                         />
                         {isSearching ? (
                           <IonSpinner />
@@ -825,6 +917,7 @@ const PurchaseBillImportPage: React.FC = () => {
                                     hsnCode: variant.hsn_code ?? undefined,
                                   });
                                   setMappingLineId(null);
+                                  mappingFocus.restore();
                                 }}
                               >
                                 <strong>{variant.product_name}</strong>
@@ -1106,7 +1199,10 @@ const PurchaseBillImportPage: React.FC = () => {
                         max={amount}
                         step="0.01"
                         value={paymentAmount}
-                        onChange={(event) => setPaymentAmount(event.target.value)}
+                        onChange={(event) => {
+                          setPaymentAmount(event.target.value);
+                          setConfirmedReview(false);
+                        }}
                       />
                     </FieldFeedback>
                   </label>
@@ -1116,9 +1212,10 @@ const PurchaseBillImportPage: React.FC = () => {
                       error={fieldError(confirmImportError, 'payment_mode')}
                       value={paymentMode}
                       interface="popover"
-                      onIonChange={(event) =>
-                        setPaymentMode(event.detail.value as 'CASH' | 'UPI' | 'CARD' | 'BANK')
-                      }
+                      onIonChange={(event) => {
+                        setPaymentMode(event.detail.value as ImportPaymentMode);
+                        setConfirmedReview(false);
+                      }}
                     >
                       {(['CASH', 'UPI', 'CARD', 'BANK'] as const).map((mode) => (
                         <SelectionOption key={mode} value={mode}>
@@ -1162,6 +1259,13 @@ const PurchaseBillImportPage: React.FC = () => {
       </IonContent>
     </IonPage>
   );
-};
+}
 
-export default PurchaseBillImportPage;
+export default function PurchaseBillImportPage() {
+  const user = useAppSelector(selectCurrentUser);
+  const owner =
+    user?.id && user.tenant?.id
+      ? `${PURCHASE_IMPORT_RECOVERY_PREFIX}:${user.tenant.id}:${user.id}`
+      : null;
+  return <PurchaseImportWorkspace key={owner} currentUser={user} recoveryStorageKey={owner} />;
+}

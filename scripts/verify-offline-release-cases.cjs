@@ -1,6 +1,7 @@
 // Runs inside the authenticated disposable-shop browser fixture.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const { setTimeout: delay } = require('node:timers/promises');
 module.exports = async function verifyReleaseCases({ page, context, base, api, token }) {
   const headers = { Authorization: 'Bearer ' + token, 'x-pos-device-profile': 'WEB' };
   async function status() {
@@ -8,12 +9,15 @@ module.exports = async function verifyReleaseCases({ page, context, base, api, t
     assert.equal(r.status(), 200);
     return (await r.json()).data;
   }
-  async function until(check) {
-    for (let i = 0; i < 100; i++) {
-      if (await check()) return;
-      await page.waitForTimeout(400);
-    }
-    throw Error('Counter state did not settle');
+  async function waitForCounterStatus(matches) {
+    const deadline = Date.now() + 40000;
+    let interval = 100;
+    do {
+      if (matches(await status())) return;
+      await delay(interval);
+      interval = Math.min(interval * 2, 1000);
+    } while (Date.now() < deadline);
+    throw Error('Counter status did not settle within 40 seconds');
   }
   async function addTea(n) {
     await page
@@ -47,10 +51,7 @@ module.exports = async function verifyReleaseCases({ page, context, base, api, t
   await addTea(16);
   const sale = await payOnline();
   assert.equal(sale.request().postDataJSON().offline_handoff.id, original.id);
-  await until(async () => {
-    const s = await status();
-    return s && s.id !== original.id;
-  });
+  await waitForCounterStatus((current) => current && current.id !== original.id);
   console.log('Own reservation plus shared stock: one online bill for 16 of 20 units.');
 
   await page.getByRole('button', { name: 'Receipts and collections' }).click();
@@ -63,7 +64,7 @@ module.exports = async function verifyReleaseCases({ page, context, base, api, t
   const backup = await context.request.get(api + '/tenant-backup/export', { headers });
   assert.equal(backup.status(), 200);
   await page.getByRole('button', { name: 'Resume offline billing' }).click();
-  await until(async () => !!(await status()));
+  await waitForCounterStatus(Boolean);
   await page.goto(base + '/billing');
   await page.getByText('Ready for offline billing', { exact: true }).waitFor();
   console.log('Maintenance pause survived reload, backup exported, preparation resumed.');

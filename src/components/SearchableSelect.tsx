@@ -23,6 +23,20 @@ type Props<T extends string | readonly string[]> = {
   error?: string;
 };
 
+function menuPosition(box: DOMRect): React.CSSProperties {
+  const gap = 4;
+  const above = box.top - gap;
+  const below = window.innerHeight - box.bottom - gap;
+  const flip = below < 240 && above > below;
+  const width = Math.min(box.width, 384, window.innerWidth - 16);
+  return {
+    ...(flip ? { bottom: window.innerHeight - box.top + gap } : { top: box.bottom + gap }),
+    left: Math.max(8, Math.min(box.left, window.innerWidth - width - 8)),
+    width,
+    maxHeight: Math.max(0, Math.min(240, flip ? above : below)),
+  };
+}
+
 export function SearchableSelect<T extends string | readonly string[]>({
   id: suppliedId,
   name,
@@ -40,7 +54,7 @@ export function SearchableSelect<T extends string | readonly string[]>({
   required,
   placeholder,
   error,
-}: Props<T>) {
+}: Readonly<Props<T>>) {
   const { t } = useTranslation();
   const generatedId = useId();
   const id = suppliedId ?? generatedId;
@@ -50,29 +64,28 @@ export function SearchableSelect<T extends string | readonly string[]>({
   const [position, setPosition] = useState<React.CSSProperties>({ visibility: 'hidden' });
   useEffect(() => {
     const input = inputRef.current;
-    input?.setCustomValidity(
-      required && (multiple ? !value.length : !value) ? t('customers.fillRequiredFields') : ''
-    );
+    const missing = multiple ? value.length === 0 : !value;
+    input?.setCustomValidity(required && missing ? t('customers.fillRequiredFields') : '');
   }, [required, value, multiple, t]);
   useLayoutEffect(() => {
     if (!open) return;
     const input = inputRef.current;
     if (!input) return;
-    const box = input.getBoundingClientRect();
-    const gap = 4;
-    const above = box.top - gap;
-    const below = window.innerHeight - box.bottom - gap;
-    const flip = below < 240 && above > below;
-    const width = Math.min(box.width, 384, window.innerWidth - 16);
-    setPosition({
-      ...(flip ? { bottom: window.innerHeight - box.top + gap } : { top: box.bottom + gap }),
-      left: Math.max(8, Math.min(box.left, window.innerWidth - width - 8)),
-      width,
-      maxHeight: Math.max(0, Math.min(240, flip ? above : below)),
-    });
-
+    setPosition(menuPosition(input.getBoundingClientRect()));
+    const modal = input.closest('ion-modal,[role="dialog"]');
     const closeOnScroll = (event: Event) => {
       if (event.target instanceof Node && popupRef.current?.contains(event.target)) return;
+      if (modal) {
+        const anchor = input.getBoundingClientRect();
+        const bounds = modal.getBoundingClientRect();
+        if (
+          anchor.bottom > Math.max(0, bounds.top) &&
+          anchor.top < Math.min(window.innerHeight, bounds.bottom)
+        ) {
+          setPosition(menuPosition(anchor));
+          return;
+        }
+      }
       setOpen(false);
     };
     const closeOutside = (event: PointerEvent) => {
@@ -140,16 +153,33 @@ export function SearchableSelect<T extends string | readonly string[]>({
   const choose = (next: string) => {
     if (disabled || options.find((option) => option.value === next)?.disabled) return;
     selectedCache.current = options.find((option) => option.value === next);
-    const nextValue = multiple
-      ? Array.isArray(value) && value.includes(next)
-        ? value.filter((item) => item !== next)
-        : [...(Array.isArray(value) ? value : []), next]
-      : next;
+    let nextValue: string | readonly string[];
+    if (multiple) {
+      if (Array.isArray(value) && value.includes(next)) {
+        nextValue = value.filter((item) => item !== next);
+      } else {
+        nextValue = [...(Array.isArray(value) ? value : []), next];
+      }
+    } else {
+      nextValue = next;
+    }
     onChange(nextValue as T);
     if (multiple) return;
     setOpen(false);
     setQuery('');
     onSearch?.('');
+  };
+  const displayValue = () => {
+    if (open) {
+      return query;
+    }
+    if (multiple) {
+      return options
+        .filter((option) => Array.isArray(value) && value.includes(option.value))
+        .map((option) => option.label)
+        .join(', ');
+    }
+    return selected?.label ?? '';
   };
   return (
     <div
@@ -186,16 +216,7 @@ export function SearchableSelect<T extends string | readonly string[]>({
         disabled={disabled}
         autoComplete="off"
         placeholder={open ? selected?.label || placeholder : placeholder}
-        value={
-          open
-            ? query
-            : multiple
-              ? options
-                  .filter((option) => Array.isArray(value) && value.includes(option.value))
-                  .map((option) => option.label)
-                  .join(', ')
-              : (selected?.label ?? '')
-        }
+        value={displayValue()}
         style={{
           background: 'var(--ion-item-background, var(--ion-background-color))',
           color: 'var(--ion-text-color)',

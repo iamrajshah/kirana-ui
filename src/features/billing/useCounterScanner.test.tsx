@@ -127,3 +127,51 @@ it('does not commit a scan if a picker opens halfway through its burst', () => {
   keydown(document, 'Enter');
   expect(callback).not.toHaveBeenCalled();
 });
+
+it.each(['Enter', 'Tab'])(
+  'rejects the entire paused frame even when its trailing digits match another SKU, then accepts a clean %s-terminated scan',
+  (suffix) => {
+    const scanned = vi.fn(),
+      interrupted = vi.fn();
+    renderHook(() => useCounterScanner(true, scanned, interrupted));
+    for (const glyph of '8901234') keydown(document, glyph);
+    clock += 81;
+    scan('567890', suffix);
+    expect(scanned).not.toHaveBeenCalled();
+    expect(interrupted).toHaveBeenCalledOnce();
+    scan('567890', suffix);
+    expect(scanned.mock.calls).toEqual([['567890']]);
+  }
+);
+it('rejects a delayed terminator, overflow, or a repeated key without committing any suffix', () => {
+  const scanned = vi.fn(),
+    interrupted = vi.fn();
+  renderHook(() => useCounterScanner(true, scanned, interrupted));
+  for (const key of 'TEA20') keydown(document, key);
+  clock += 90;
+  keydown(document, 'Enter');
+  scan('1'.repeat(137));
+  for (const key of 'TEA') keydown(document, key);
+  fireEvent.keyDown(document, { key: 'A', repeat: true });
+  scan('67890');
+  expect(scanned).not.toHaveBeenCalled();
+  expect(interrupted).toHaveBeenCalledTimes(3);
+  scan('1'.repeat(128));
+  expect(scanned.mock.calls).toEqual([['1'.repeat(128)]]);
+});
+it('accepts real Shift-generated uppercase codes and leaves ordinary slow typing and Tab navigation alone', () => {
+  const scanned = vi.fn(),
+    interrupted = vi.fn();
+  renderHook(() => useCounterScanner(true, scanned, interrupted));
+  for (const key of ['Shift', 'A', 'Shift', 'B', 'Shift', 'C', '-', '9', 'Enter'])
+    keydown(document, key);
+  for (const key of 'hello') {
+    keydown(document, key);
+    clock += 180;
+  }
+  const tab = createEvent.keyDown(document, { key: 'Tab' });
+  Object.defineProperty(tab, 'timeStamp', { value: clock });
+  expect(fireEvent(document, tab)).toBe(true);
+  expect(scanned.mock.calls).toEqual([['ABC-9']]);
+  expect(interrupted).not.toHaveBeenCalled();
+});

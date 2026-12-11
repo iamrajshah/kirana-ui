@@ -62,6 +62,146 @@ const access = {
 };
 const customer = { id: '21', name: 'QA Customer', phone: '9000000002', credit_balance: 100 };
 const supplier = { id: '31', name: 'QA Supplier', phone: '9000000003', credit_balance: 0 };
+function fixtureFor(path) {
+  let data = [];
+  const meta = { total: 0 };
+  switch (path) {
+    case '/auth/session-context':
+      data = { commercialAccess: access, user };
+      break;
+    case '/subscription/access':
+      data = access;
+      break;
+    case '/products/catalog':
+    case '/products/search':
+      data = variants;
+      break;
+    case '/products':
+      data = variants.map((v) => ({
+        id: v.product_id,
+        name: v.product_name,
+        is_active: true,
+        variants: [v],
+      }));
+      meta.total = 2;
+      break;
+    case '/products/tax-review':
+      data = {
+        total: 1,
+        rows: [
+          {
+            variantId: '11',
+            productId: '1',
+            productName: 'QA Rice',
+            sku: 'QA-RICE',
+            brand: null,
+            size: null,
+            values: {
+              hsnCode: '1006',
+              gstPercent: 5,
+              uqcCode: 'KGS',
+              unitLabel: 'kg',
+              uqcQuantityFactor: 1,
+            },
+            missing: [],
+          },
+        ],
+      };
+      break;
+    case '/customers':
+    case '/customers/search':
+      data = [customer];
+      meta.total = 1;
+      break;
+    case '/customers/21':
+      data = customer;
+      break;
+    case '/suppliers':
+      data = [supplier];
+      meta.total = 1;
+      break;
+    case '/firms':
+      data = { firms: [] };
+      break;
+    case '/categories':
+      data = [{ id: 1, name: 'Grocery', is_active: true }];
+      break;
+    case '/invoices':
+      data = [
+        {
+          id: '41',
+          invoice_number: 'QA-INV-1',
+          status: 'DRAFT',
+          total_amount: 80,
+          paid_amount: 0,
+          created_at: '2026-11-26T10:00:00Z',
+          customer,
+        },
+      ];
+      meta.total = 1;
+      break;
+    case '/inventory':
+      data = [
+        {
+          variant_id: '11',
+          quantity: 20,
+          physical_quantity: 20,
+          saleable_quantity: 20,
+          low_stock_threshold: 5,
+          is_low_stock: false,
+          variant: {
+            sku: 'QA-RICE',
+            product: { name: 'QA Rice', category: { name: 'Grocery' } },
+          },
+        },
+      ];
+      meta.total = 1;
+      break;
+    case '/auth/devices':
+      data = [];
+      break;
+    case '/food-licences':
+      data = { licences: [], max_active: 3 };
+      break;
+    case '/tenant-settings':
+      data = {
+        document_mode: 'SIMPLE_RECEIPT',
+        settings_version: 1,
+        default_paper_width: 'MM80',
+        receipt_template: 'CLASSIC',
+        brand_color: '#008566',
+        capabilities: {
+          receipt_documents_enabled: true,
+          supported_paper_widths: ['MM80', 'MM58', 'A4'],
+        },
+      };
+      break;
+    default:
+      if (path.includes('settings')) data = {};
+      else if (path.includes('quote'))
+        data = {
+          fingerprint: 'a'.repeat(64),
+          document_mode: 'SIMPLE_RECEIPT',
+          settings_version: 1,
+          subtotal_amount: '80',
+          item_discount_amount: '0',
+          bill_discount_amount: '0',
+          discount_amount: '0',
+          taxable_amount: '80',
+          cgst_amount: '0',
+          sgst_amount: '0',
+          igst_amount: '0',
+          gst_amount: '0',
+          total_amount: '80',
+          lines: [],
+          margin_preview: { available: false, missingCostItems: 1 },
+        };
+      else if (path.includes('balance')) data = { balance: 100, credit_balance: 100 };
+      else if (path.includes('purchase-cost')) data = [];
+  }
+  return { data, meta };
+}
+
 (async () => {
   const assert = require('node:assert/strict');
   const fs = require('node:fs');
@@ -98,116 +238,9 @@ const supplier = { id: '31', name: 'QA Supplier', phone: '9000000003', credit_ba
       await p.route('**/api/v1/**', async (route) => {
         const url = new URL(route.request().url());
         const path = url.pathname.replace('/api/v1', '');
-        let data = [];
-        let meta = { total: 0 };
         if (route.request().method() !== 'GET' && route.request().method() !== 'OPTIONS')
           writes.push(path);
-        if (path === '/auth/session-context') data = { commercialAccess: access, user };
-        else if (path === '/subscription/access') data = access;
-        else if (path === '/products/catalog' || path === '/products/search') data = variants;
-        else if (path === '/products') {
-          data = variants.map((v) => ({
-            id: v.product_id,
-            name: v.product_name,
-            is_active: true,
-            variants: [v],
-          }));
-          meta.total = 2;
-        } else if (path === '/products/tax-review')
-          data = {
-            total: 1,
-            rows: [
-              {
-                variantId: '11',
-                productId: '1',
-                productName: 'QA Rice',
-                sku: 'QA-RICE',
-                brand: null,
-                size: null,
-                values: {
-                  hsnCode: '1006',
-                  gstPercent: 5,
-                  uqcCode: 'KGS',
-                  unitLabel: 'kg',
-                  uqcQuantityFactor: 1,
-                },
-                missing: [],
-              },
-            ],
-          };
-        else if (path === '/customers' || path === '/customers/search') {
-          data = [customer];
-          meta.total = 1;
-        } else if (path === '/customers/21') data = customer;
-        else if (path === '/suppliers') {
-          data = [supplier];
-          meta.total = 1;
-        } else if (path === '/firms') data = { firms: [] };
-        else if (path === '/categories') data = [{ id: 1, name: 'Grocery', is_active: true }];
-        else if (path === '/invoices') {
-          data = [
-            {
-              id: '41',
-              invoice_number: 'QA-INV-1',
-              status: 'DRAFT',
-              total_amount: 80,
-              paid_amount: 0,
-              created_at: '2026-11-26T10:00:00Z',
-              customer,
-            },
-          ];
-          meta.total = 1;
-        } else if (path === '/inventory') {
-          data = [
-            {
-              variant_id: '11',
-              quantity: 20,
-              physical_quantity: 20,
-              saleable_quantity: 20,
-              low_stock_threshold: 5,
-              is_low_stock: false,
-              variant: {
-                sku: 'QA-RICE',
-                product: { name: 'QA Rice', category: { name: 'Grocery' } },
-              },
-            },
-          ];
-          meta.total = 1;
-        } else if (path === '/auth/devices') data = [];
-        else if (path === '/food-licences') data = { licences: [], max_active: 3 };
-        else if (path === '/tenant-settings')
-          data = {
-            document_mode: 'SIMPLE_RECEIPT',
-            settings_version: 1,
-            default_paper_width: 'MM80',
-            receipt_template: 'CLASSIC',
-            brand_color: '#008566',
-            capabilities: {
-              receipt_documents_enabled: true,
-              supported_paper_widths: ['MM80', 'MM58', 'A4'],
-            },
-          };
-        else if (path.includes('settings')) data = {};
-        else if (path.includes('quote'))
-          data = {
-            fingerprint: 'a'.repeat(64),
-            document_mode: 'SIMPLE_RECEIPT',
-            settings_version: 1,
-            subtotal_amount: '80',
-            item_discount_amount: '0',
-            bill_discount_amount: '0',
-            discount_amount: '0',
-            taxable_amount: '80',
-            cgst_amount: '0',
-            sgst_amount: '0',
-            igst_amount: '0',
-            gst_amount: '0',
-            total_amount: '80',
-            lines: [],
-            margin_preview: { available: false, missingCostItems: 1 },
-          };
-        else if (path.includes('balance')) data = { balance: 100, credit_balance: 100 };
-        else if (path.includes('purchase-cost')) data = [];
+        const { data, meta } = fixtureFor(path);
         await route.fulfill({
           json: {
             success: true,
@@ -439,6 +472,7 @@ const supplier = { id: '31', name: 'QA Supplier', phone: '9000000003', credit_ba
       await p.getByRole('button', { name: 'Select Supplier', exact: true }).click();
       search = modal().locator('ion-searchbar input');
       await search.fill('QA');
+      await modal().getByRole('heading', { name: 'QA Supplier' }).waitFor();
       await search.press('ArrowDown');
       await search.press('Enter');
       await p.locator('ion-modal.show-modal').waitFor({ state: 'detached' });

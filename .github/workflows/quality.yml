@@ -17,8 +17,40 @@ jobs:
           node-version-file: '.nvmrc'
           cache: npm
       - run: npm ci
+        id: install
       - run: npm run test:android-compat
       - run: npm run lint
-      - run: npm test
       - run: npm run build
       - run: npm run test:offline-shell
+      - name: Verify counter layout and scanner handling in Chromium
+        id: counter-browser
+        env:
+          QA_URL: http://127.0.0.1:5183
+          VITE_API_BASE_URL: http://127.0.0.1:5183/api/v1
+        run: |
+          npm run dev -- --host 127.0.0.1 --port 5183 --strictPort > "$RUNNER_TEMP/pos-preview.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          curl --fail --silent --retry 20 --retry-connrefused "$QA_URL/tests/browser/counter-billing.html" > /dev/null
+          CHROME_PATH="$(command -v google-chrome)" NODE_V8_COVERAGE="$RUNNER_TEMP/pos-script-v8" node scripts/verify-counter-billing-browser.mjs
+      - name: Preserve the counter matrix and script coverage
+        if: ${{ !cancelled() && steps.counter-browser.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: counter-browser-evidence
+          path: |
+            output/counter-billing
+            ${{ runner.temp }}/pos-script-v8
+          if-no-files-found: error
+      - name: Test the entire POS with coverage
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:coverage
+      - name: Preserve per-file coverage for review
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: staff-pos-coverage
+          path: |
+            coverage/coverage-summary.json
+            coverage/lcov.info
+          if-no-files-found: error

@@ -34,6 +34,7 @@ import {
   useGetPurchaseTrendQuery,
 } from '@core/api/reportsApi';
 import type {
+  ReportFirmScopeParams,
   SupplierOutstanding,
   PurchaseRegister,
   SupplierLedgerSummary,
@@ -48,6 +49,8 @@ import { useGetFirmsQuery } from '@core/api/firmApi';
 import { ROUTES } from '@core/constants';
 import notificationService from '@core/services/notificationService';
 import { printReport } from './reportPrint';
+
+const supplierOutstandingPageSize = 50;
 
 const reportOptions = [
   ['sales', 'reports.salesReport'],
@@ -85,6 +88,29 @@ const firmScopedReports = new Set<ReportId>([
   'supplierLedger',
   'purchaseTrend',
 ]);
+
+function reportRows<Row, Key extends string>(
+  payload: Row[] | Partial<Record<Key, Row[]>> | undefined,
+  key: Key
+): Row[] {
+  if (Array.isArray(payload)) return payload;
+  const rows = payload?.[key];
+  return Array.isArray(rows) ? rows : [];
+}
+
+function useReportPagination<T>(scope: string) {
+  const [cursor, setCursor] = useState<{ scope: string; page: number; previous: T[] }>();
+  useEffect(() => {
+    setCursor((saved) => (saved?.scope === scope ? saved : undefined));
+  }, [scope]);
+  const current = cursor?.scope === scope ? cursor : undefined;
+  const page = current?.page ?? 1;
+  return {
+    page,
+    rows: (result: T[] | undefined) => [...(current?.previous ?? []), ...(result ?? [])],
+    advance: (visible: T[]) => setCursor({ scope, page: page + 1, previous: visible }),
+  };
+}
 
 export const ReportsPage: React.FC = () => {
   const { t } = useTranslation();
@@ -128,45 +154,36 @@ export const ReportsPage: React.FC = () => {
   const [selectedFirmId, setSelectedFirmId] = useState('');
   const [selectedReport, setSelectedReport] = useState<ReportId>('sales');
   const effectiveFirm = selectedFirmId || defaultFirmId;
-  const firmScope =
-    supportsFirmScope && firmScopedReports.has(selectedReport)
-      ? effectiveFirm === 'CONSOLIDATED'
-        ? { scope: 'CONSOLIDATED' as const }
-        : { firmId: effectiveFirm || undefined, scope: 'FIRM' as const }
-      : {};
+  let firmScope: ReportFirmScopeParams;
+  if (supportsFirmScope && firmScopedReports.has(selectedReport)) {
+    if (effectiveFirm === 'CONSOLIDATED') {
+      firmScope = { scope: 'CONSOLIDATED' as const };
+    } else {
+      firmScope = { firmId: effectiveFirm || undefined, scope: 'FIRM' as const };
+    }
+  } else {
+    firmScope = {};
+  }
 
-  // Pagination state
-  const [supplierOutstandingPage, setSupplierOutstandingPage] = useState(1);
-  const [purchaseRegisterPage, setPurchaseRegisterPage] = useState(1);
-  const [supplierLedgerPage, setSupplierLedgerPage] = useState(1);
-
-  // Accumulated data
-  const [allSupplierOutstanding, setAllSupplierOutstanding] = useState<SupplierOutstanding[]>([]);
-  const [allPurchaseRegister, setAllPurchaseRegister] = useState<PurchaseRegister[]>([]);
-  const [allSupplierLedger, setAllSupplierLedger] = useState<SupplierLedgerSummary[]>([]);
+  const reportScope = JSON.stringify([selectedReport, effectiveFirm]);
+  const outstandingPages = useReportPagination<SupplierOutstanding>(reportScope);
+  const purchasePages = useReportPagination<PurchaseRegister>(reportScope);
+  const ledgerPages = useReportPagination<SupplierLedgerSummary>(reportScope);
+  const supplierOutstandingPage = outstandingPages.page;
+  const purchaseRegisterPage = purchasePages.page;
+  const supplierLedgerPage = ledgerPages.page;
 
   const selectReport = (report: ReportId) => {
     if (advancedReports.has(report) && !canUseAdvancedReports) return;
     if (report === selectedReport) return;
-
-    if (report === 'supplierOutstanding') {
-      setSupplierOutstandingPage(1);
-      setAllSupplierOutstanding([]);
-    } else if (report === 'purchaseRegister') {
-      setPurchaseRegisterPage(1);
-      setAllPurchaseRegister([]);
-    } else if (report === 'supplierLedger') {
-      setSupplierLedgerPage(1);
-      setAllSupplierLedger([]);
-    }
 
     setSelectedReport(report);
   };
 
   // All Reports Data
   const {
-    data: salesData,
-    isLoading: salesLoading,
+    currentData: salesData,
+    isFetching: salesLoading,
     isError: salesError,
     refetch: refetchSales,
   } = useGetSalesReportQuery(
@@ -174,56 +191,56 @@ export const ReportsPage: React.FC = () => {
     { skip: selectedReport !== 'sales' }
   );
   const {
-    data: outstandingData,
-    isLoading: outstandingLoading,
+    currentData: outstandingData,
+    isFetching: outstandingLoading,
     isError: outstandingError,
     refetch: refetchOutstanding,
   } = useGetOutstandingCustomersQuery(firmScope, {
     skip: selectedReport !== 'outstanding',
   });
   const {
-    data: inventoryData,
-    isLoading: inventoryLoading,
+    currentData: inventoryData,
+    isFetching: inventoryLoading,
     isError: inventoryError,
     refetch: refetchInventory,
   } = useGetInventorySummaryQuery(undefined, {
     skip: selectedReport !== 'inventory',
   });
   const {
-    data: cashbookData,
-    isLoading: cashbookLoading,
+    currentData: cashbookData,
+    isFetching: cashbookLoading,
     isError: cashbookError,
     refetch: refetchCashbook,
   } = useGetDailyCashbookQuery(firmScope, {
     skip: selectedReport !== 'cashbook',
   });
   const {
-    data: profitLossData,
-    isLoading: profitLossLoading,
+    currentData: profitLossData,
+    isFetching: profitLossLoading,
     isError: profitLossError,
     refetch: refetchProfitLoss,
   } = useGetProfitLossQuery(firmScope, {
     skip: selectedReport !== 'profitLoss',
   });
   const {
-    data: topSellingData,
-    isLoading: topSellingLoading,
+    currentData: topSellingData,
+    isFetching: topSellingLoading,
     isError: topSellingError,
     refetch: refetchTopSelling,
   } = useGetTopSellingQuery({ limit: 20, ...firmScope }, { skip: selectedReport !== 'topSelling' });
 
   const {
-    data: supplierOutstandingData,
-    isLoading: supplierOutstandingLoading,
+    currentData: supplierOutstandingData,
+    isFetching: supplierOutstandingLoading,
     isError: supplierOutstandingError,
     refetch: refetchSupplierOutstanding,
   } = useGetSupplierOutstandingQuery(
-    { page: supplierOutstandingPage, limit: 50, ...firmScope },
+    { page: supplierOutstandingPage, limit: supplierOutstandingPageSize, ...firmScope },
     { skip: selectedReport !== 'supplierOutstanding' }
   );
   const {
-    data: purchaseRegisterData,
-    isLoading: purchaseRegisterLoading,
+    currentData: purchaseRegisterData,
+    isFetching: purchaseRegisterLoading,
     isError: purchaseRegisterError,
     refetch: refetchPurchaseRegister,
   } = useGetPurchaseRegisterQuery(
@@ -231,8 +248,8 @@ export const ReportsPage: React.FC = () => {
     { skip: selectedReport !== 'purchaseRegister' }
   );
   const {
-    data: topPayablesData,
-    isLoading: topPayablesLoading,
+    currentData: topPayablesData,
+    isFetching: topPayablesLoading,
     isError: topPayablesError,
     refetch: refetchTopPayables,
   } = useGetTopPayablesQuery(
@@ -240,8 +257,8 @@ export const ReportsPage: React.FC = () => {
     { skip: selectedReport !== 'topPayables' }
   );
   const {
-    data: supplierLedgerData,
-    isLoading: supplierLedgerLoading,
+    currentData: supplierLedgerData,
+    isFetching: supplierLedgerLoading,
     isError: supplierLedgerError,
     refetch: refetchSupplierLedger,
   } = useGetSupplierLedgerSummaryQuery(
@@ -249,23 +266,14 @@ export const ReportsPage: React.FC = () => {
     { skip: selectedReport !== 'supplierLedger' }
   );
   const {
-    data: purchaseTrendData,
-    isLoading: purchaseTrendLoading,
+    currentData: purchaseTrendData,
+    isFetching: purchaseTrendLoading,
     isError: purchaseTrendError,
     refetch: refetchPurchaseTrend,
   } = useGetPurchaseTrendQuery(
     { months: 12, ...firmScope },
     { skip: selectedReport !== 'purchaseTrend' }
   );
-
-  useEffect(() => {
-    setSupplierOutstandingPage(1);
-    setPurchaseRegisterPage(1);
-    setSupplierLedgerPage(1);
-    setAllSupplierOutstanding([]);
-    setAllPurchaseRegister([]);
-    setAllSupplierLedger([]);
-  }, [effectiveFirm]);
 
   const reportRequests: Record<ReportId, { isError?: boolean; refetch?: () => unknown }> = {
     sales: { isError: salesError, refetch: refetchSales },
@@ -295,43 +303,12 @@ export const ReportsPage: React.FC = () => {
     purchaseTrend: purchaseTrendLoading,
   };
 
-  // Accumulate data when new page loads
-  useEffect(() => {
-    if (supplierOutstandingData?.data) {
-      setAllSupplierOutstanding((prev) => {
-        if (supplierOutstandingPage === 1) return supplierOutstandingData.data;
-        return [...prev, ...supplierOutstandingData.data];
-      });
-    }
-  }, [supplierOutstandingData, supplierOutstandingPage]);
-
-  useEffect(() => {
-    if (purchaseRegisterData?.data) {
-      setAllPurchaseRegister((prev) => {
-        if (purchaseRegisterPage === 1) return purchaseRegisterData.data;
-        return [...prev, ...purchaseRegisterData.data];
-      });
-    }
-  }, [purchaseRegisterData, purchaseRegisterPage]);
-
-  useEffect(() => {
-    if (supplierLedgerData?.data) {
-      setAllSupplierLedger((prev) => {
-        if (supplierLedgerPage === 1) return supplierLedgerData.data;
-        return [...prev, ...supplierLedgerData.data];
-      });
-    }
-  }, [supplierLedgerData, supplierLedgerPage]);
   const renderSalesReport = () => {
     if (salesLoading) return <Loading isOpen={true} />;
 
     // Backend returns ApiResponse with data array or { breakdown: [...] }
     const responseData = salesData?.data;
-    const salesBreakdown = Array.isArray(responseData)
-      ? responseData
-      : Array.isArray(responseData?.breakdown)
-        ? responseData.breakdown
-        : [];
+    const salesBreakdown = reportRows(responseData, 'breakdown');
 
     if (salesBreakdown.length === 0) return <EmptyState message={t('reports.noSalesData')} />;
 
@@ -366,11 +343,7 @@ export const ReportsPage: React.FC = () => {
 
     // Backend returns ApiResponse with data array or { summary: {...}, customers: [...] }
     const responseData = outstandingData?.data;
-    const customers = Array.isArray(responseData)
-      ? responseData
-      : Array.isArray(responseData?.customers)
-        ? responseData.customers
-        : [];
+    const customers = reportRows(responseData, 'customers');
     const summary = responseData && !Array.isArray(responseData) ? responseData.summary : null;
     const finalSummary = summary || {
       total: customers.reduce((sum, c) => sum + (c.outstanding_balance || 0), 0),
@@ -414,11 +387,7 @@ export const ReportsPage: React.FC = () => {
 
     // Backend returns ApiResponse with data array or { summary: {...}, items: [...] }
     const responseData = inventoryData?.data;
-    const inventory = Array.isArray(responseData)
-      ? responseData
-      : Array.isArray(responseData?.items)
-        ? responseData.items
-        : [];
+    const inventory = reportRows(responseData, 'items');
     const summary = responseData && !Array.isArray(responseData) ? responseData.summary : null;
     const finalSummary = summary || {
       total_items: inventory.length,
@@ -559,11 +528,7 @@ export const ReportsPage: React.FC = () => {
 
     // Backend returns ApiResponse with data array or { products: [...] }
     const responseData = topSellingData?.data;
-    const products = Array.isArray(responseData)
-      ? responseData
-      : Array.isArray(responseData?.products)
-        ? responseData.products
-        : [];
+    const products = reportRows(responseData, 'products');
     if (products.length === 0) return <EmptyState message={t('reports.noSalesData')} />;
 
     return (
@@ -597,14 +562,11 @@ export const ReportsPage: React.FC = () => {
     if (supplierOutstandingLoading && supplierOutstandingPage === 1)
       return <Loading isOpen={true} />;
 
-    const suppliers = allSupplierOutstanding;
-    const pagination = {
-      total: supplierOutstandingData?.data?.length || 0,
-      page: supplierOutstandingPage,
-      pageSize: 10,
-      totalPages: Math.ceil((supplierOutstandingData?.data?.length || 0) / 10),
-    };
-    const hasMore = pagination ? pagination.page < pagination.totalPages : false;
+    const suppliers = outstandingPages.rows(supplierOutstandingData?.data);
+    const pagination = supplierOutstandingData?.pagination;
+    const hasMore = pagination
+      ? pagination.page < pagination.totalPages
+      : supplierOutstandingData?.data.length === supplierOutstandingPageSize;
 
     if (suppliers.length === 0 && !supplierOutstandingLoading)
       return <EmptyState message={t('reports.noOutstandingSuppliers')} />;
@@ -613,7 +575,7 @@ export const ReportsPage: React.FC = () => {
 
     const loadMore = async (e: CustomEvent) => {
       if (hasMore) {
-        setSupplierOutstandingPage((prev) => prev + 1);
+        outstandingPages.advance(suppliers);
       }
       (e.target as HTMLIonInfiniteScrollElement).complete();
     };
@@ -627,7 +589,7 @@ export const ReportsPage: React.FC = () => {
           <IonCardContent>
             <div className="flex justify-between mb-2">
               <span>{t('reports.totalSuppliersWithOutstanding')}</span>
-              <strong>{pagination?.total || suppliers.length}</strong>
+              <strong>{pagination?.total ?? suppliers.length}</strong>
             </div>
             <div className="flex justify-between">
               <span>{t('reports.totalOutstandingAmount')}</span>
@@ -667,7 +629,7 @@ export const ReportsPage: React.FC = () => {
   const renderPurchaseRegister = () => {
     if (purchaseRegisterLoading && purchaseRegisterPage === 1) return <Loading isOpen={true} />;
 
-    const purchases = allPurchaseRegister;
+    const purchases = purchasePages.rows(purchaseRegisterData?.data);
     const summary = purchaseRegisterData?.summary;
     const pagination = purchaseRegisterData?.pagination;
     const hasMore = Boolean(pagination && pagination.page < pagination.totalPages);
@@ -677,7 +639,7 @@ export const ReportsPage: React.FC = () => {
 
     const loadMore = async (e: CustomEvent) => {
       if (hasMore) {
-        setPurchaseRegisterPage((prev) => prev + 1);
+        purchasePages.advance(purchases);
       }
       (e.target as HTMLIonInfiniteScrollElement).complete();
     };
@@ -715,41 +677,47 @@ export const ReportsPage: React.FC = () => {
         )}
 
         <IonList>
-          {purchases.map((purchase) => (
-            <IonItem key={purchase.id} button routerLink={`/purchases/${purchase.id}`}>
-              <IonLabel>
-                <h2 className="font-semibold">{purchase.invoice_number}</h2>
-                <p className="text-sm text-gray-600">
-                  {purchase.supplier_name} · {purchase.supplier_phone}
-                </p>
-                <p className="text-xs text-gray-500">
-                  {new Date(purchase.invoice_date).toLocaleDateString()} · {purchase.item_count}{' '}
-                  {t('reports.items')}
-                </p>
-              </IonLabel>
-              <div slot="end" className="text-right">
-                <div className="font-bold text-lg">{formatCurrency(purchase.total_amount)}</div>
-                {purchase.pending_amount > 0 && (
-                  <div className="text-sm" style={{ color: 'var(--ion-color-danger)' }}>
-                    {t('reports.pendingShort')} {formatCurrency(purchase.pending_amount)}
+          {purchases.map((purchase) => {
+            const purchaseStatusColor = () => {
+              if (purchase.status === 'PAID') {
+                return 'var(--ion-color-success)';
+              }
+              if (purchase.status === 'PARTIAL') {
+                return 'var(--ion-color-warning)';
+              }
+              return 'var(--ion-color-danger)';
+            };
+            return (
+              <IonItem key={purchase.id} button routerLink={`/purchases/${purchase.id}`}>
+                <IonLabel>
+                  <h2 className="font-semibold">{purchase.invoice_number}</h2>
+                  <p className="text-sm text-gray-600">
+                    {purchase.supplier_name} · {purchase.supplier_phone}
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    {new Date(purchase.invoice_date).toLocaleDateString()} · {purchase.item_count}{' '}
+                    {t('reports.items')}
+                  </p>
+                </IonLabel>
+                <div slot="end" className="text-right">
+                  <div className="font-bold text-lg">{formatCurrency(purchase.total_amount)}</div>
+                  {purchase.pending_amount > 0 && (
+                    <div className="text-sm" style={{ color: 'var(--ion-color-danger)' }}>
+                      {t('reports.pendingShort')} {formatCurrency(purchase.pending_amount)}
+                    </div>
+                  )}
+                  <div
+                    className="text-xs mt-1"
+                    style={{
+                      color: purchaseStatusColor(),
+                    }}
+                  >
+                    {purchase.status}
                   </div>
-                )}
-                <div
-                  className="text-xs mt-1"
-                  style={{
-                    color:
-                      purchase.status === 'PAID'
-                        ? 'var(--ion-color-success)'
-                        : purchase.status === 'PARTIAL'
-                          ? 'var(--ion-color-warning)'
-                          : 'var(--ion-color-danger)',
-                  }}
-                >
-                  {purchase.status}
                 </div>
-              </div>
-            </IonItem>
-          ))}
+              </IonItem>
+            );
+          })}
         </IonList>
 
         <IonInfiniteScroll threshold="50%" onIonInfinite={loadMore} disabled={!hasMore}>
@@ -809,7 +777,7 @@ export const ReportsPage: React.FC = () => {
   const renderSupplierLedgerSummary = () => {
     if (supplierLedgerLoading && supplierLedgerPage === 1) return <Loading isOpen={true} />;
 
-    const ledgers = allSupplierLedger;
+    const ledgers = ledgerPages.rows(supplierLedgerData?.data);
     const meta = supplierLedgerData?.meta;
     const hasMore = meta ? (meta.page || 1) * (meta.limit || 50) < (meta.total || 0) : false;
 
@@ -818,7 +786,7 @@ export const ReportsPage: React.FC = () => {
 
     const loadMore = async (e: CustomEvent) => {
       if (hasMore) {
-        setSupplierLedgerPage((prev) => prev + 1);
+        ledgerPages.advance(ledgers);
       }
       (e.target as HTMLIonInfiniteScrollElement).complete();
     };

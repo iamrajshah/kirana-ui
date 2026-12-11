@@ -1,3 +1,4 @@
+import { isValidUnitCost } from './productPricing';
 import { fieldError } from '@core/services/fieldErrors';
 import { FieldHelp } from '@components/FieldHelp';
 import { CategoryPicker } from '@components/CategoryPicker';
@@ -243,12 +244,7 @@ export const ProductDetailPage: React.FC = () => {
   const handleUpdatePurchaseCost = async () => {
     if (!costVariant) return;
     const value = Number(purchaseCost);
-    if (
-      !Number.isFinite(value) ||
-      value < 0 ||
-      !Number.isFinite(Number(extraCost || 0)) ||
-      Number(extraCost || 0) < 0
-    ) {
+    if (!purchaseCost.trim() || !isValidUnitCost(purchaseCost) || !isValidUnitCost(extraCost)) {
       setErrorMessage(t('products.purchaseCostInvalid'));
       setShowError(true);
       return;
@@ -556,7 +552,7 @@ export const ProductDetailPage: React.FC = () => {
                               slot="end"
                               color={
                                 (variant.inventory.quantity || 0) <=
-                                (variant.inventory.low_stock_threshold || 5)
+                                (variant.inventory.low_stock_threshold ?? 5)
                                   ? 'danger'
                                   : 'success'
                               }

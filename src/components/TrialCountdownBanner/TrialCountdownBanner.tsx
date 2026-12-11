@@ -26,14 +26,17 @@ export const TrialCountdownBanner: React.FC = () => {
 
   if (access?.state !== 'TRIALING' || !countdown) return null;
 
-  const remaining = countdown.expired
-    ? t('trialBanner.expired')
-    : countdown.days > 0
-      ? t('trialBanner.daysHours', { days: countdown.days, hours: countdown.hours })
-      : t('trialBanner.hoursMinutes', {
-          hours: countdown.hours,
-          minutes: countdown.minutes,
-        });
+  let remaining: string;
+  if (countdown.expired) {
+    remaining = t('trialBanner.expired');
+  } else if (countdown.days > 0) {
+    remaining = t('trialBanner.daysHours', { days: countdown.days, hours: countdown.hours });
+  } else {
+    remaining = t('trialBanner.hoursMinutes', {
+      hours: countdown.hours,
+      minutes: countdown.minutes,
+    });
+  }
 
   return (
     <aside
@@ -43,7 +46,9 @@ export const TrialCountdownBanner: React.FC = () => {
     >
       <span className="trial-countdown__label">{t('trialBanner.label')}</span>
       <strong>{remaining}</strong>
-      <Link to={ROUTES.ACCOUNT}>{t(isIOSStoreBuild ? 'account.title' : 'trialBanner.viewPlans')}</Link>
+      <Link to={ROUTES.ACCOUNT}>
+        {t(isIOSStoreBuild ? 'account.title' : 'trialBanner.viewPlans')}
+      </Link>
     </aside>
   );
 };

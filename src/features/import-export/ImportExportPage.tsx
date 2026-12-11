@@ -295,6 +295,201 @@ export const ImportExportPage: React.FC = () => {
     }
   };
 
+  const activeStatusLabel = (value: unknown) =>
+    t(value ? 'importExport.itemActive' : 'importExport.itemInactive');
+  const renderImportReview = () => {
+    if (loadingReview) {
+      return <IonSpinner />;
+    }
+    if (reviewError) {
+      return <p>{t('importExport.reviewFailed')}</p>;
+    }
+    return (
+      review && (
+        <>
+          <p>{t('importExport.reviewHelp')}</p>
+          {awaitingValidation && <p role="status">{t('importExport.validationProgress')}</p>}
+          <p>
+            {t('importExport.reviewCounts', {
+              valid: review.row_counts.valid,
+              invalid: review.row_counts.invalid,
+              imported: review.row_counts.imported,
+            })}
+          </p>
+          <p>
+            {t('importExport.reconciliation', {
+              total: review.row_counts.total,
+              pending: review.row_counts.pending,
+              unresolved: review.row_counts.invalid,
+            })}
+          </p>
+          <p>
+            {t('importExport.formatDetected')}{' '}
+            {[...new Set(review.rows.map((row) => row.data._import?.format ?? 'KIRANA'))]
+              .map((format) => t(`importExport.formats.${format}`))
+              .join(', ')}
+          </p>
+          <IonButton fill="outline" onClick={handleReviewDownload}>
+            {t('importExport.downloadReview')}
+          </IonButton>
+          <p>
+            {t('importExport.firstRows', {
+              count: Math.min(review.rows.length, 100),
+              total: review.rows.length,
+            })}
+          </p>
+          <p>{t('importExport.scrollReview')}</p>
+          <div className="import-review-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>{t('importExport.row')}</th>
+                  <th>{t('importExport.recordName')}</th>
+                  <th>{t('common.status')}</th>
+                  <th>{t('importExport.mappedValues')}</th>
+                  <th>{t('importExport.notes')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...review.rows]
+                  .sort((a, b) => Number(b.status === 'INVALID') - Number(a.status === 'INVALID'))
+                  .slice(0, 100)
+                  .map((row) => (
+                    <tr key={row.row_no}>
+                      <td>{row.row_no}</td>
+                      <td>
+                        {String(row.data.name ?? row.data.product_name ?? row.data.sku ?? '')}
+                      </td>
+                      <td>{row.status}</td>
+                      <td>
+                        {[
+                          'phone',
+                          'credit_balance',
+                          'sku',
+                          'barcode',
+                          'selling_price',
+                          'purchase_price',
+                          'gst_percent',
+                          'hsn_code',
+                          'quantity',
+                          'is_active',
+                        ]
+                          .filter(
+                            (field) => row.data[field] !== undefined && row.data[field] !== ''
+                          )
+                          .map((field) => (
+                            <div key={field}>
+                              <strong>{t(`importExport.fieldLabels.${field}`)}:</strong>{' '}
+                              {field === 'is_active'
+                                ? activeStatusLabel(row.data[field])
+                                : String(row.data[field])}
+                            </div>
+                          ))}
+                      </td>
+                      <td>
+                        {[row.error_message, ...(row.data._import?.warnings ?? [])]
+                          .filter(Boolean)
+                          .join(' ')}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+          <p>{t('importExport.sourceRetained')}</p>
+          <IonCheckbox
+            checked={reviewAccepted}
+            disabled={batchRunning}
+            labelPlacement="end"
+            onIonChange={(e) => setReviewAccepted(e.detail.checked)}
+          >
+            {t('importExport.reviewAccept')}
+          </IonCheckbox>
+          <IonButton
+            expand="block"
+            disabled={!reviewAccepted || !canCommitImportJob(review) || batchRunning}
+            onClick={() => handleCommit(review.id)}
+          >
+            {batchRunning ? <IonSpinner /> : t('importExport.commit')}
+          </IonButton>
+          {batchRunning && (
+            <p role="status">{t('importExport.batchProgress', { count: importedCount })}</p>
+          )}
+        </>
+      )
+    );
+  };
+  const renderImportJobs = () => {
+    if (loadingJobs) {
+      return (
+        <div style={{ textAlign: 'center', padding: '20px' }}>
+          <IonSpinner />
+        </div>
+      );
+    }
+    if (jobsError) {
+      return (
+        <div className="workspace-state">
+          <p>{t('importExport.jobsLoadFailed')}</p>
+          <IonButton onClick={() => refetchJobs()}>{t('common.retry')}</IonButton>
+        </div>
+      );
+    }
+    if (filteredImportJobs.length === 0) {
+      return (
+        <p style={{ textAlign: 'center', color: 'var(--ion-color-medium)' }}>
+          {t('importExport.noImportJobs')} {selectedImportType.toLowerCase()}
+        </p>
+      );
+    }
+    return (
+      <IonList>
+        {filteredImportJobs.map((job) => (
+          <IonCard key={job.id} data-import-job-id={job.id}>
+            <IonItem lines="none">
+              <IonIcon icon={documentIcon} slot="start" />
+              <IonLabel>
+                <h2>
+                  {job.file_name || job.file_url?.split('/').pop() || t('importExport.importFile')}
+                </h2>
+                <p>{job.type || job.import_type}</p>
+                <p style={{ fontSize: '12px' }}>
+                  {t('importExport.total')} {job.row_counts.total} | {t('importExport.valid')}{' '}
+                  {job.row_counts.valid} | {t('importExport.invalid')} {job.row_counts.invalid}
+                </p>
+              </IonLabel>
+              <div
+                slot="end"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'flex-end',
+                  gap: '8px',
+                }}
+              >
+                <IonBadge color={getStatusColor(job.status)}>
+                  <IonIcon icon={getStatusIcon(job.status)} style={{ marginRight: '4px' }} />
+                  {job.status}
+                </IonBadge>
+                {['COMPLETED', 'FAILED'].includes(job.status) && (
+                  <IonButton
+                    size="small"
+                    disabled={committing || batchRunning}
+                    onClick={() => {
+                      setReviewJobId(job.id);
+                      setReviewAccepted(false);
+                    }}
+                  >
+                    {t('importExport.review')}
+                  </IonButton>
+                )}
+              </div>
+            </IonItem>
+          </IonCard>
+        ))}
+      </IonList>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('importExport.title')} />
@@ -454,74 +649,7 @@ export const ImportExportPage: React.FC = () => {
                 <IonCardHeader>
                   <IonCardTitle>{t('importExport.importHistory')}</IonCardTitle>
                 </IonCardHeader>
-                <IonCardContent>
-                  {loadingJobs ? (
-                    <div style={{ textAlign: 'center', padding: '20px' }}>
-                      <IonSpinner />
-                    </div>
-                  ) : jobsError ? (
-                    <div className="workspace-state">
-                      <p>{t('importExport.jobsLoadFailed')}</p>
-                      <IonButton onClick={() => refetchJobs()}>{t('common.retry')}</IonButton>
-                    </div>
-                  ) : filteredImportJobs.length === 0 ? (
-                    <p style={{ textAlign: 'center', color: 'var(--ion-color-medium)' }}>
-                      {t('importExport.noImportJobs')} {selectedImportType.toLowerCase()}
-                    </p>
-                  ) : (
-                    <IonList>
-                      {filteredImportJobs.map((job) => (
-                        <IonCard key={job.id} data-import-job-id={job.id}>
-                          <IonItem lines="none">
-                            <IonIcon icon={documentIcon} slot="start" />
-                            <IonLabel>
-                              <h2>
-                                {job.file_name ||
-                                  job.file_url?.split('/').pop() ||
-                                  t('importExport.importFile')}
-                              </h2>
-                              <p>{job.type || job.import_type}</p>
-                              <p style={{ fontSize: '12px' }}>
-                                {t('importExport.total')} {job.row_counts.total} |{' '}
-                                {t('importExport.valid')} {job.row_counts.valid} |{' '}
-                                {t('importExport.invalid')} {job.row_counts.invalid}
-                              </p>
-                            </IonLabel>
-                            <div
-                              slot="end"
-                              style={{
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'flex-end',
-                                gap: '8px',
-                              }}
-                            >
-                              <IonBadge color={getStatusColor(job.status)}>
-                                <IonIcon
-                                  icon={getStatusIcon(job.status)}
-                                  style={{ marginRight: '4px' }}
-                                />
-                                {job.status}
-                              </IonBadge>
-                              {['COMPLETED', 'FAILED'].includes(job.status) && (
-                                <IonButton
-                                  size="small"
-                                  disabled={committing || batchRunning}
-                                  onClick={() => {
-                                    setReviewJobId(job.id);
-                                    setReviewAccepted(false);
-                                  }}
-                                >
-                                  {t('importExport.review')}
-                                </IonButton>
-                              )}
-                            </div>
-                          </IonItem>
-                        </IonCard>
-                      ))}
-                    </IonList>
-                  )}
-                </IonCardContent>
+                <IonCardContent>{renderImportJobs()}</IonCardContent>
               </IonCard>
             </div>
           )}
@@ -531,144 +659,7 @@ export const ImportExportPage: React.FC = () => {
               <IonCardHeader>
                 <IonCardTitle>{t('importExport.review')}</IonCardTitle>
               </IonCardHeader>
-              <IonCardContent>
-                {loadingReview ? (
-                  <IonSpinner />
-                ) : reviewError ? (
-                  <p>{t('importExport.reviewFailed')}</p>
-                ) : (
-                  review && (
-                    <>
-                      <p>{t('importExport.reviewHelp')}</p>
-                      {awaitingValidation && (
-                        <p role="status">{t('importExport.validationProgress')}</p>
-                      )}
-                      <p>
-                        {t('importExport.reviewCounts', {
-                          valid: review.row_counts.valid,
-                          invalid: review.row_counts.invalid,
-                          imported: review.row_counts.imported,
-                        })}
-                      </p>
-                      <p>
-                        {t('importExport.reconciliation', {
-                          total: review.row_counts.total,
-                          pending: review.row_counts.pending,
-                          unresolved: review.row_counts.invalid,
-                        })}
-                      </p>
-                      <p>
-                        {t('importExport.formatDetected')}{' '}
-                        {[
-                          ...new Set(
-                            review.rows.map((row) => row.data._import?.format ?? 'KIRANA')
-                          ),
-                        ]
-                          .map((format) => t(`importExport.formats.${format}`))
-                          .join(', ')}
-                      </p>
-                      <IonButton fill="outline" onClick={handleReviewDownload}>
-                        {t('importExport.downloadReview')}
-                      </IonButton>
-                      <p>
-                        {t('importExport.firstRows', {
-                          count: Math.min(review.rows.length, 100),
-                          total: review.rows.length,
-                        })}
-                      </p>
-                      <p>{t('importExport.scrollReview')}</p>
-                      <div className="import-review-table">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>{t('importExport.row')}</th>
-                              <th>{t('importExport.recordName')}</th>
-                              <th>{t('common.status')}</th>
-                              <th>{t('importExport.mappedValues')}</th>
-                              <th>{t('importExport.notes')}</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {[...review.rows]
-                              .sort(
-                                (a, b) =>
-                                  Number(b.status === 'INVALID') - Number(a.status === 'INVALID')
-                              )
-                              .slice(0, 100)
-                              .map((row) => (
-                                <tr key={row.row_no}>
-                                  <td>{row.row_no}</td>
-                                  <td>
-                                    {String(
-                                      row.data.name ?? row.data.product_name ?? row.data.sku ?? ''
-                                    )}
-                                  </td>
-                                  <td>{row.status}</td>
-                                  <td>
-                                    {[
-                                      'phone',
-                                      'credit_balance',
-                                      'sku',
-                                      'barcode',
-                                      'selling_price',
-                                      'purchase_price',
-                                      'gst_percent',
-                                      'hsn_code',
-                                      'quantity',
-                                      'is_active',
-                                    ]
-                                      .filter(
-                                        (field) =>
-                                          row.data[field] !== undefined && row.data[field] !== ''
-                                      )
-                                      .map((field) => (
-                                        <div key={field}>
-                                          <strong>{t(`importExport.fieldLabels.${field}`)}:</strong>{' '}
-                                          {field === 'is_active'
-                                            ? t(
-                                                row.data[field]
-                                                  ? 'importExport.itemActive'
-                                                  : 'importExport.itemInactive'
-                                              )
-                                            : String(row.data[field])}
-                                        </div>
-                                      ))}
-                                  </td>
-                                  <td>
-                                    {[row.error_message, ...(row.data._import?.warnings ?? [])]
-                                      .filter(Boolean)
-                                      .join(' ')}
-                                  </td>
-                                </tr>
-                              ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      <p>{t('importExport.sourceRetained')}</p>
-                      <IonCheckbox
-                        checked={reviewAccepted}
-                        disabled={batchRunning}
-                        labelPlacement="end"
-                        onIonChange={(e) => setReviewAccepted(e.detail.checked)}
-                      >
-                        {t('importExport.reviewAccept')}
-                      </IonCheckbox>
-                      <IonButton
-                        expand="block"
-                        disabled={!reviewAccepted || !canCommitImportJob(review) || batchRunning}
-                        onClick={() => handleCommit(review.id)}
-                      >
-                        {batchRunning ? <IonSpinner /> : t('importExport.commit')}
-                      </IonButton>
-                      {batchRunning && (
-                        <p role="status">
-                          {t('importExport.batchProgress', { count: importedCount })}
-                        </p>
-                      )}
-                    </>
-                  )
-                )}
-              </IonCardContent>
+              <IonCardContent>{renderImportReview()}</IonCardContent>
             </IonCard>
           )}
 

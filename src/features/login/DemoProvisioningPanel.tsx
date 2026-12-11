@@ -119,15 +119,19 @@ export const DemoProvisioningPanel: React.FC<{
         }
       } catch (reason) {
         if (isCurrent()) {
-          setError(
-            reason instanceof ProvisioningRequestError
-              ? reason.status === 429
-                ? tRef.current('auth.demoRateLimited')
-                : reason.message || tRef.current('auth.demoRequestFailed')
-              : reason instanceof Error
-                ? reason.message
-                : tRef.current('auth.demoRequestFailed')
-          );
+          const provisioningError = () => {
+            if (reason instanceof ProvisioningRequestError) {
+              if (reason.status === 429) {
+                return tRef.current('auth.demoRateLimited');
+              }
+              return reason.message || tRef.current('auth.demoRequestFailed');
+            }
+            if (reason instanceof Error) {
+              return reason.message;
+            }
+            return tRef.current('auth.demoRequestFailed');
+          };
+          setError(provisioningError());
         }
       } finally {
         if (activeRun.current?.generation === currentGeneration) activeRun.current = null;

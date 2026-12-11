@@ -29,9 +29,8 @@ const PurchaseDetailPage: React.FC = () => {
   const { t } = useTranslation();
   const { id } = useParams<{ id: string }>();
   const isPurchaseId = /^\d+$/.test(id);
-  const { data, isLoading, error } = useGetPurchaseByIdQuery(id, { skip: !isPurchaseId });
-
-  const purchase = data?.data;
+  const { currentData, isFetching, error } = useGetPurchaseByIdQuery(id, { skip: !isPurchaseId });
+  const purchase = currentData?.data;
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -46,7 +45,7 @@ const PurchaseDetailPage: React.FC = () => {
     }
   };
 
-  if (isLoading) {
+  if (isPurchaseId && isFetching && !purchase) {
     return (
       <IonPage>
         <Navbar title={t('purchases.purchaseDetails')} backHref={ROUTES.PURCHASES} />

@@ -40,7 +40,8 @@ try {
           await page.locator('.product-label-qr').waitFor();
         }
         if (format === 'packed-qr') {
-          await page.getByRole('combobox', { name: /Label preset/ }).selectOption('PACKED');
+          await page.getByRole('combobox', { name: /Label preset/ }).click();
+          await page.getByRole('button', { name: 'Store packed', exact: true }).click();
           await page.locator('input[type="date"]').nth(1).fill('2027-12-31');
           await page
             .locator('ion-toggle')

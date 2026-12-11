@@ -68,3 +68,121 @@ it('bounds arrow navigation and leaves composition Enter alone', () => {
   fireEvent.keyDown(field, { key: 'Enter' });
   expect(change).toHaveBeenCalledWith('2');
 });
+
+it('retains multi-selection across repeated choices, skips disabled options, and reports removal', () => {
+  const changed = vi.fn();
+  const opts = [
+    { value: 'a', label: 'Rice' },
+    { value: 'x', label: 'Unavailable', disabled: true },
+    { value: 'b', label: 'Pulses' },
+  ];
+  function Field() {
+    const [value, setValue] = React.useState<readonly string[]>(['a']);
+    return (
+      <SearchableSelect
+        label="Items"
+        multiple
+        value={value}
+        options={opts}
+        onChange={(v) => {
+          setValue(v);
+          changed(v);
+        }}
+      />
+    );
+  }
+  render(<Field />);
+  const field = screen.getByRole('combobox');
+  fireEvent.focus(field);
+  expect(screen.getByRole('listbox').getAttribute('aria-multiselectable')).toBe('true');
+  fireEvent.keyDown(field, { key: 'ArrowDown' });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(changed).toHaveBeenCalledWith(['a', 'b']);
+  fireEvent.click(screen.getByText('Rice'));
+  expect(changed).toHaveBeenLastCalledWith(['b']);
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect((field as HTMLInputElement).value).toBe('Pulses');
+});
+it('retains a remote selected label across lookup pages and associates field feedback with its combobox', () => {
+  const search = vi.fn();
+  const change = vi.fn();
+  const base = {
+    label: 'Supplier',
+    value: '9',
+    onSearch: search,
+    onChange: change,
+    error: 'Supplier restricted',
+    required: true,
+  };
+  const view = render(
+    <SearchableSelect {...base} options={[{ value: '9', label: 'Initial supplier' }]} />
+  );
+  const field = screen.getByRole('combobox') as HTMLInputElement;
+  expect(field.value).toBe('Initial supplier');
+  view.rerender(<SearchableSelect {...base} options={[{ value: '2', label: 'Other supplier' }]} />);
+  expect(field.value).toBe('Initial supplier');
+  expect(document.getElementById(field.getAttribute('aria-describedby')!)?.textContent).toBe(
+    'Supplier restricted'
+  );
+  fireEvent.focus(field);
+  fireEvent.change(field, { target: { value: 'Other' } });
+  expect(search).toHaveBeenLastCalledWith('Other');
+  fireEvent.click(screen.getByText('Other supplier'));
+  expect(change).toHaveBeenCalledWith('2');
+  expect(search).toHaveBeenLastCalledWith('');
+});
+it('closes a portal list when its Ionic page becomes hidden, an outside pointer is pressed, or the viewport changes', async () => {
+  const view = render(
+    <section className="ion-page">
+      <SearchableSelect
+        label="Customer"
+        value=""
+        required
+        onChange={vi.fn()}
+        options={[{ value: '1', label: 'One' }]}
+      />
+    </section>
+  );
+  const input = screen.getByRole('combobox') as HTMLInputElement;
+  const page = view.container.querySelector('section')!;
+  expect(input.validity.valid).toBe(false);
+  fireEvent.focus(input);
+  fireEvent.pointerDown(document.body);
+  expect(screen.queryByRole('listbox')).toBeNull();
+  fireEvent.click(input);
+  fireEvent.resize(window);
+  expect(screen.queryByRole('listbox')).toBeNull();
+  fireEvent.click(input);
+  page.setAttribute('aria-hidden', 'true');
+  await vi.waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+});
+
+it('keeps a visible modal choice attached during focus scrolling and closes it once the field scrolls away', () => {
+  const choose = vi.fn();
+  render(
+    <div role="dialog" aria-label="Label editor">
+      <SearchableSelect
+        label="Preset"
+        value=""
+        onChange={choose}
+        options={[{ value: 'packed', label: 'Store packed' }]}
+      />
+    </div>
+  );
+  const field = screen.getByRole('combobox');
+  const modal = screen.getByRole('dialog');
+  vi.spyOn(modal, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 700));
+  const bounds = vi
+    .spyOn(field, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, 150, 240, 40));
+  fireEvent.click(field);
+  bounds.mockReturnValue(new DOMRect(10, 120, 240, 40));
+  fireEvent.scroll(window);
+  expect(field.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(screen.getByText('Store packed'));
+  expect(choose).toHaveBeenCalledWith('packed');
+  fireEvent.click(field);
+  bounds.mockReturnValue(new DOMRect(10, -80, 240, 40));
+  fireEvent.scroll(window);
+  expect(screen.queryByRole('listbox')).toBeNull();
+});

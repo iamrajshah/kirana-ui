@@ -1,9 +1,10 @@
+import { isValidUnitCost } from './productPricing';
 import { fieldError } from '@core/services/fieldErrors';
 import { ProductPriceFields } from '@components/ProductPriceFields';
 import { applyCategoryTaxDefaults, categoryTaxDefaults } from './categoryDefaults';
 import { useDebouncedValue } from '@hooks/useDebouncedValue';
 import { SearchableSelect } from '@components/SearchableSelect';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Category } from '@core/api/categoryApi';
 import { apiErrorMessage } from '@core/services/notificationService';
 import { useLocation } from 'react-router';
@@ -88,6 +89,10 @@ export const AddProductBarcodePage: React.FC = () => {
 
   // API
   const [lookupBarcode, { isLoading: scanning }] = useLazyLookupBarcodeQuery();
+  const latestLookup = useRef(0);
+  useEffect(() => () => {
+    latestLookup.current += 1;
+  }, [location.pathname]);
   const [createProduct, { isLoading: creating, error: createProductError }] =
     useCreateProductFromBarcodeMutation();
   const [categorySearch, setCategorySearch] = useState('');
@@ -114,11 +119,34 @@ export const AddProductBarcodePage: React.FC = () => {
   };
 
   useCounterScanner(
-    location.pathname.includes('barcode') && !scanning && !creating && !showCategoryModal,
+    location.pathname.includes('barcode') && !foundProduct && !showForm && !scanning && !creating && !showCategoryModal,
     handleBarcodeScanned
   );
 
+  const applyExternalProduct = (productData: BarcodeLookupData) => {
+    setProductMasterName(productData.name || '');
+    setBrand(productData.brand || '');
+    // Clean category hint - remove language prefix like "en:", "fr:", etc.
+    const cleanCategory = productData.category_hint?.replace(/^[a-z]{2}:/i, '') || '';
+    const suggested = categories.find(
+      (category) => category.name.toLowerCase() === cleanCategory.toLowerCase()
+    );
+    if (suggested) {
+      setCategoryId(Number(suggested.id));
+      applyDefaults(suggested);
+    }
+    setProductName(productData.name || '');
+    // Parse quantity if available
+    const quantity = productData.quantity ?? '';
+    const match = /^[\d.]+/.exec(quantity);
+    if (match) {
+      setUnitValue(match[0]);
+      setUnit(quantity.slice(match[0].length).trimStart());
+    }
+  };
+
   const checkBarcode = async (barcodeValue: string) => {
+    const requestId = ++latestLookup.current;
     if (!barcodeValue.trim()) {
       setErrorMessage(t('foundation.barcode.pleaseEnter'));
       setShowError(true);
@@ -126,7 +154,9 @@ export const AddProductBarcodePage: React.FC = () => {
     }
 
     try {
-      const result = await lookupBarcode(barcodeValue).unwrap();
+      setShowError(false);
+      const result = await lookupBarcode(barcodeValue.trim()).unwrap();
+      if (requestId !== latestLookup.current) return;
 
       if (result.data.found && result.data.data) {
         const productData = result.data.data;
@@ -135,26 +165,7 @@ export const AddProductBarcodePage: React.FC = () => {
 
         // If external product, pre-fill the form
         if (result.data.source === 'EXTERNAL') {
-          setProductMasterName(productData.name || '');
-          setBrand(productData.brand || '');
-          // Clean category hint - remove language prefix like "en:", "fr:", etc.
-          const cleanCategory = productData.category_hint?.replace(/^[a-z]{2}:/i, '') || '';
-          const suggested = categories.find(
-            (category) => category.name.toLowerCase() === cleanCategory.toLowerCase()
-          );
-          if (suggested) {
-            setCategoryId(Number(suggested.id));
-            applyDefaults(suggested);
-          }
-          setProductName(productData.name || '');
-          // Parse quantity if available
-          if (productData.quantity) {
-            const quantityMatch = productData.quantity.match(/^[\d.]+/);
-            if (quantityMatch) {
-              setUnitValue(quantityMatch[0]);
-              setUnit(productData.quantity.slice(quantityMatch[0].length).trimStart());
-            }
-          }
+          applyExternalProduct(productData);
           setShowForm(true);
         } else {
           // Local product found - show preview
@@ -167,6 +178,7 @@ export const AddProductBarcodePage: React.FC = () => {
         setShowForm(true);
       }
     } catch (error: unknown) {
+      if (requestId !== latestLookup.current) return;
       setErrorMessage(apiErrorMessage(error, t('foundation.barcode.lookupFailed')));
       setShowError(true);
     }
@@ -199,17 +211,15 @@ export const AddProductBarcodePage: React.FC = () => {
       setShowError(true);
       return;
     }
-    if (
-      purchasePrice !== '' &&
-      (!Number.isFinite(Number(purchasePrice)) || Number(purchasePrice) < 0)
-    ) {
+    if (!isValidUnitCost(purchasePrice) || !isValidUnitCost(extraCost)) {
       setErrorMessage(t('products.purchaseCostInvalid'));
       setShowError(true);
       return;
     }
     if (
-      !Number.isInteger(Number(quantity)) ||
+      !Number.isSafeInteger(Number(quantity)) ||
       Number(quantity) < 0 ||
+      ![mrp, sellingPrice, unitValue].every((raw) => Number.isFinite(Number(raw)) && Number(raw) >= 0) ||
       Number(mrp) < Number(sellingPrice)
     ) {
       setErrorMessage(t('foundation.barcode.fillRequired'));
@@ -282,6 +292,7 @@ export const AddProductBarcodePage: React.FC = () => {
   };
 
   const resetForm = () => {
+    latestLookup.current += 1;
     setBarcode('');
     setPurchasePrice('');
     setExtraCost('0');
@@ -351,7 +362,10 @@ export const AddProductBarcodePage: React.FC = () => {
                         if (!scanning && barcode.trim()) void checkBarcode(barcode);
                       }}
                       value={barcode}
-                      onChange={(value) => setBarcode(value)}
+                      onChange={(value) => {
+                        latestLookup.current += 1;
+                        setBarcode(value);
+                      }}
                       placeholder={t('foundation.barcode.enterBarcode')}
                       type="text"
                       disabled={scanning}

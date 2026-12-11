@@ -233,6 +233,219 @@ export const PlatformTenantsPage: React.FC = () => {
     history.replace(ROUTES.PLATFORM_LOGIN);
   };
 
+  const renderTenantDetails = () => {
+    if (detailLoading) {
+      return (
+        <div className="workspace-state" role="status">
+          {t('common.loading')}
+        </div>
+      );
+    }
+    if (detailError || !tenantDetails) {
+      return (
+        <div className="workspace-state" role="alert">
+          <p>{detailError || t('platform.detailsFailed')}</p>
+          {detailTarget && (
+            <IonButton onClick={() => void loadTenantDetails(detailTarget.id)}>
+              {t('common.retry')}
+            </IonButton>
+          )}
+        </div>
+      );
+    }
+    return (
+      <div className="platform-detail-shell">
+        <section className="platform-detail-summary">
+          <div className="platform-card-heading">
+            <div>
+              <p className="platform-eyebrow">{t('platform.shopDetails')}</p>
+              <h2>{tenantDetails.name}</h2>
+            </div>
+            <IonBadge color={tenantDetails.status === 'ACTIVE' ? 'success' : 'medium'}>
+              {tenantDetails.status}
+            </IonBadge>
+          </div>
+          <dl className="platform-detail-grid">
+            <div>
+              <dt>{t('platform.shopId')}</dt>
+              <dd>{tenantDetails.id}</dd>
+            </div>
+            <div>
+              <dt>{t('platform.ownerName')}</dt>
+              <dd>{tenantDetails.contact.ownerName || t('common.notAvailable')}</dd>
+            </div>
+            <div>
+              <dt>{t('platform.shopPhone')}</dt>
+              <dd>{tenantDetails.contact.phone}</dd>
+            </div>
+            <div>
+              <dt>{t('platform.shopEmail')}</dt>
+              <dd>{tenantDetails.contact.email || t('common.notAvailable')}</dd>
+            </div>
+            <div>
+              <dt>{t('platform.gstNumberLabel')}</dt>
+              <dd>{tenantDetails.contact.gstNumber || t('common.notAvailable')}</dd>
+            </div>
+            <div>
+              <dt>{t('platform.createdOn')}</dt>
+              <dd>
+                <IonIcon icon={calendar} /> {new Date(tenantDetails.createdAt).toLocaleString()}
+              </dd>
+            </div>
+          </dl>
+          <div className="platform-metrics">
+            <span>{t('platform.staffCount', { count: tenantDetails.counts.users })}</span>
+            <span>{t('platform.productCount', { count: tenantDetails.counts.products })}</span>
+            <span>{t('platform.billCount', { count: tenantDetails.counts.invoices })}</span>
+          </div>
+        </section>
+
+        <PlatformCommercialPanel
+          tenant={tenantDetails}
+          plans={plans}
+          onChanged={async () => {
+            await Promise.all([loadTenantDetails(tenantDetails.id), loadTenants(searchTerm)]);
+          }}
+        />
+
+        <section>
+          <div className="platform-detail-heading">
+            <div>
+              <p className="platform-eyebrow">{t('platform.staffAccounts')}</p>
+              <h2>{t('platform.peopleWithAccess')}</h2>
+            </div>
+            <IonButton fill="outline" onClick={() => setShowPasswordReset(true)}>
+              <IonIcon icon={key} slot="start" />
+              {t('platform.resetOwnerPassword')}
+            </IonButton>
+          </div>
+          <div className="platform-staff-list">
+            {tenantDetails.staff.map((staff) => (
+              <article key={staff.id} className="platform-staff-row">
+                <div>
+                  <strong>{staff.name || t('common.notAvailable')}</strong>
+                  <span>{staff.roles.join(', ') || t('common.notAvailable')}</span>
+                </div>
+                <div>
+                  <span>{staff.email || t('common.notAvailable')}</span>
+                  <span>{staff.phone || t('common.notAvailable')}</span>
+                </div>
+                <div className="platform-staff-status">
+                  <IonBadge color={staff.active ? 'success' : 'medium'}>
+                    {staff.active ? t('platform.active') : t('platform.inactive')}
+                  </IonBadge>
+                  {staff.roles.includes('OWNER') && (
+                    <span>
+                      {staff.mustChangePassword
+                        ? t('platform.passwordChangePending')
+                        : t('platform.passwordChanged')}
+                    </span>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {showPasswordReset && (
+          <section className="platform-reset-panel">
+            <h2>{t('platform.resetOwnerPassword')}</h2>
+            <p>{t('platform.resetPasswordWarning')}</p>
+            <Input
+              error={fieldError(validationError, 'temporaryPassword')}
+              label={t('platform.newTemporaryPassword')}
+              value={temporaryPassword}
+              onChange={setTemporaryPassword}
+              type="password"
+              required
+            />
+            <p className="platform-form-note">{t('platform.passwordRequirements')}</p>
+            <div className="platform-reset-actions">
+              <IonButton fill="clear" onClick={() => setShowPasswordReset(false)}>
+                {t('common.cancel')}
+              </IonButton>
+              <IonButton
+                color="warning"
+                disabled={resettingPassword || temporaryPassword.length < 8}
+                onClick={() => void resetOwnerPassword()}
+              >
+                {resettingPassword
+                  ? t('platform.resettingPassword')
+                  : t('platform.confirmPasswordReset')}
+              </IonButton>
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  };
+  const renderTenants = () => {
+    if (loading) {
+      return (
+        <div className="workspace-state" role="status">
+          {t('common.loading')}
+        </div>
+      );
+    }
+    if (tenants.length === 0) {
+      return <div className="workspace-state">{t('platform.noShops')}</div>;
+    }
+    return (
+      <section className="platform-tenant-grid">
+        {tenants.map((tenant) => (
+          <IonCard key={tenant.id} className="platform-tenant-card">
+            <IonCardContent>
+              <div className="platform-card-heading">
+                <div>
+                  <h2>{tenant.name}</h2>
+                  <p>{tenant.owner?.name || t('common.notAvailable')}</p>
+                </div>
+                <IonBadge color={tenant.status === 'ACTIVE' ? 'success' : 'medium'}>
+                  {tenant.status}
+                </IonBadge>
+              </div>
+              <dl className="platform-card-contact">
+                <div>
+                  <dt>{t('platform.ownerPhone')}</dt>
+                  <dd>{tenant.owner?.phone || t('common.notAvailable')}</dd>
+                </div>
+                <div>
+                  <dt>{t('platform.ownerEmail')}</dt>
+                  <dd>{tenant.owner?.email || t('common.notAvailable')}</dd>
+                </div>
+                <div>
+                  <dt>{t('platform.createdOn')}</dt>
+                  <dd>{new Date(tenant.createdAt).toLocaleDateString()}</dd>
+                </div>
+              </dl>
+              <div className="platform-metrics">
+                <span>{t('platform.staffCount', { count: tenant.counts.users })}</span>
+                <span>{t('platform.productCount', { count: tenant.counts.products })}</span>
+                <span>{t('platform.billCount', { count: tenant.counts.invoices })}</span>
+              </div>
+              <div className="platform-progress-label">
+                <span>{t('platform.onboarding')}</span>
+                <strong>{tenant.onboarding.percent}%</strong>
+              </div>
+              <IonProgressBar value={tenant.onboarding.percent / 100} />
+              <div className="platform-step-list">
+                {Object.entries(tenant.onboarding.steps).map(([step, complete]) => (
+                  <span key={step} className={complete ? 'complete' : ''}>
+                    <IonIcon icon={complete ? checkmarkCircle : pauseCircle} />
+                    {t(`platform.steps.${step}`)}
+                  </span>
+                ))}
+              </div>
+              <IonButton expand="block" onClick={() => openTenantDetails(tenant)}>
+                <IonIcon icon={eye} slot="start" />
+                {t('platform.viewDetails')}
+              </IonButton>
+            </IonCardContent>
+          </IonCard>
+        ))}
+      </section>
+    );
+  };
   return (
     <IonPage>
       <IonHeader>
@@ -286,67 +499,7 @@ export const PlatformTenantsPage: React.FC = () => {
 
           <PlatformLeadPanel plans={plans} onActivated={() => loadTenants(searchTerm)} />
 
-          {loading ? (
-            <div className="workspace-state" role="status">
-              {t('common.loading')}
-            </div>
-          ) : tenants.length === 0 ? (
-            <div className="workspace-state">{t('platform.noShops')}</div>
-          ) : (
-            <section className="platform-tenant-grid">
-              {tenants.map((tenant) => (
-                <IonCard key={tenant.id} className="platform-tenant-card">
-                  <IonCardContent>
-                    <div className="platform-card-heading">
-                      <div>
-                        <h2>{tenant.name}</h2>
-                        <p>{tenant.owner?.name || t('common.notAvailable')}</p>
-                      </div>
-                      <IonBadge color={tenant.status === 'ACTIVE' ? 'success' : 'medium'}>
-                        {tenant.status}
-                      </IonBadge>
-                    </div>
-                    <dl className="platform-card-contact">
-                      <div>
-                        <dt>{t('platform.ownerPhone')}</dt>
-                        <dd>{tenant.owner?.phone || t('common.notAvailable')}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('platform.ownerEmail')}</dt>
-                        <dd>{tenant.owner?.email || t('common.notAvailable')}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('platform.createdOn')}</dt>
-                        <dd>{new Date(tenant.createdAt).toLocaleDateString()}</dd>
-                      </div>
-                    </dl>
-                    <div className="platform-metrics">
-                      <span>{t('platform.staffCount', { count: tenant.counts.users })}</span>
-                      <span>{t('platform.productCount', { count: tenant.counts.products })}</span>
-                      <span>{t('platform.billCount', { count: tenant.counts.invoices })}</span>
-                    </div>
-                    <div className="platform-progress-label">
-                      <span>{t('platform.onboarding')}</span>
-                      <strong>{tenant.onboarding.percent}%</strong>
-                    </div>
-                    <IonProgressBar value={tenant.onboarding.percent / 100} />
-                    <div className="platform-step-list">
-                      {Object.entries(tenant.onboarding.steps).map(([step, complete]) => (
-                        <span key={step} className={complete ? 'complete' : ''}>
-                          <IonIcon icon={complete ? checkmarkCircle : pauseCircle} />
-                          {t(`platform.steps.${step}`)}
-                        </span>
-                      ))}
-                    </div>
-                    <IonButton expand="block" onClick={() => openTenantDetails(tenant)}>
-                      <IonIcon icon={eye} slot="start" />
-                      {t('platform.viewDetails')}
-                    </IonButton>
-                  </IonCardContent>
-                </IonCard>
-              ))}
-            </section>
-          )}
+          {renderTenants()}
         </main>
 
         <IonModal isOpen={!!detailTarget} onDidDismiss={closeTenantDetails}>
@@ -360,152 +513,7 @@ export const PlatformTenantsPage: React.FC = () => {
               </IonButtons>
             </IonToolbar>
           </IonHeader>
-          <IonContent className="ion-padding">
-            {detailLoading ? (
-              <div className="workspace-state" role="status">
-                {t('common.loading')}
-              </div>
-            ) : detailError || !tenantDetails ? (
-              <div className="workspace-state" role="alert">
-                <p>{detailError || t('platform.detailsFailed')}</p>
-                {detailTarget && (
-                  <IonButton onClick={() => void loadTenantDetails(detailTarget.id)}>
-                    {t('common.retry')}
-                  </IonButton>
-                )}
-              </div>
-            ) : (
-              <div className="platform-detail-shell">
-                <section className="platform-detail-summary">
-                  <div className="platform-card-heading">
-                    <div>
-                      <p className="platform-eyebrow">{t('platform.shopDetails')}</p>
-                      <h2>{tenantDetails.name}</h2>
-                    </div>
-                    <IonBadge color={tenantDetails.status === 'ACTIVE' ? 'success' : 'medium'}>
-                      {tenantDetails.status}
-                    </IonBadge>
-                  </div>
-                  <dl className="platform-detail-grid">
-                    <div>
-                      <dt>{t('platform.shopId')}</dt>
-                      <dd>{tenantDetails.id}</dd>
-                    </div>
-                    <div>
-                      <dt>{t('platform.ownerName')}</dt>
-                      <dd>{tenantDetails.contact.ownerName || t('common.notAvailable')}</dd>
-                    </div>
-                    <div>
-                      <dt>{t('platform.shopPhone')}</dt>
-                      <dd>{tenantDetails.contact.phone}</dd>
-                    </div>
-                    <div>
-                      <dt>{t('platform.shopEmail')}</dt>
-                      <dd>{tenantDetails.contact.email || t('common.notAvailable')}</dd>
-                    </div>
-                    <div>
-                      <dt>{t('platform.gstNumberLabel')}</dt>
-                      <dd>{tenantDetails.contact.gstNumber || t('common.notAvailable')}</dd>
-                    </div>
-                    <div>
-                      <dt>{t('platform.createdOn')}</dt>
-                      <dd>
-                        <IonIcon icon={calendar} />{' '}
-                        {new Date(tenantDetails.createdAt).toLocaleString()}
-                      </dd>
-                    </div>
-                  </dl>
-                  <div className="platform-metrics">
-                    <span>{t('platform.staffCount', { count: tenantDetails.counts.users })}</span>
-                    <span>
-                      {t('platform.productCount', { count: tenantDetails.counts.products })}
-                    </span>
-                    <span>{t('platform.billCount', { count: tenantDetails.counts.invoices })}</span>
-                  </div>
-                </section>
-
-                <PlatformCommercialPanel
-                  tenant={tenantDetails}
-                  plans={plans}
-                  onChanged={async () => {
-                    await Promise.all([
-                      loadTenantDetails(tenantDetails.id),
-                      loadTenants(searchTerm),
-                    ]);
-                  }}
-                />
-
-                <section>
-                  <div className="platform-detail-heading">
-                    <div>
-                      <p className="platform-eyebrow">{t('platform.staffAccounts')}</p>
-                      <h2>{t('platform.peopleWithAccess')}</h2>
-                    </div>
-                    <IonButton fill="outline" onClick={() => setShowPasswordReset(true)}>
-                      <IonIcon icon={key} slot="start" />
-                      {t('platform.resetOwnerPassword')}
-                    </IonButton>
-                  </div>
-                  <div className="platform-staff-list">
-                    {tenantDetails.staff.map((staff) => (
-                      <article key={staff.id} className="platform-staff-row">
-                        <div>
-                          <strong>{staff.name || t('common.notAvailable')}</strong>
-                          <span>{staff.roles.join(', ') || t('common.notAvailable')}</span>
-                        </div>
-                        <div>
-                          <span>{staff.email || t('common.notAvailable')}</span>
-                          <span>{staff.phone || t('common.notAvailable')}</span>
-                        </div>
-                        <div className="platform-staff-status">
-                          <IonBadge color={staff.active ? 'success' : 'medium'}>
-                            {staff.active ? t('platform.active') : t('platform.inactive')}
-                          </IonBadge>
-                          {staff.roles.includes('OWNER') && (
-                            <span>
-                              {staff.mustChangePassword
-                                ? t('platform.passwordChangePending')
-                                : t('platform.passwordChanged')}
-                            </span>
-                          )}
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                </section>
-
-                {showPasswordReset && (
-                  <section className="platform-reset-panel">
-                    <h2>{t('platform.resetOwnerPassword')}</h2>
-                    <p>{t('platform.resetPasswordWarning')}</p>
-                    <Input
-                      error={fieldError(validationError, 'temporaryPassword')}
-                      label={t('platform.newTemporaryPassword')}
-                      value={temporaryPassword}
-                      onChange={setTemporaryPassword}
-                      type="password"
-                      required
-                    />
-                    <p className="platform-form-note">{t('platform.passwordRequirements')}</p>
-                    <div className="platform-reset-actions">
-                      <IonButton fill="clear" onClick={() => setShowPasswordReset(false)}>
-                        {t('common.cancel')}
-                      </IonButton>
-                      <IonButton
-                        color="warning"
-                        disabled={resettingPassword || temporaryPassword.length < 8}
-                        onClick={() => void resetOwnerPassword()}
-                      >
-                        {resettingPassword
-                          ? t('platform.resettingPassword')
-                          : t('platform.confirmPasswordReset')}
-                      </IonButton>
-                    </div>
-                  </section>
-                )}
-              </div>
-            )}
-          </IonContent>
+          <IonContent className="ion-padding">{renderTenantDetails()}</IonContent>
         </IonModal>
 
         <IonModal isOpen={showCreate} onDidDismiss={() => setShowCreate(false)}>

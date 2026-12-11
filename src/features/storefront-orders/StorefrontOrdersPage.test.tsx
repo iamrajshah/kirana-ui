@@ -1,10 +1,18 @@
 import React, { type PropsWithChildren } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import StorefrontOrdersPage from './StorefrontOrdersPage';
 
 const state = vi.hoisted(() => ({
   search: '',
+  deviceWrite: true,
+  ordersFailed: false,
+  offersFailed: false,
+  ordersLoading: false,
+  offersLoading: false,
+  updateStatus: vi.fn(),
+  complete: vi.fn(),
+  offers: [] as Array<Record<string, unknown>>,
   createOffer: vi.fn(),
   updateOffer: vi.fn(),
   deleteOffer: vi.fn(),
@@ -14,9 +22,14 @@ const state = vi.hoisted(() => ({
   orders: [] as Array<Record<string, unknown>>,
 }));
 
-vi.mock('@core/commercial/useDeviceWriteAccess', () => ({useDeviceWriteAccess: () => true}));
+vi.mock('@core/commercial/useDeviceWriteAccess', () => ({
+  useDeviceWriteAccess: () => state.deviceWrite,
+}));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock('react-router-dom', () => ({ useHistory: () => ({ push: state.push }), useLocation: () => ({ search: state.search }) }));
+vi.mock('react-router-dom', () => ({
+  useHistory: () => ({ push: state.push }),
+  useLocation: () => ({ search: state.search }),
+}));
 vi.mock('@core/hooks', () => ({
   useAppSelector: () => ({ tenant: { id: '2', name: 'Kirana Demo Store' } }),
 }));
@@ -27,23 +40,26 @@ vi.mock('@components', () => ({
   Loading: () => <p>loading</p>,
 }));
 vi.mock('@core/api/productApi', () => ({
-  useGetProductByIdQuery: (id: string) => id === '42' ? { currentData: { data: { id: '42', name: 'Near-expiry tea' } } } : {},
+  useGetProductByIdQuery: (id: string) =>
+    id === '42' ? { currentData: { data: { id: '42', name: 'Near-expiry tea' } } } : {},
   useGetProductsQuery: () => ({ data: { data: [{ id: 'product-1', name: 'Tea' }] } }),
 }));
 vi.mock('@core/api/storefrontOrderApi', () => ({
   useGetIncomingStorefrontOrdersQuery: () => ({
     data: { data: state.orders },
-    isLoading: false,
+    isLoading: state.ordersLoading,
+    isError: state.ordersFailed,
     refetch: state.refetchOrders,
   }),
   useGetStorefrontOffersQuery: () => ({
     data: {
-      data: [{ id: 'offer-1', title: 'Tea-time offer', is_active: true, product: { name: 'Tea' } }],
+      data: state.offers,
     },
-    isLoading: false,
+    isLoading: state.offersLoading,
+    isError: state.offersFailed,
     refetch: state.refetchOffers,
   }),
-  useUpdateStorefrontOrderStatusMutation: () => [vi.fn(), { isLoading: false }],
+  useUpdateStorefrontOrderStatusMutation: () => [state.updateStatus, { isLoading: false }],
   useCreateStorefrontOfferMutation: () => [state.createOffer, { isLoading: false }],
   useUpdateStorefrontOfferMutation: () => [state.updateOffer],
   useDeleteStorefrontOfferMutation: () => [state.deleteOffer],
@@ -58,7 +74,11 @@ vi.mock('@ionic/react', () => {
     IonChip: Container,
     IonLabel: Container,
     IonSegmentButton: Container,
-    IonRefresher: Container,
+    IonRefresher: ({ onIonRefresh }: { onIonRefresh: (event: unknown) => void }) => (
+      <button onClick={() => onIonRefresh({ detail: { complete: state.complete } })}>
+        refresh
+      </button>
+    ),
     IonRefresherContent: Container,
     IonSegment: ({
       children,
@@ -99,10 +119,21 @@ vi.mock('@ionic/react', () => {
         onChange={(event) => onIonInput({ detail: { value: event.target.value } })}
       />
     ),
-    IonToggle: ({ children }: PropsWithChildren) => (
+    IonToggle: ({
+      children,
+      checked,
+      onIonChange,
+    }: PropsWithChildren<{
+      checked: boolean;
+      onIonChange: (event: { detail: { checked: boolean } }) => void;
+    }>) => (
       <label>
         {children}
-        <input type="checkbox" />
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(event) => onIonChange({ detail: { checked: event.target.checked } })}
+        />
       </label>
     ),
     IonButton: ({
@@ -125,6 +156,21 @@ beforeEach(() => {
   state.deleteOffer.mockReset();
   state.push.mockReset();
   state.orders = [];
+  state.offers = [
+    { id: 'offer-1', title: 'Tea-time offer', is_active: true, product: { name: 'Tea' } },
+  ];
+  state.deviceWrite = true;
+  state.ordersFailed = false;
+  state.offersFailed = false;
+  state.ordersLoading = false;
+  state.offersLoading = false;
+  state.updateStatus.mockReset().mockReturnValue({ unwrap: () => Promise.resolve() });
+  state.updateOffer.mockReturnValue({ unwrap: () => Promise.resolve() });
+  state.deleteOffer.mockReturnValue({ unwrap: () => Promise.resolve() });
+  state.complete.mockReset();
+  state.refetchOrders.mockReset();
+  state.refetchOffers.mockReset();
+  Reflect.deleteProperty(navigator, 'share');
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: { writeText: vi.fn().mockResolvedValue(undefined) },
@@ -182,13 +228,9 @@ it('routes a ready unpaid order to its bill before completion', () => {
   ];
 
   render(<StorefrontOrdersPage />);
-  fireEvent.click(
-    screen.getByRole('button', { name: 'storefrontOrders.actions.COLLECT_PAYMENT' })
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'storefrontOrders.actions.COLLECT_PAYMENT' }));
 
-  expect(state.push).toHaveBeenCalledWith(
-    '/invoices/277?returnTo=%2Fstorefront-orders&orderId=16'
-  );
+  expect(state.push).toHaveBeenCalledWith('/invoices/277?returnTo=%2Fstorefront-orders&orderId=16');
   expect(screen.queryByRole('button', { name: 'storefrontOrders.actions.COMPLETED' })).toBeNull();
 });
 
@@ -200,10 +242,142 @@ it('carries an expiry product into an offer draft without publishing', async () 
       target: { value: 'Review tea offer' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'storefrontOrders.offerEditor.create' }));
-    await waitFor(() => expect(state.createOffer).toHaveBeenCalledWith(
-      expect.objectContaining({ product_id: '42', is_active: false }),
-    ));
+    await waitFor(() =>
+      expect(state.createOffer).toHaveBeenCalledWith(
+        expect.objectContaining({ product_id: '42', is_active: false })
+      )
+    );
   } finally {
     state.search = '';
   }
+});
+
+const order = (status: string, invoiceStatus = 'DRAFT') => ({
+  id: '7',
+  status,
+  total_amount: '320.00',
+  fulfillment_type: 'DELIVERY',
+  invoice_id: '77',
+  invoice_status: invoiceStatus,
+  contact_name: 'Asha',
+  contact_phone: '9000000001',
+  customer_note: 'Evening pickup',
+  delivery_address_snapshot: 'Garden Road',
+  order_items: [
+    { id: '1', product_name: 'Rice', size: '2 kg', quantity: 2, total_price: '300' },
+    { id: '2', quantity: 1, total_price: '20' },
+  ],
+});
+
+it.each([
+  ['PLACED', 'ACCEPTED'],
+  ['ACCEPTED', 'PREPARING'],
+  ['PREPARING', 'READY'],
+  ['READY', 'COMPLETED'],
+])('submits the allowed %s → %s order transition', async (status, next) => {
+  state.orders = [order(status, 'PAID')];
+  render(<StorefrontOrdersPage />);
+  expect(screen.getByText(/Rice · 2 kg × 2/)).toBeTruthy();
+  expect(screen.getByText(/Garden Road/)).toBeTruthy();
+  expect(screen.getByText(/Evening pickup/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'storefrontOrders.actions.' + next }));
+  await waitFor(() => expect(state.updateStatus).toHaveBeenCalledWith({ id: '7', status: next }));
+});
+
+it('keeps a failed order transition available for retry and respects view-only access', async () => {
+  state.orders = [order('PLACED')];
+  state.updateStatus.mockReturnValueOnce({
+    unwrap: () => Promise.reject({ data: { message: 'Shop must be active' } }),
+  });
+  const view = render(<StorefrontOrdersPage />);
+  const cancel = screen.getByRole('button', { name: 'storefrontOrders.actions.CANCELLED' });
+  fireEvent.click(cancel);
+  expect((await screen.findByRole('alert')).textContent).toBe('Shop must be active');
+  fireEvent.click(cancel);
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  state.deviceWrite = false;
+  view.rerender(<StorefrontOrdersPage />);
+  fireEvent.click(cancel);
+  expect(state.updateStatus).toHaveBeenCalledTimes(2);
+});
+
+it('distinguishes a failed query from an empty queue and retries the current tab', async () => {
+  state.ordersFailed = true;
+  state.offersFailed = true;
+  state.offers = [];
+  const view = render(<StorefrontOrdersPage />);
+  expect(screen.queryByText('storefrontOrders.empty')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+  expect(state.refetchOrders).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'refresh' }));
+  await waitFor(() => expect(state.complete).toHaveBeenCalledOnce());
+  fireEvent.click(screen.getByRole('button', { name: 'show-offers' }));
+  expect(screen.queryByText('storefrontOrders.offerEditor.empty')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+  expect(state.refetchOffers).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: 'refresh' }));
+  await waitFor(() => expect(state.complete).toHaveBeenCalledTimes(2));
+  state.offersFailed = false;
+  state.offersLoading = true;
+  view.rerender(<StorefrontOrdersPage />);
+  expect(screen.getByText('loading')).toBeTruthy();
+  state.offersLoading = false;
+  view.rerender(<StorefrontOrdersPage />);
+  expect(screen.getByText('storefrontOrders.offerEditor.empty')).toBeTruthy();
+});
+
+it('retains failed offer edits and sends the selected product and publication setting on retry', async () => {
+  state.createOffer.mockReturnValueOnce({
+    unwrap: () => Promise.reject({ data: { message: 'Try again' } }),
+  });
+  render(<StorefrontOrdersPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'show-offers' }));
+  const field = (name: string) => screen.getByLabelText('storefrontOrders.offerEditor.' + name);
+  fireEvent.change(field('name'), { target: { value: ' Tea sale ' } });
+  fireEvent.change(field('description'), { target: { value: ' Today ' } });
+  fireEvent.change(field('badge'), { target: { value: ' SALE ' } });
+  fireEvent.click(screen.getByRole('combobox'));
+  const option = await screen.findByRole('option', { name: 'Tea' });
+  fireEvent.click(within(option).getByRole('button'));
+  fireEvent.click(field('publishNow'));
+  const save = screen.getByRole('button', { name: 'storefrontOrders.offerEditor.create' });
+  fireEvent.click(save);
+  await screen.findByText('Try again');
+  expect((field('name') as HTMLInputElement).value).toBe(' Tea sale ');
+  fireEvent.click(save);
+  await waitFor(() => expect((field('name') as HTMLInputElement).value).toBe(''));
+  expect(state.createOffer).toHaveBeenLastCalledWith({
+    title: 'Tea sale',
+    description: 'Today',
+    badge_text: 'SALE',
+    product_id: 'product-1',
+    is_active: false,
+  });
+});
+
+it('supports native sharing, harmless dismissal and a manual-copy fallback when the clipboard is denied', async () => {
+  const share = vi
+    .fn()
+    .mockRejectedValueOnce(new DOMException('Dismissed', 'AbortError'))
+    .mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+  render(<StorefrontOrdersPage />);
+  const open = screen.getByRole('button', { name: 'storefrontOrders.share.share' });
+  fireEvent.click(open);
+  await waitFor(() =>
+    expect(share).toHaveBeenCalledWith({
+      title: 'Kirana Demo Store',
+      text: 'storefrontOrders.share.message',
+      url: 'https://kirana-customer.pages.dev/shop/shop-2',
+    })
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
+  Reflect.deleteProperty(navigator, 'share');
+  vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(
+    new DOMException('Denied', 'NotAllowedError')
+  );
+  fireEvent.click(open);
+  expect((await screen.findByRole('alert')).textContent).toBe('storefrontOrders.share.failed');
+  fireEvent.click(open);
+  expect(await screen.findByRole('button', { name: 'storefrontOrders.share.copied' })).toBeTruthy();
 });

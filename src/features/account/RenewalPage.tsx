@@ -16,6 +16,72 @@ import {
 const allowedProofTypes = new Set(['image/jpeg', 'image/png', 'application/pdf']);
 const maxProofBytes = 5 * 1024 * 1024;
 
+function validProof(proof: File) {
+  return allowedProofTypes.has(proof.type) && proof.size <= maxProofBytes;
+}
+
+function RenewalProofPicker({ onChoose }: Readonly<{ onChoose: (file: File | null) => void }>) {
+  const { t } = useTranslation();
+  return (
+    <label className="block">
+      {t('renewal.proof')}
+      <input
+        className="mt-1 block w-full rounded border p-3"
+        type="file"
+        accept="image/jpeg,image/png,application/pdf"
+        onChange={(event) => onChoose(event.target.files?.[0] ?? null)}
+      />
+      <small>{t('renewal.proofHelp')}</small>
+    </label>
+  );
+}
+
+function PendingProof({
+  requestId,
+  status,
+  busy,
+  previousUploadFailed,
+  upload,
+}: Readonly<{
+  requestId: string;
+  status?: string;
+  busy: boolean;
+  previousUploadFailed: boolean;
+  upload: (requestId: string, file: File) => Promise<unknown>;
+}>) {
+  const { t } = useTranslation();
+  const [file, setFile] = useState<File | null>(null);
+  const [error, setError] = useState('');
+  const [received, setReceived] = useState(false);
+  if (received || status === 'FINALIZED') return <p role="status">{t('renewal.proofReceived')}</p>;
+  if (status === 'PENDING_UPLOAD') return <p role="status">{t('renewal.proofProcessing')}</p>;
+  const send = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!file || !validProof(file)) {
+      setError(t('renewal.proofInvalid'));
+      return;
+    }
+    setError('');
+    try {
+      await upload(requestId, file);
+      setReceived(true);
+    } catch {
+      setError(t('renewal.proofUploadFailed'));
+    }
+  };
+  return (
+    <form onSubmit={(event) => void send(event)}>
+      <RenewalProofPicker onChoose={setFile} />
+      {(error || previousUploadFailed) && (
+        <p role="alert">{error || t('renewal.proofUploadFailed')}</p>
+      )}
+      <button type="submit" disabled={busy || !file}>
+        {t('renewal.sendProof')}
+      </button>
+    </form>
+  );
+}
+
 export const RenewalPage: React.FC = () => {
   const { t } = useTranslation();
   const { data: product } = useGetPublicProductQuery();
@@ -50,7 +116,7 @@ export const RenewalPage: React.FC = () => {
       setValidationError(t('renewal.amountInvalid'));
       return;
     }
-    if (proof && (!allowedProofTypes.has(proof.type) || proof.size > maxProofBytes)) {
+    if (proof && !validProof(proof)) {
       setValidationError(t('renewal.proofInvalid'));
       return;
     }
@@ -73,6 +139,47 @@ export const RenewalPage: React.FC = () => {
     }
   };
 
+  const renderRenewals = () => {
+    if (renewals.isLoading) {
+      return (
+        <p className="mt-3" role="status">
+          {t('common.loading')}
+        </p>
+      );
+    }
+    if (renewals.isError) {
+      return (
+        <p className="mt-3" role="alert">
+          {t('renewal.loadFailed')}
+        </p>
+      );
+    }
+    if (!renewals.data?.length) {
+      return <p className="mt-3">{t('renewal.empty')}</p>;
+    }
+    return (
+      <div className="mt-3 space-y-3">
+        {renewals.data.map((renewal) => (
+          <article key={renewal.id} className="rounded-xl border p-4">
+            <div className="flex flex-wrap justify-between gap-2">
+              <strong>
+                {renewal.plan.name} · {renewal.billingCycle}
+              </strong>
+              <span>{t(`renewal.status.${renewal.status}`)}</span>
+            </div>
+            <p className="mt-1 text-sm">
+              {renewal.provider} · {renewal.transactionReference}
+            </p>
+            {renewal.decisionReason ? (
+              <p className="mt-2 text-sm">
+                {t('renewal.reason', { reason: renewal.decisionReason })}
+              </p>
+            ) : null}
+          </article>
+        ))}
+      </div>
+    );
+  };
   return (
     <IonPage>
       <IonContent className="ion-padding">
@@ -85,15 +192,21 @@ export const RenewalPage: React.FC = () => {
             <p className="mt-2">{t('renewal.description')}</p>
           </header>
           {pending ? (
-            <section
-              className="rounded-2xl border border-amber-400 bg-[var(--ion-card-background)] p-5 shadow-sm"
-              role="status"
-            >
+            <section className="rounded-2xl border border-amber-400 bg-[var(--ion-card-background)] p-5 shadow-sm">
               <h2 className="text-xl font-semibold">{t('renewal.pendingTitle')}</h2>
               <p className="mt-2">
                 {t('renewal.pendingDescription', { reference: pending.transactionReference })}
               </p>
-              {pending.proof ? <p className="mt-2 text-sm">{t('renewal.proofReceived')}</p> : null}
+              <PendingProof
+                key={pending.id}
+                requestId={pending.id}
+                status={pending.proof?.status}
+                busy={busy}
+                previousUploadFailed={
+                  uploadState.isError && uploadState.originalArgs?.requestId === pending.id
+                }
+                upload={(requestId, file) => uploadProof({ requestId, file }).unwrap()}
+              />
             </section>
           ) : (
             <form
@@ -188,16 +301,7 @@ export const RenewalPage: React.FC = () => {
                   />
                 </FieldFeedback>
               </label>
-              <label className="block">
-                {t('renewal.proof')}
-                <input
-                  className="mt-1 block w-full rounded border p-3"
-                  type="file"
-                  accept="image/jpeg,image/png,application/pdf"
-                  onChange={(event) => setProof(event.target.files?.[0] ?? null)}
-                />
-                <small>{t('renewal.proofHelp')}</small>
-              </label>
+              <RenewalProofPicker onChoose={setProof} />
               {validationError ? (
                 <p role="alert" className="rounded bg-red-50 p-3 text-red-800">
                   {validationError}
@@ -233,38 +337,7 @@ export const RenewalPage: React.FC = () => {
                 {t('common.refresh')}
               </button>
             </div>
-            {renewals.isLoading ? (
-              <p className="mt-3" role="status">
-                {t('common.loading')}
-              </p>
-            ) : renewals.isError ? (
-              <p className="mt-3" role="alert">
-                {t('renewal.loadFailed')}
-              </p>
-            ) : !renewals.data?.length ? (
-              <p className="mt-3">{t('renewal.empty')}</p>
-            ) : (
-              <div className="mt-3 space-y-3">
-                {renewals.data.map((renewal) => (
-                  <article key={renewal.id} className="rounded-xl border p-4">
-                    <div className="flex flex-wrap justify-between gap-2">
-                      <strong>
-                        {renewal.plan.name} · {renewal.billingCycle}
-                      </strong>
-                      <span>{t(`renewal.status.${renewal.status}`)}</span>
-                    </div>
-                    <p className="mt-1 text-sm">
-                      {renewal.provider} · {renewal.transactionReference}
-                    </p>
-                    {renewal.decisionReason ? (
-                      <p className="mt-2 text-sm">
-                        {t('renewal.reason', { reason: renewal.decisionReason })}
-                      </p>
-                    ) : null}
-                  </article>
-                ))}
-              </div>
-            )}
+            {renderRenewals()}
           </section>
           <Link className="inline-block text-[var(--ion-color-primary)]" to={ROUTES.ACCOUNT}>
             {t('renewal.back')}
