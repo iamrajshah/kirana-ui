@@ -87,26 +87,26 @@ function fixtureFor(path) {
       break;
     case '/products/tax-review':
       data = {
-          total: 1,
-          rows: [
-            {
-              variantId: '11',
-              productId: '1',
-              productName: 'QA Rice',
-              sku: 'QA-RICE',
-              brand: null,
-              size: null,
-              values: {
-                hsnCode: '1006',
-                gstPercent: 5,
-                uqcCode: 'KGS',
-                unitLabel: 'kg',
-                uqcQuantityFactor: 1,
-              },
-              missing: [],
+        total: 1,
+        rows: [
+          {
+            variantId: '11',
+            productId: '1',
+            productName: 'QA Rice',
+            sku: 'QA-RICE',
+            brand: null,
+            size: null,
+            values: {
+              hsnCode: '1006',
+              gstPercent: 5,
+              uqcCode: 'KGS',
+              unitLabel: 'kg',
+              uqcQuantityFactor: 1,
             },
-          ],
-        };
+            missing: [],
+          },
+        ],
+      };
       break;
     case '/customers':
     case '/customers/search':
@@ -165,16 +165,16 @@ function fixtureFor(path) {
       break;
     case '/tenant-settings':
       data = {
-          document_mode: 'SIMPLE_RECEIPT',
-          settings_version: 1,
-          default_paper_width: 'MM80',
-          receipt_template: 'CLASSIC',
-          brand_color: '#008566',
-          capabilities: {
-            receipt_documents_enabled: true,
-            supported_paper_widths: ['MM80', 'MM58', 'A4'],
-          },
-        };
+        document_mode: 'SIMPLE_RECEIPT',
+        settings_version: 1,
+        default_paper_width: 'MM80',
+        receipt_template: 'CLASSIC',
+        brand_color: '#008566',
+        capabilities: {
+          receipt_documents_enabled: true,
+          supported_paper_widths: ['MM80', 'MM58', 'A4'],
+        },
+      };
       break;
     default:
       if (path.includes('settings')) data = {};
@@ -472,6 +472,7 @@ function fixtureFor(path) {
       await p.getByRole('button', { name: 'Select Supplier', exact: true }).click();
       search = modal().locator('ion-searchbar input');
       await search.fill('QA');
+      await modal().getByRole('heading', { name: 'QA Supplier' }).waitFor();
       await search.press('ArrowDown');
       await search.press('Enter');
       await p.locator('ion-modal.show-modal').waitFor({ state: 'detached' });

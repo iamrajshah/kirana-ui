@@ -69,11 +69,13 @@ try {
         });
         await page.goto(`${base}/tests/browser/food-licences.html?theme=${theme}&lang=${lang}`);
         await page.getByRole('button', { name: text.edit, exact: true }).waitFor();
-        await page.getByLabel(text.purchaseLabel, { exact: true }).selectOption('11');
+        await page.getByLabel(text.purchaseLabel, { exact: true }).click();
+        await page.getByRole('button', { name: /11526000000001/ }).click();
         if ((await page.getByTestId('selected-licence').textContent()) !== '11')
           throw new Error('Selection did not propagate');
         await page.getByRole('button', { name: text.add, exact: true }).click();
-        await page.getByLabel(text.firm, { exact: true }).selectOption('1');
+        await page.getByLabel(text.firm, { exact: true }).click();
+        await page.getByRole('button', { name: 'One legal firm / GST', exact: true }).click();
         await page.getByLabel(text.number, { exact: true }).fill('11526000000002');
         await page.getByLabel(text.label, { exact: true }).fill('Jitendra Trading food licence');
         await page.getByLabel(text.holder, { exact: true }).fill('Second registered holder');

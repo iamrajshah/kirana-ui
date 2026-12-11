@@ -7,6 +7,9 @@ import { reportsApi } from './reportsApi';
 import { paymentApi } from './paymentApi';
 import { supplierApi } from './supplierApi';
 import { customerApi } from './customerApi';
+import { productApi } from './productApi';
+import { createImportFormData, importExportApi } from './importExportApi';
+import { lifecycleApi } from './lifecycleApi';
 import { storefrontOrderApi } from './storefrontOrderApi';
 
 interface WireRequest {
@@ -23,9 +26,11 @@ const makeStore = () =>
     middleware: (defaults) => defaults().concat(apiSlice.middleware),
   });
 let store: ReturnType<typeof makeStore>;
+let respond: () => Response;
 beforeEach(() => {
   store = makeStore();
   calls.length = 0;
+  respond = () => Response.json({ success: true, data: { id: 'returned-id' } });
   const NativeRequest = Request;
   vi.stubGlobal(
     'Request',
@@ -43,9 +48,12 @@ beforeEach(() => {
       method: request.method,
       params: Object.fromEntries(url.searchParams),
       key: request.headers.get('idempotency-key'),
-      body: text ? JSON.parse(text) : undefined,
+      body:
+        text && request.headers.get('content-type')?.includes('application/json')
+          ? JSON.parse(text)
+          : text || undefined,
     });
-    return Response.json({ success: true, data: { id: 'returned-id' } });
+    return respond();
   });
 });
 afterEach(() => {
@@ -325,4 +333,176 @@ it('applies the selected firm, period and pagination to business reports and kee
     )
     .unwrap();
   query('/reports/supplier/33/payment-history', { limit: '5', from: '2026-11-01' });
+});
+
+it('looks up, corrects and labels catalog variants using the staff routes and preserves zero inputs', async () => {
+  const catalog = productApi.endpoints;
+  await store
+    .dispatch(catalog.getProducts.initiate({ search: 'rice' }, { subscribe: false }))
+    .unwrap();
+  query('/products', { search: 'rice' });
+  await store.dispatch(catalog.getProductById.initiate('12', { subscribe: false })).unwrap();
+  query('/products/12');
+  await store
+    .dispatch(catalog.searchVariants.initiate({ search: ' dal ' }, { subscribe: false }))
+    .unwrap();
+  query('/products/search', { q: 'dal' });
+  await store
+    .dispatch(catalog.searchVariants.initiate({ search: '' }, { subscribe: false }))
+    .unwrap();
+  query('/products/catalog');
+  await store
+    .dispatch(catalog.lookupBarcode.initiate('8900000000000', { subscribe: false }))
+    .unwrap();
+  query('/products/barcode/8900000000000/lookup');
+  await store
+    .dispatch(catalog.scanBarcode.initiate('8900000000000', { subscribe: false }))
+    .unwrap();
+  query('/products/barcode/8900000000000');
+  await store.dispatch(catalog.generateStoreBarcode.initiate({ variantId: '9' })).unwrap();
+  last('POST', '/products/barcode/generate', { variantId: '9' });
+  await store
+    .dispatch(
+      catalog.updateVariant.initiate({ id: '9', data: { gst_percent: 0, mrp_price: null } })
+    )
+    .unwrap();
+  last('PATCH', '/variants/9', { gst_percent: 0, mrp_price: null });
+  const cost = {
+    purchase_price: 0,
+    additional_cost_per_unit: 0,
+    source: 'MANUAL_CORRECTION' as const,
+    reason: 'Supplier correction',
+  };
+  await store.dispatch(catalog.updateVariantPurchaseCost.initiate({ id: '9', ...cost })).unwrap();
+  last('PATCH', '/variants/9/purchase-cost', cost);
+  respond = () => Response.json({ data: [{ variant_id: '9', purchase_price: '0.00' }] });
+  expect(
+    (
+      await store
+        .dispatch(catalog.getProductPurchaseCosts.initiate('12', { subscribe: false }))
+        .unwrap()
+    ).data[0].variant_id
+  ).toBe('9');
+});
+it('checks scope and review before committing a master import in bounded batches', async () => {
+  const jobs = importExportApi.endpoints;
+  const file = new File(['name,price\nRice,20'], 'items.csv', { type: 'text/csv' });
+  await store
+    .dispatch(
+      jobs.uploadImportFile.initiate({
+        file,
+        type: 'PRODUCT',
+        sellingPriceBasis: 'INCLUSIVE',
+        autoCreateCategories: true,
+      })
+    )
+    .unwrap();
+  expect(calls.at(-1)).toMatchObject({ method: 'POST', path: '/import/upload' });
+  expect(String(calls.at(-1)?.body)).toContain('INCLUSIVE');
+  expect(String(calls.at(-1)?.body)).toContain('name="file"');
+  const uploaded = createImportFormData(file, 'PRODUCT').get('file') as File;
+  expect(uploaded.name).toBe('items.csv');
+  expect(uploaded.size).toBe(file.size);
+  await store
+    .dispatch(
+      jobs.getImportJobs.initiate({ page: 2, limit: 35, type: 'PRODUCT' }, { subscribe: false })
+    )
+    .unwrap();
+  query('/import', { page: '2', limit: '35', type: 'PRODUCT' });
+  await store.dispatch(jobs.getImportJob.initiate('22', { subscribe: false })).unwrap();
+  query('/import/22');
+  await store.dispatch(jobs.commitImportJob.initiate('22')).unwrap();
+  last('POST', '/import/22/commit', { batchSize: 50 });
+  respond = () => Response.json({ message: 'Job not ready' }, { status: 409 });
+  await expect(store.dispatch(jobs.commitImportJob.initiate('22')).unwrap()).rejects.toMatchObject({
+    status: 409,
+  });
+});
+it('returns file URLs on successful downloads and preserves an error body without creating a file', async () => {
+  const jobs = importExportApi.endpoints;
+  const files = vi.fn(() => 'blob:fixture-export');
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static readonly createObjectURL = files;
+    }
+  );
+  const requests = [
+    {
+      path: '/import/templates/PRODUCT',
+      fetch: () =>
+        store
+          .dispatch(
+            jobs.downloadImportTemplate.initiate({
+              type: 'PRODUCT',
+              profile: 'MARGBOOKS',
+              format: 'EXCEL',
+            })
+          )
+          .unwrap(),
+      params: { profile: 'MARGBOOKS', format: 'EXCEL' },
+    },
+    {
+      path: '/import/22/review',
+      fetch: () => store.dispatch(jobs.downloadImportReview.initiate('22')).unwrap(),
+      params: {},
+    },
+    {
+      path: '/import/export/ledger',
+      fetch: () => store.dispatch(jobs.exportData.initiate({ type: 'ledger' })).unwrap(),
+      params: { format: 'CSV' },
+    },
+  ];
+  for (const item of requests) {
+    respond = () =>
+      new Response('fixture spreadsheet', {
+        headers: { 'content-type': 'application/octet-stream' },
+      });
+    await expect(item.fetch()).resolves.toBe('blob:fixture-export');
+    last('GET', item.path);
+    expect(calls.at(-1)?.params).toEqual(item.params);
+    respond = () => new Response('shop export unavailable', { status: 409 });
+    await expect(item.fetch()).rejects.toMatchObject({
+      status: 409,
+      data: 'shop export unavailable',
+    });
+  }
+  expect(files).toHaveBeenCalledTimes(requests.length);
+});
+it('uses the public legal version, account consent state and owner-supported account requests', async () => {
+  const lifecycle = lifecycleApi.endpoints;
+  respond = () =>
+    Response.json({
+      data: { plans: [], legal: { termsVersion: '2026-01', privacyVersion: '2026-01' } },
+    });
+  expect(
+    (
+      await store
+        .dispatch(lifecycle.getPublicProduct.initiate(undefined, { subscribe: false }))
+        .unwrap()
+    ).legal.termsVersion
+  ).toBe('2026-01');
+  query('/public/product');
+  await store
+    .dispatch(
+      lifecycle.getPublicProduct.initiate({ suppressErrorToast: true }, { subscribe: false })
+    )
+    .unwrap();
+  query('/public/product');
+  respond = () => Response.json({ data: { consents: [], deletionRequest: null } });
+  expect(
+    await store
+      .dispatch(lifecycle.getAccountSummary.initiate(undefined, { subscribe: false }))
+      .unwrap()
+  ).toEqual({ consents: [], deletionRequest: null });
+  query('/account');
+  respond = () => Response.json({ data: { id: 'support', status: 'REQUESTED' } });
+  const help = { subject: 'Lost device', message: 'Recover access for the owner' };
+  expect((await store.dispatch(lifecycle.createSupportRequest.initiate(help)).unwrap()).id).toBe(
+    'support'
+  );
+  last('POST', '/account/support', help);
+  const reason = { reason: 'Close training registration' };
+  await store.dispatch(lifecycle.requestAccountDeletion.initiate(reason)).unwrap();
+  last('POST', '/account/deletion-request', reason);
 });

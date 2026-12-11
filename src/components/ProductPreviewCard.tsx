@@ -35,14 +35,14 @@ export const ProductPreviewCard: React.FC<ProductPreviewCardProps> = ({
         <div className="space-y-3">
           {data.image_url && (
             <div className="flex justify-center mb-4">
-              <img 
-                src={data.image_url} 
+              <img
+                src={data.image_url}
                 alt={data.name || t('foundation.barcode.imageAlt')}
                 className="h-32 w-32 object-contain rounded"
               />
             </div>
           )}
-          
+
           <div>
             <p className="text-xs text-gray-500">{t('products.productName')}</p>
             <p className="font-semibold">{data.name || t('foundation.barcode.notAvailable')}</p>
@@ -65,9 +65,7 @@ export const ProductPreviewCard: React.FC<ProductPreviewCardProps> = ({
           {data.category_hint && (
             <div>
               <p className="text-xs text-gray-500">{t('products.category')}</p>
-              <IonBadge color="primary">
-                {data.category_hint.replace(/^[a-z]{2}:/i, '')}
-              </IonBadge>
+              <IonBadge color="primary">{data.category_hint.replace(/^[a-z]{2}:/i, '')}</IonBadge>
             </div>
           )}
 
@@ -76,17 +74,15 @@ export const ProductPreviewCard: React.FC<ProductPreviewCardProps> = ({
             <p className="font-mono text-sm">{data.barcode}</p>
           </div>
 
-          {(data.mrp || data.selling_price) && (
+          {(data.mrp != null || data.selling_price != null) && (
             <div className="grid grid-cols-2 gap-3">
-              {data.mrp && (
+              {data.mrp != null && (
                 <div>
                   <p className="text-xs text-gray-500">{t('foundation.barcode.mrp')}</p>
-                  <p className="font-semibold text-lg">
-                    {formatCurrency(data.mrp)}
-                  </p>
+                  <p className="font-semibold text-lg">{formatCurrency(data.mrp)}</p>
                 </div>
               )}
-              {data.selling_price && (
+              {data.selling_price != null && (
                 <div>
                   <p className="text-xs text-gray-500">{t('products.sellingPrice')}</p>
                   <p className="font-semibold text-lg text-green-600">
@@ -100,19 +96,11 @@ export const ProductPreviewCard: React.FC<ProductPreviewCardProps> = ({
 
         {/* Actions - only show for local products */}
         <div className="mt-6 space-y-2">
-          <IonButton
-            expand="block"
-            onClick={onUpdateInventory}
-            fill="solid"
-          >
+          <IonButton expand="block" onClick={onUpdateInventory} fill="solid">
             <IonIcon slot="start" icon={addCircleOutline} />
             {t('foundation.barcode.updateInventory')}
           </IonButton>
-          <IonButton
-            expand="block"
-            onClick={onEditProduct}
-            fill="outline"
-          >
+          <IonButton expand="block" onClick={onEditProduct} fill="outline">
             <IonIcon slot="start" icon={createOutline} />
             {t('products.editProduct')}
           </IonButton>

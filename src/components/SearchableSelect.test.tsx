@@ -156,3 +156,33 @@ it('closes a portal list when its Ionic page becomes hidden, an outside pointer 
   page.setAttribute('aria-hidden', 'true');
   await vi.waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
 });
+
+it('keeps a visible modal choice attached during focus scrolling and closes it once the field scrolls away', () => {
+  const choose = vi.fn();
+  render(
+    <div role="dialog" aria-label="Label editor">
+      <SearchableSelect
+        label="Preset"
+        value=""
+        onChange={choose}
+        options={[{ value: 'packed', label: 'Store packed' }]}
+      />
+    </div>
+  );
+  const field = screen.getByRole('combobox');
+  const modal = screen.getByRole('dialog');
+  vi.spyOn(modal, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 390, 700));
+  const bounds = vi
+    .spyOn(field, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, 150, 240, 40));
+  fireEvent.click(field);
+  bounds.mockReturnValue(new DOMRect(10, 120, 240, 40));
+  fireEvent.scroll(window);
+  expect(field.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(screen.getByText('Store packed'));
+  expect(choose).toHaveBeenCalledWith('packed');
+  fireEvent.click(field);
+  bounds.mockReturnValue(new DOMRect(10, -80, 240, 40));
+  fireEvent.scroll(window);
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
