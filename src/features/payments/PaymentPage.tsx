@@ -164,7 +164,10 @@ export const PaymentPage: React.FC = () => {
       }));
     }
 
-    const request = paymentAttempt.current.begin(payload);
+    const request = paymentAttempt.current.begin(payload, () => {
+      setToastMessage(t('payments.retryOriginalPayment'));
+      setShowErrorToast(true);
+    });
     if (!request) return;
     let succeeded = false;
     try {
@@ -181,6 +184,7 @@ export const PaymentPage: React.FC = () => {
       setAllocations([]);
       setPaymentMode('CASH');
     } catch (error: unknown) {
+      paymentAttempt.current.preserveUncertainPayment(error);
       const err = error as { data?: { message?: string } };
       setToastMessage(err?.data?.message || t('payments.saveError'));
       setShowErrorToast(true);

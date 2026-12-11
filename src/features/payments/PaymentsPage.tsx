@@ -128,13 +128,19 @@ export const PaymentsPage: React.FC = () => {
     setAttempted(true);
     if (customerError || amountError) return;
 
-    const request = paymentAttempt.current.begin({
-      customer_id: customerId,
-      invoice_id: invoiceId || undefined,
-      amount: Number(amount),
-      payment_mode: paymentMode as PaymentMode,
-      reference_note: referenceNote || undefined,
-    });
+    const request = paymentAttempt.current.begin(
+      {
+        customer_id: customerId,
+        invoice_id: invoiceId || undefined,
+        amount: Number(amount),
+        payment_mode: paymentMode as PaymentMode,
+        reference_note: referenceNote || undefined,
+      },
+      () => {
+        setErrorMessage(t('payments.retryOriginalPayment'));
+        setShowError(true);
+      }
+    );
     if (!request) return;
     let succeeded = false;
     try {
@@ -149,6 +155,7 @@ export const PaymentsPage: React.FC = () => {
       setShowModal(false);
       setShowSuccess(true);
     } catch (err) {
+      paymentAttempt.current.preserveUncertainPayment(err);
       const error = err as { status?: number; data?: { message?: string }; message?: string };
       const errMsg = error?.data?.message || error?.message || t('payments.saveError');
       setErrorMessage(errMsg);

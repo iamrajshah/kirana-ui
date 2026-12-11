@@ -218,6 +218,11 @@ it('replays an unchanged failed payment with its original key and accepts a manu
   fireEvent.click(await screen.findByText('Response lost'));
   const first = data.create.mock.calls[0][0];
   expect(first.invoice_allocations).toEqual([{ invoice_id: '1', amount: 18 }]);
+  edit('payments.referenceNumberLabel', 'new-reference');
+  record();
+  fireEvent.click(await screen.findByText('payments.retryOriginalPayment'));
+  expect(data.create).toHaveBeenCalledTimes(1);
+  edit('payments.referenceNumberLabel', '');
   record();
   await waitFor(() => expect(data.create).toHaveBeenCalledTimes(2));
   expect(data.create.mock.calls[1][0]).toEqual(first);

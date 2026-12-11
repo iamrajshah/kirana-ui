@@ -40,9 +40,26 @@ vi.mock('@core/api/customerApi', () => ({
 vi.mock('@core/api/invoiceApi', () => ({
   useLazyGetPendingInvoicesByCustomerQuery: () => [vi.fn(), pendingInvoicesQuery],
 }));
+vi.mock('@components/LazyQuickCreate', () => ({
+  LazyQuickPartyCreate: ({
+    onClose,
+    onCreated,
+  }: {
+    onClose: () => void;
+    onCreated: (customer: { id: string; name: string; phone: string }) => void;
+  }) => (
+    <section>
+      <button onClick={onClose}>Close creation</button>
+      <button onClick={() => onCreated({ id: '7', name: 'Nita', phone: '9000000007' })}>
+        Save Nita
+      </button>
+    </section>
+  ),
+}));
 vi.mock('@components/Navbar', () => ({ Navbar: () => null }));
 vi.mock('@components', () => ({
   Input: ({
+    onKeyDown,
     label,
     error,
     value,
@@ -52,10 +69,12 @@ vi.mock('@components', () => ({
     error?: string;
     value?: string;
     onChange?: (value: string) => void;
+    onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
   }) => (
     <FieldFeedback error={error}>
       <input
         aria-label={label}
+        onKeyDown={onKeyDown}
         value={value || ''}
         onChange={(event) => onChange?.(event.target.value)}
       />
@@ -309,7 +328,7 @@ it('explains that an unassigned collection settles oldest bills first', async ()
   expect(screen.getByRole('option', { name: 'payments.generalPayment' })).toBeTruthy();
 });
 
-it('coalesces pending submits, reuses a lost-response key, and rotates it for edited intent', async () => {
+it('coalesces pending submits and only replays the original tender after a lost response', async () => {
   customersQuery.data = { data: [{ id: '1', name: 'Amit Patel', phone: '9000000201' }] };
   let rejectFirst: ((reason: Error) => void) | undefined;
   const first = new Promise<never>((_resolve, reject) => {
@@ -342,10 +361,12 @@ it('coalesces pending submits, reuses a lost-response key, and rotates it for ed
   await Promise.resolve();
   fireEvent.change(screen.getByLabelText('common.amount'), { target: { value: '50' } });
   fireEvent.click(save);
+  await screen.findByText('payments.retryOriginalPayment');
+  expect(createPayment).toHaveBeenCalledTimes(2);
+  fireEvent.change(screen.getByLabelText('common.amount'), { target: { value: '100' } });
+  fireEvent.click(save);
   await waitFor(() => expect(createPayment).toHaveBeenCalledTimes(3));
-  expect(createPayment.mock.calls[2][0].idempotency_key).not.toBe(
-    createPayment.mock.calls[0][0].idempotency_key
-  );
+  expect(createPayment.mock.calls[2][0]).toEqual(createPayment.mock.calls[0][0]);
   await waitFor(() => expect(dismissPaymentModal).toHaveBeenCalledOnce());
 });
 
@@ -390,4 +411,68 @@ it('does not permit a cashier to create a customer from collections', () => {
   expect(
     (screen.getByRole('button', { name: 'customers.addCustomer' }) as HTMLButtonElement).disabled
   ).toBe(true);
+});
+
+it('selects a matching customer by keyboard and pre-fills the selected invoice balance', async () => {
+  customersQuery.data = {
+    data: [
+      { id: '1', name: 'Patel A', phone: '9000000001' },
+      { id: '2', name: 'Patel B', phone: '9000000002' },
+    ],
+  };
+  pendingInvoicesQuery.data = {
+    data: [
+      {
+        id: 'INV2',
+        invoice_number: 'SHOP-2',
+        total_amount: 75,
+        paid_amount: 19,
+        status: 'PARTIAL',
+      },
+    ],
+  };
+  createPayment.mockReturnValue({ unwrap: async () => ({}) });
+  render(<PaymentsPage />);
+  fireEvent.click(screen.getAllByRole('button', { name: 'payments.recordPayment' })[0]);
+  const lookup = screen.getByLabelText('payments.searchCustomers');
+  fireEvent.change(lookup, { target: { value: 'Patel' } });
+  await screen.findByRole('option', { name: /Patel B/ });
+  fireEvent.keyDown(lookup, { key: 'ArrowDown' });
+  fireEvent.keyDown(lookup, { key: 'ArrowUp' });
+  fireEvent.keyDown(lookup, { key: 'ArrowDown' });
+  fireEvent.keyDown(lookup, { key: 'Enter' });
+  expect(screen.getByText('Patel B')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('payments.selectInvoice'), { target: { value: 'INV2' } });
+  expect((screen.getByLabelText('common.amount') as HTMLInputElement).value).toBe('56');
+  fireEvent.change(screen.getByLabelText('payments.paymentMode'), { target: { value: 'UPI' } });
+  fireEvent.click(screen.getByRole('button', { name: 'common.save' }));
+  await waitFor(() =>
+    expect(createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        invoice_id: 'INV2',
+        customer_id: '2',
+        amount: 56,
+        payment_mode: 'UPI',
+      })
+    )
+  );
+});
+
+it('returns to the collection form after quick-create and can change the selected customer', async () => {
+  render(<PaymentsPage />);
+  fireEvent.click(screen.getAllByRole('button', { name: 'payments.recordPayment' })[0]);
+  const add = screen.getByRole('button', { name: 'customers.addCustomer' });
+  fireEvent.click(add);
+  fireEvent.click(screen.getByRole('button', { name: 'Close creation' }));
+  expect(screen.queryByRole('button', { name: 'Save Nita' })).toBeNull();
+  fireEvent.click(add);
+  fireEvent.click(add);
+  expect(screen.queryByRole('button', { name: 'Save Nita' })).toBeNull();
+  fireEvent.click(add);
+  fireEvent.click(screen.getByRole('button', { name: 'Save Nita' }));
+  expect(screen.getByText('Nita')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'billing.changeCustomer' }));
+  expect(screen.getByLabelText('payments.searchCustomers')).toBeTruthy();
+  expect(screen.queryByText('Nita')).toBeNull();
+  expect(createPayment).not.toHaveBeenCalled();
 });

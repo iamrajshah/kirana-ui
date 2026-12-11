@@ -1176,6 +1176,7 @@
     "businessPlanRequired": "Business plan is required to add another legal firm."
   },
   "payments": {
+    "retryOriginalPayment": "The previous payment may already be recorded. Retry its original details to confirm the result before entering a different payment.",
     "searchPayments": "Search payments by customer, mode, amount or date...",
     "searchCustomers": "Search customers by name or phone",
     "customerSearchMinimum": "Type at least 2 characters to search.",
@@ -2287,6 +2288,7 @@
     "disclaimer": "These reports help prepare records for your CA. They do not file GST returns and should be verified before submission."
   },
   "storefrontOrders": {
+    "loadError": "The latest list could not be loaded.",
     "title": "Online orders",
     "subtitle": "Review customer requests before they become bills",
     "empty": "No online orders yet",
@@ -2297,6 +2299,7 @@
     "ordersTab": "Orders",
     "offersTab": "Offers",
     "share": {
+      "failed": "The shop link could not be shared. You can copy the link directly.",
       "title": "Customer shop link",
       "help": "Copy or share this tenant-specific link so customers can browse offers and place orders.",
       "message": "Shop online from our Kirana store.",

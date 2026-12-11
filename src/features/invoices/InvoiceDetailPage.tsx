@@ -29,7 +29,8 @@ import { useCreatePaymentMutation } from '@core/api/paymentApi';
 import { PaymentModal } from '@components/PaymentModal';
 import { apiErrorMessage } from '@core/services/notificationService';
 import type { PaymentMode } from '@core/types';
-import { formatCurrency, formatDateTime, generateIdempotencyKey } from '@utils/helpers';
+import { createIdempotentAttempt } from '@utils/idempotentAttempt';
+import { formatCurrency, formatDateTime } from '@utils/helpers';
 import {
   getReceiptOutputFeedback,
   mapReceiptDocument,
@@ -58,9 +59,9 @@ const InvoiceDetailPage: React.FC = () => {
   const receiptOutput = useReceiptOutput();
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showCancelAlert, setShowCancelAlert] = useState(false);
-  const [cancelReason, setCancelReason] = useState('');
   const [toast, setToast] = useState<{ color: 'success' | 'danger'; message: string } | null>(null);
-  const paymentIdempotencyKey = useRef(generateIdempotencyKey());
+  const paymentAttempt = useRef(createIdempotentAttempt());
+  const finalizedDraft = useRef<string | null>(null);
   const paymentReturnTo = useMemo(
     () => new URLSearchParams(history.location?.search ?? '').get('returnTo'),
     [history.location?.search]
@@ -94,28 +95,47 @@ const InvoiceDetailPage: React.FC = () => {
       return;
     }
 
-    try {
-      if (invoice?.status === 'DRAFT') await finalizeInvoice({ id }).unwrap();
-      await createPayment({
+    if (!deviceWrite || !devicePaymentWrite || (invoice?.status === 'DRAFT' && !deviceBillingWrite))
+      return;
+    const request = paymentAttempt.current.begin(
+      {
         customer_id: customerId,
         invoice_id: id,
         amount,
         payment_mode: mode,
         reference_note: reference,
-        idempotency_key: paymentIdempotencyKey.current,
-      }).unwrap();
+      },
+      () => {
+        const message = t('payments.retryOriginalPayment');
+        setToast({ color: 'danger', message });
+        throw new Error(message);
+      }
+    );
+    if (!request) return;
+    let succeeded = false;
+    let paymentSent = false;
+    try {
+      if (invoice?.status === 'DRAFT' && finalizedDraft.current !== id) {
+        await finalizeInvoice({ id }).unwrap();
+        finalizedDraft.current = id;
+      }
+      paymentSent = true;
+      await createPayment(request).unwrap();
+      succeeded = true;
     } catch (error: unknown) {
+      if (paymentSent) paymentAttempt.current.preserveUncertainPayment(error);
+      else void documentQuery.refetch();
       setToast({
         color: 'danger',
         message: apiErrorMessage(error, t('invoiceDetail.paymentFailed')),
       });
       throw error;
+    } finally {
+      paymentAttempt.current.finish(succeeded);
     }
-
-    paymentIdempotencyKey.current = generateIdempotencyKey();
     setShowPaymentModal(false);
     setToast({ color: 'success', message: t('invoiceDetail.paymentRecordedSuccess') });
-    if (paymentReturnTo) {
+    if (paymentReturnTo === '/storefront-orders') {
       history.replace(`${paymentReturnTo}?payment=recorded`);
       return;
     }
@@ -129,18 +149,22 @@ const InvoiceDetailPage: React.FC = () => {
     }
   };
 
-  const handleCancelDraft = async () => {
+  const handleCancelDraft = async (reason: string) => {
     try {
-      await cancelInvoice({ id, reason: cancelReason || 'Cancelled by user' }).unwrap();
+      await cancelInvoice({ id, reason: reason.trim() || 'Cancelled by user' }).unwrap();
       setShowCancelAlert(false);
-      setCancelReason('');
       setToast({ color: 'success', message: t('invoiceDetail.invoiceCancelledSuccess') });
-      await invoiceQuery.refetch();
     } catch (error: unknown) {
       setToast({
         color: 'danger',
         message: apiErrorMessage(error, t('invoiceDetail.failedToCancelInvoice')),
       });
+      return;
+    }
+    try {
+      await invoiceQuery.refetch();
+    } catch (error: unknown) {
+      console.warn('Draft cancelled, but the invoice could not be refreshed', error);
     }
   };
 
@@ -428,7 +452,7 @@ const InvoiceDetailPage: React.FC = () => {
           {settingsData?.data.document_mode !== 'GST_TAX_INVOICE' && (
             <IonButton
               expand="block"
-              disabled={!deviceWrite || !deviceBillingWrite || finalizing}
+              disabled={!deviceWrite || !deviceBillingWrite || !devicePaymentWrite || finalizing}
               onClick={() => setShowPaymentModal(true)}
             >
               {t('invoiceDetail.finalizeAndCollectPayment')}
@@ -451,10 +475,7 @@ const InvoiceDetailPage: React.FC = () => {
   const renderCancellationDialog = () => (
     <IonAlert
       isOpen={showCancelAlert}
-      onDidDismiss={() => {
-        setShowCancelAlert(false);
-        setCancelReason('');
-      }}
+      onDidDismiss={() => setShowCancelAlert(false)}
       header={t('invoiceDetail.cancelInvoiceTitle')}
       message={t('invoiceDetail.cancelInvoiceMessage')}
       inputs={[
@@ -462,7 +483,6 @@ const InvoiceDetailPage: React.FC = () => {
           name: 'reason',
           type: 'textarea',
           placeholder: t('invoiceDetail.cancelReasonPlaceholder'),
-          value: cancelReason,
         },
       ]}
       buttons={[
@@ -471,8 +491,7 @@ const InvoiceDetailPage: React.FC = () => {
           text: t('invoiceDetail.yesCancelInvoice'),
           role: 'destructive',
           handler: (data) => {
-            setCancelReason(data.reason || '');
-            void handleCancelDraft();
+            void handleCancelDraft(data.reason || '');
           },
         },
       ]}
