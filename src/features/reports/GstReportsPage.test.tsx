@@ -97,8 +97,8 @@ vi.mock('@ionic/react', () => {
 });
 
 const query = (data: unknown) => ({
-  data: { data },
-  isLoading: false,
+  currentData: { data },
+  isFetching: false,
   isError: false,
   refetch: vi.fn(),
 });
@@ -279,4 +279,108 @@ describe('GST / CA report route', () => {
 vi.mock('@components/SelectionControl', async () => {
   const ionic = await import('@ionic/react');
   return { SelectionControl: ionic.IonSelect, SelectionOption: ionic.IonSelectOption };
+});
+
+it('hides the previous firm’s register while a new reporting period or firm is loading', async () => {
+  const previous = query({
+    ...base,
+    rows: [
+      {
+        invoiceDate: '2026-11-01',
+        invoiceNumber: 'OLD-FIRM-INV',
+        customerName: 'Prior buyer',
+        taxableValue: 10,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        invoiceValue: 10,
+      },
+    ],
+  });
+  state.sales.mockImplementation((params: { firmId?: string }) =>
+    params.firmId === '4'
+      ? { data: previous.currentData, currentData: undefined, isFetching: true }
+      : previous
+  );
+  render(<GstReportsPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'gstReports.tabs.SALES' }));
+  await screen.findByText('OLD-FIRM-INV');
+  fireEvent.change(screen.getByLabelText('gstReports.firm'), { target: { value: '4' } });
+  expect(screen.queryByText('OLD-FIRM-INV')).toBeNull();
+  expect(screen.getByText('common.loading')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('gstReports.from'), { target: { value: '' } });
+  expect(screen.getByText('gstReports.invalidPeriod')).toBeTruthy();
+  expect(screen.queryByText('common.loading')).toBeNull();
+  expect(screen.getByRole('button', { name: 'common.refresh' }).hasAttribute('disabled')).toBe(
+    true
+  );
+  expect(state.sales).toHaveBeenLastCalledWith(expect.objectContaining({ firmId: '4', from: '' }), {
+    skip: true,
+  });
+});
+
+it.each([
+  ['SALES', 'sales'],
+  ['PURCHASES', 'purchases'],
+  ['HSN', 'hsn'],
+] as const)(
+  'retries only the summary and the selected %s register after an API failure',
+  (tab, key) => {
+    const summaryRetry = vi.fn();
+    const selectedRetry = vi.fn();
+    state.summary.mockReturnValue({ currentData: undefined, refetch: summaryRetry });
+    state[key].mockReturnValue({ currentData: undefined, isError: true, refetch: selectedRetry });
+    render(<GstReportsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'gstReports.tabs.' + tab }));
+    expect(screen.getByText('gstReports.loadFailed')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+    expect(selectedRetry).toHaveBeenCalledTimes(1);
+    expect(summaryRetry).toHaveBeenCalledTimes(1);
+  }
+);
+
+it('reports empty sales, purchases and optional historical HSN breakdowns', () => {
+  state.summary.mockReturnValue({ currentData: undefined });
+  state.sales.mockReturnValue({ currentData: undefined });
+  state.purchases.mockReturnValue(query({ rows: [] }));
+  state.hsn.mockReturnValue(query({ rows: [] }));
+  render(<GstReportsPage />);
+  expect(screen.getByText('gstReports.disclaimer')).toBeTruthy();
+  for (const tab of ['SALES', 'PURCHASES', 'HSN']) {
+    fireEvent.click(screen.getByRole('button', { name: 'gstReports.tabs.' + tab }));
+    expect(screen.getAllByText('gstReports.noRecords')).toHaveLength(tab === 'HSN' ? 2 : 1);
+  }
+});
+
+it('displays a download error, clears it on retry and treats a cancelled native share as a cancellation', async () => {
+  state.download
+    .mockReturnValueOnce({
+      unwrap: async () => {
+        throw { data: { message: 'Failed to generate CSV' } };
+      },
+    })
+    .mockReturnValueOnce({
+      unwrap: async () => {
+        throw new DOMException('Cancelled', 'AbortError');
+      },
+    });
+  render(<GstReportsPage />);
+  const button = await screen.findByRole('button', { name: 'gstReports.downloadCsv' });
+  fireEvent.click(button);
+  await screen.findByText('Failed to generate CSV');
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.queryByText('Failed to generate CSV')).toBeNull());
+  expect(state.webDownload).not.toHaveBeenCalled();
+});
+
+it('shows a preparation-ready summary for a complete register and keeps the filing disclaimer visible', () => {
+  const current = state.summary.getMockImplementation()!();
+  state.summary.mockReturnValue({
+    ...current,
+    currentData: { data: { ...current.currentData.data, warnings: [] } },
+  });
+  render(<GstReportsPage />);
+  expect(screen.getByText('gstReports.preparationReady')).toBeTruthy();
+  expect(screen.getByText('gstReports.notFiled')).toBeTruthy();
+  expect(screen.queryByText('gstReports.needsCaReview')).toBeNull();
 });

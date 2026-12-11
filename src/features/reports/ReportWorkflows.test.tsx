@@ -4,6 +4,7 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { ReportsPage } from './ReportsPage';
 type Payload = {
   data: unknown;
+  summary?: Record<string, number>;
   meta?: { page: number; limit: number; total: number };
   pagination?: { page: number; limit: number; total: number; totalPages: number };
 };
@@ -50,7 +51,7 @@ vi.mock('@core/api/reportsApi', () => {
   const hook = (name: string) => (args?: { page?: number }, options?: { skip?: boolean }) => ({
     data: options?.skip ? undefined : api.reports[name]?.[(args?.page ?? 1) - 1],
     currentData: options?.skip ? undefined : api.reports[name]?.[(args?.page ?? 1) - 1],
-    isLoading: api.loading === name,
+    isFetching: api.loading === name,
     isError: api.error === name,
     refetch: api.refetch,
   });
@@ -266,4 +267,142 @@ it.each([
   expect(screen.getByRole('button', { name: 'reports.printReport' }).hasAttribute('disabled')).toBe(
     true
   );
+});
+
+it.each([
+  ['outstandingCustomers', 'reports.noOutstandingBalances'],
+  ['dailyCashbook', 'reports.noCashbookData'],
+  ['profitAndLoss', 'reports.noProfitLossData'],
+  ['topSellingProducts', 'reports.noSalesData'],
+  ['topPayablesReport', 'reports.noPayablesFound'],
+  ['purchaseTrendReport', 'reports.noTrendData'],
+  ['purchaseRegisterReport', 'reports.noPurchasesFound'],
+  ['supplierOutstandingReport', 'reports.noOutstandingSuppliers'],
+  ['supplierLedgerSummary', 'reports.noLedgerData'],
+])('describes the empty %s report without retaining the previous report', (report, message) => {
+  api.reports = {};
+  render(<ReportsPage />);
+  fireEvent.click(list(report));
+  expect(screen.getByText(message)).toBeTruthy();
+});
+
+it.each([
+  ['salesReport', 'sales'],
+  ['inventorySummaryReport', 'inventory'],
+  ['purchaseRegisterReport', 'purchases'],
+  ['supplierOutstandingReport', 'outstanding'],
+  ['supplierLedgerSummary', 'ledger'],
+])('holds print during the first page of %s', (report, key) => {
+  api.loading = key;
+  render(<ReportsPage />);
+  fireEvent.click(list(report));
+  expect(screen.getByRole('progressbar')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'reports.printReport' }).hasAttribute('disabled')).toBe(
+    true
+  );
+});
+
+it('computes cashbook and outstanding totals for legacy day reports without a summary', () => {
+  api.reports.customers = [
+    {
+      data: [
+        { id: '8', name: 'Monthly buyer', outstanding_balance: 220 },
+        { id: '9', name: 'Cleared buyer', outstanding_balance: 0 },
+      ],
+    },
+  ];
+  api.reports.cashbook = [
+    {
+      data: {
+        breakdown: [
+          { payment_mode: 'UPI', total_amount: 50, transaction_count: 2 },
+          { payment_mode: 'CASH', total_amount: 0, transaction_count: 0 },
+        ],
+      },
+    },
+  ];
+  api.reports.profit = [{ data: {} }];
+  render(<ReportsPage />);
+  fireEvent.click(list('outstandingCustomers'));
+  expect(screen.getByText(/reports.totalOutstanding ₹220/)).toBeTruthy();
+  fireEvent.click(list('dailyCashbook'));
+  expect(screen.getAllByText('₹50').length).toBeGreaterThan(0);
+  expect(screen.getByText(/reports.totalTransactions 2/)).toBeTruthy();
+  fireEvent.click(list('profitAndLoss'));
+  expect(screen.getByText('0%')).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/NaN|undefined/);
+});
+
+it('refreshes the current supplier page without duplicating its rows or carried balance', async () => {
+  const view = render(<ReportsPage />);
+  fireEvent.click(list('supplierOutstandingReport'));
+  await screen.findByText('Supplier One');
+  fireEvent.click(screen.getByRole('button', { name: 'Load next records' }));
+  await screen.findByText('Supplier Two');
+  api.reports.outstanding[1] = {
+    ...api.reports.outstanding[1],
+    data: [{ ...row, id: '4', name: 'Revised supplier', outstanding_balance: 300 }],
+  };
+  view.rerender(<ReportsPage />);
+  expect(screen.queryByText('Supplier Two')).toBeNull();
+  expect(screen.getAllByText('Revised supplier')).toHaveLength(1);
+  expect(screen.getAllByText('Supplier One')).toHaveLength(1);
+  expect(screen.getByText('₹800')).toBeTruthy();
+  fireEvent.click(list('dailyCashbook'));
+  fireEvent.click(list('supplierOutstandingReport'));
+  expect(screen.getByText('Supplier One')).toBeTruthy();
+  expect(screen.queryByText('Revised supplier')).toBeNull();
+});
+
+it('retains purchase page one on scroll and uses historical summary names without double-counting', async () => {
+  const purchase = {
+    id: '1',
+    invoice_number: 'PUR-1',
+    supplier_name: 'Trade supplier',
+    supplier_phone: '',
+    invoice_date: '2026-11-03',
+    item_count: 2,
+    status: 'PARTIAL',
+    total_amount: 120,
+    pending_amount: 20,
+  };
+  api.reports.purchases = [
+    {
+      data: [purchase],
+      summary: { total_count: 2, total_pending: 20, total_paid: 0, total_amount: 0 },
+      pagination: { page: 1, totalPages: 2, total: 2, limit: 1 },
+    },
+    {
+      data: [{ ...purchase, id: '2', invoice_number: 'PUR-2', status: 'PAID', pending_amount: 0 }],
+      summary: {},
+      pagination: { page: 2, totalPages: 2, total: 2, limit: 1 },
+    },
+  ];
+  render(<ReportsPage />);
+  fireEvent.click(list('purchaseRegisterReport'));
+  await screen.findByText('PUR-1');
+  expect(screen.getByText('PARTIAL')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Load next records' }));
+  await screen.findByText('PUR-2');
+  expect(screen.getByText('PUR-1')).toBeTruthy();
+  expect(screen.getByText('PAID')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Load next records' }).hasAttribute('disabled')).toBe(
+    true
+  );
+});
+
+it('accounts for each supplier in the legacy first page before a count is available', () => {
+  api.reports.outstanding = [{ data: [row] }];
+  api.reports.payables = [
+    {
+      data: Array.from({ length: 4 }, (_, i) => ({ ...row, id: String(i), name: 'Supplier ' + i })),
+    },
+  ];
+  render(<ReportsPage />);
+  fireEvent.click(list('supplierOutstandingReport'));
+  expect(
+    screen.getByText('reports.totalSuppliersWithOutstanding').nextElementSibling?.textContent
+  ).toBe('1');
+  fireEvent.click(list('topPayablesReport'));
+  expect(screen.getByText('Supplier 3')).toBeTruthy();
 });

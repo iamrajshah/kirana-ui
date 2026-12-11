@@ -98,6 +98,20 @@ function reportRows<Row, Key extends string>(
   return Array.isArray(rows) ? rows : [];
 }
 
+function useReportPagination<T>(scope: string) {
+  const [cursor, setCursor] = useState<{ scope: string; page: number; previous: T[] }>();
+  useEffect(() => {
+    setCursor((saved) => (saved?.scope === scope ? saved : undefined));
+  }, [scope]);
+  const current = cursor?.scope === scope ? cursor : undefined;
+  const page = current?.page ?? 1;
+  return {
+    page,
+    rows: (result: T[] | undefined) => [...(current?.previous ?? []), ...(result ?? [])],
+    advance: (visible: T[]) => setCursor({ scope, page: page + 1, previous: visible }),
+  };
+}
+
 export const ReportsPage: React.FC = () => {
   const { t } = useTranslation();
   const history = useHistory();
@@ -151,38 +165,25 @@ export const ReportsPage: React.FC = () => {
     firmScope = {};
   }
 
-  // Pagination state
-  const [supplierOutstandingPage, setSupplierOutstandingPage] = useState(1);
-  const [purchaseRegisterPage, setPurchaseRegisterPage] = useState(1);
-  const [supplierLedgerPage, setSupplierLedgerPage] = useState(1);
-
-  // Accumulated data
-  const [allSupplierOutstanding, setAllSupplierOutstanding] = useState<SupplierOutstanding[]>([]);
-  const [allPurchaseRegister, setAllPurchaseRegister] = useState<PurchaseRegister[]>([]);
-  const [allSupplierLedger, setAllSupplierLedger] = useState<SupplierLedgerSummary[]>([]);
+  const reportScope = JSON.stringify([selectedReport, effectiveFirm]);
+  const outstandingPages = useReportPagination<SupplierOutstanding>(reportScope);
+  const purchasePages = useReportPagination<PurchaseRegister>(reportScope);
+  const ledgerPages = useReportPagination<SupplierLedgerSummary>(reportScope);
+  const supplierOutstandingPage = outstandingPages.page;
+  const purchaseRegisterPage = purchasePages.page;
+  const supplierLedgerPage = ledgerPages.page;
 
   const selectReport = (report: ReportId) => {
     if (advancedReports.has(report) && !canUseAdvancedReports) return;
     if (report === selectedReport) return;
-
-    if (report === 'supplierOutstanding') {
-      setSupplierOutstandingPage(1);
-      setAllSupplierOutstanding([]);
-    } else if (report === 'purchaseRegister') {
-      setPurchaseRegisterPage(1);
-      setAllPurchaseRegister([]);
-    } else if (report === 'supplierLedger') {
-      setSupplierLedgerPage(1);
-      setAllSupplierLedger([]);
-    }
 
     setSelectedReport(report);
   };
 
   // All Reports Data
   const {
-    data: salesData,
-    isLoading: salesLoading,
+    currentData: salesData,
+    isFetching: salesLoading,
     isError: salesError,
     refetch: refetchSales,
   } = useGetSalesReportQuery(
@@ -190,47 +191,47 @@ export const ReportsPage: React.FC = () => {
     { skip: selectedReport !== 'sales' }
   );
   const {
-    data: outstandingData,
-    isLoading: outstandingLoading,
+    currentData: outstandingData,
+    isFetching: outstandingLoading,
     isError: outstandingError,
     refetch: refetchOutstanding,
   } = useGetOutstandingCustomersQuery(firmScope, {
     skip: selectedReport !== 'outstanding',
   });
   const {
-    data: inventoryData,
-    isLoading: inventoryLoading,
+    currentData: inventoryData,
+    isFetching: inventoryLoading,
     isError: inventoryError,
     refetch: refetchInventory,
   } = useGetInventorySummaryQuery(undefined, {
     skip: selectedReport !== 'inventory',
   });
   const {
-    data: cashbookData,
-    isLoading: cashbookLoading,
+    currentData: cashbookData,
+    isFetching: cashbookLoading,
     isError: cashbookError,
     refetch: refetchCashbook,
   } = useGetDailyCashbookQuery(firmScope, {
     skip: selectedReport !== 'cashbook',
   });
   const {
-    data: profitLossData,
-    isLoading: profitLossLoading,
+    currentData: profitLossData,
+    isFetching: profitLossLoading,
     isError: profitLossError,
     refetch: refetchProfitLoss,
   } = useGetProfitLossQuery(firmScope, {
     skip: selectedReport !== 'profitLoss',
   });
   const {
-    data: topSellingData,
-    isLoading: topSellingLoading,
+    currentData: topSellingData,
+    isFetching: topSellingLoading,
     isError: topSellingError,
     refetch: refetchTopSelling,
   } = useGetTopSellingQuery({ limit: 20, ...firmScope }, { skip: selectedReport !== 'topSelling' });
 
   const {
     currentData: supplierOutstandingData,
-    isLoading: supplierOutstandingLoading,
+    isFetching: supplierOutstandingLoading,
     isError: supplierOutstandingError,
     refetch: refetchSupplierOutstanding,
   } = useGetSupplierOutstandingQuery(
@@ -238,8 +239,8 @@ export const ReportsPage: React.FC = () => {
     { skip: selectedReport !== 'supplierOutstanding' }
   );
   const {
-    data: purchaseRegisterData,
-    isLoading: purchaseRegisterLoading,
+    currentData: purchaseRegisterData,
+    isFetching: purchaseRegisterLoading,
     isError: purchaseRegisterError,
     refetch: refetchPurchaseRegister,
   } = useGetPurchaseRegisterQuery(
@@ -247,8 +248,8 @@ export const ReportsPage: React.FC = () => {
     { skip: selectedReport !== 'purchaseRegister' }
   );
   const {
-    data: topPayablesData,
-    isLoading: topPayablesLoading,
+    currentData: topPayablesData,
+    isFetching: topPayablesLoading,
     isError: topPayablesError,
     refetch: refetchTopPayables,
   } = useGetTopPayablesQuery(
@@ -256,8 +257,8 @@ export const ReportsPage: React.FC = () => {
     { skip: selectedReport !== 'topPayables' }
   );
   const {
-    data: supplierLedgerData,
-    isLoading: supplierLedgerLoading,
+    currentData: supplierLedgerData,
+    isFetching: supplierLedgerLoading,
     isError: supplierLedgerError,
     refetch: refetchSupplierLedger,
   } = useGetSupplierLedgerSummaryQuery(
@@ -265,23 +266,14 @@ export const ReportsPage: React.FC = () => {
     { skip: selectedReport !== 'supplierLedger' }
   );
   const {
-    data: purchaseTrendData,
-    isLoading: purchaseTrendLoading,
+    currentData: purchaseTrendData,
+    isFetching: purchaseTrendLoading,
     isError: purchaseTrendError,
     refetch: refetchPurchaseTrend,
   } = useGetPurchaseTrendQuery(
     { months: 12, ...firmScope },
     { skip: selectedReport !== 'purchaseTrend' }
   );
-
-  useEffect(() => {
-    setSupplierOutstandingPage(1);
-    setPurchaseRegisterPage(1);
-    setSupplierLedgerPage(1);
-    setAllSupplierOutstanding([]);
-    setAllPurchaseRegister([]);
-    setAllSupplierLedger([]);
-  }, [effectiveFirm]);
 
   const reportRequests: Record<ReportId, { isError?: boolean; refetch?: () => unknown }> = {
     sales: { isError: salesError, refetch: refetchSales },
@@ -311,33 +303,6 @@ export const ReportsPage: React.FC = () => {
     purchaseTrend: purchaseTrendLoading,
   };
 
-  // Accumulate data when new page loads
-  useEffect(() => {
-    if (supplierOutstandingData?.data) {
-      setAllSupplierOutstanding((prev) => {
-        if (supplierOutstandingPage === 1) return supplierOutstandingData.data;
-        return [...prev, ...supplierOutstandingData.data];
-      });
-    }
-  }, [supplierOutstandingData, supplierOutstandingPage]);
-
-  useEffect(() => {
-    if (purchaseRegisterData?.data) {
-      setAllPurchaseRegister((prev) => {
-        if (purchaseRegisterPage === 1) return purchaseRegisterData.data;
-        return [...prev, ...purchaseRegisterData.data];
-      });
-    }
-  }, [purchaseRegisterData, purchaseRegisterPage]);
-
-  useEffect(() => {
-    if (supplierLedgerData?.data) {
-      setAllSupplierLedger((prev) => {
-        if (supplierLedgerPage === 1) return supplierLedgerData.data;
-        return [...prev, ...supplierLedgerData.data];
-      });
-    }
-  }, [supplierLedgerData, supplierLedgerPage]);
   const renderSalesReport = () => {
     if (salesLoading) return <Loading isOpen={true} />;
 
@@ -597,7 +562,7 @@ export const ReportsPage: React.FC = () => {
     if (supplierOutstandingLoading && supplierOutstandingPage === 1)
       return <Loading isOpen={true} />;
 
-    const suppliers = allSupplierOutstanding;
+    const suppliers = outstandingPages.rows(supplierOutstandingData?.data);
     const pagination = supplierOutstandingData?.pagination;
     const hasMore = pagination
       ? pagination.page < pagination.totalPages
@@ -610,7 +575,7 @@ export const ReportsPage: React.FC = () => {
 
     const loadMore = async (e: CustomEvent) => {
       if (hasMore) {
-        setSupplierOutstandingPage((prev) => prev + 1);
+        outstandingPages.advance(suppliers);
       }
       (e.target as HTMLIonInfiniteScrollElement).complete();
     };
@@ -664,7 +629,7 @@ export const ReportsPage: React.FC = () => {
   const renderPurchaseRegister = () => {
     if (purchaseRegisterLoading && purchaseRegisterPage === 1) return <Loading isOpen={true} />;
 
-    const purchases = allPurchaseRegister;
+    const purchases = purchasePages.rows(purchaseRegisterData?.data);
     const summary = purchaseRegisterData?.summary;
     const pagination = purchaseRegisterData?.pagination;
     const hasMore = Boolean(pagination && pagination.page < pagination.totalPages);
@@ -674,7 +639,7 @@ export const ReportsPage: React.FC = () => {
 
     const loadMore = async (e: CustomEvent) => {
       if (hasMore) {
-        setPurchaseRegisterPage((prev) => prev + 1);
+        purchasePages.advance(purchases);
       }
       (e.target as HTMLIonInfiniteScrollElement).complete();
     };
@@ -812,7 +777,7 @@ export const ReportsPage: React.FC = () => {
   const renderSupplierLedgerSummary = () => {
     if (supplierLedgerLoading && supplierLedgerPage === 1) return <Loading isOpen={true} />;
 
-    const ledgers = allSupplierLedger;
+    const ledgers = ledgerPages.rows(supplierLedgerData?.data);
     const meta = supplierLedgerData?.meta;
     const hasMore = meta ? (meta.page || 1) * (meta.limit || 50) < (meta.total || 0) : false;
 
@@ -821,7 +786,7 @@ export const ReportsPage: React.FC = () => {
 
     const loadMore = async (e: CustomEvent) => {
       if (hasMore) {
-        setSupplierLedgerPage((prev) => prev + 1);
+        ledgerPages.advance(ledgers);
       }
       (e.target as HTMLIonInfiniteScrollElement).complete();
     };

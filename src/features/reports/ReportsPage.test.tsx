@@ -62,8 +62,8 @@ vi.mock('@core/api/firmApi', () => ({
 }));
 vi.mock('@core/api/reportsApi', () => {
   const emptyReport = (id: string) => () => ({
-    data: undefined,
-    isLoading: false,
+    currentData: undefined,
+    isFetching: false,
     ...reportRequests[id],
   });
   return {
@@ -72,7 +72,7 @@ vi.mock('@core/api/reportsApi', () => {
       querySkips.sales.push(Boolean(options?.skip));
       return {
         ...emptyReport('sales')(),
-        data: salesPayload.value,
+        currentData: salesPayload.value,
         ...reportRequests.sales,
       };
     },
@@ -80,8 +80,8 @@ vi.mock('@core/api/reportsApi', () => {
     useGetInventorySummaryQuery: (_arg: unknown, options?: { skip?: boolean }) => {
       querySkips.inventory.push(Boolean(options?.skip));
       return {
-        data: { data: inventoryPayload.value },
-        isLoading: false,
+        currentData: { data: inventoryPayload.value },
+        isFetching: false,
         ...reportRequests.inventory,
       };
     },
@@ -90,12 +90,12 @@ vi.mock('@core/api/reportsApi', () => {
     useGetTopSellingQuery: emptyReport('topSelling'),
     useGetSupplierOutstandingQuery: emptyReport('supplierOutstanding'),
     useGetPurchaseRegisterQuery: () => ({
-      data: {
+      currentData: {
         data: purchasePayload.value,
         summary: purchaseSummary.value,
         pagination: { total: purchasePayload.value.length, page: 1, limit: 50, totalPages: 1 },
       },
-      isLoading: false,
+      isFetching: false,
       ...reportRequests.purchaseRegister,
     }),
     useGetTopPayablesQuery: emptyReport('topPayables'),
@@ -372,4 +372,15 @@ it.each([
   Object.entries(reportRequests)
     .filter(([requestId]) => requestId !== id)
     .forEach(([, request]) => expect(request.refetch).not.toHaveBeenCalled());
+});
+
+it('requests the consolidated sales report without carrying the previously selected firm ID', () => {
+  commercialState.multiFirmAllowed = true;
+  firmState.firms = [{ id: 'first', legal_name: 'Main books', is_default_sales: true }];
+  render(<ReportsPage />);
+  fireEvent.click(screen.getByRole('combobox', { name: 'reports.accountingFirm' }));
+  fireEvent.click(
+    within(screen.getByRole('option', { name: 'reports.allFirmsConsolidated' })).getByRole('button')
+  );
+  expect(reportArgs.sales.at(-1)).toEqual({ groupBy: 'day', scope: 'CONSOLIDATED' });
 });

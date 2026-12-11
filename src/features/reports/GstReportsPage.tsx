@@ -66,9 +66,9 @@ const GstReportsPage: React.FC = () => {
     useDownloadGstReportMutation();
 
   const activeQuery = { SUMMARY: summary, SALES: sales, PURCHASES: purchases, HSN: hsn }[view];
-  const activeData = activeQuery.data?.data;
+  const activeData = activeQuery.currentData?.data;
   const activeWarnings = 'warnings' in (activeData ?? {}) ? (activeData?.warnings ?? []) : [];
-  const activeDisclaimer = activeData?.disclaimer ?? summary.data?.data.disclaimer;
+  const activeDisclaimer = activeData?.disclaimer ?? summary.currentData?.data.disclaimer;
 
   const refresh = () => {
     if (skip) return;
@@ -232,15 +232,17 @@ const GstReportsPage: React.FC = () => {
             <div>
               <strong>{t('gstReports.outwardHsnTable')}</strong>
               <p>{t('gstReports.outwardHsnHint')}</p>
-              <span>{t('gstReports.records', { count: hsn.data?.data.rows.length ?? 0 })}</span>
+              <span>
+                {t('gstReports.records', { count: hsn.currentData?.data.rows.length ?? 0 })}
+              </span>
             </div>
             {downloadButton('hsn-summary')}
           </div>
-          {(hsn.data?.data.rows.length ?? 0) === 0 ? (
+          {(hsn.currentData?.data.rows.length ?? 0) === 0 ? (
             <div className="workspace-state">{t('gstReports.noRecords')}</div>
           ) : (
             <div className="gst-register-grid">
-              {(hsn.data?.data.rows ?? []).map((row) => (
+              {(hsn.currentData?.data.rows ?? []).map((row) => (
                 <article
                   key={`${row.supplyCategory}-${row.hsnCode}-${row.uqcCode}-${row.gstRate}`}
                   className="workspace-record gst-register-card"
@@ -293,16 +295,16 @@ const GstReportsPage: React.FC = () => {
               <p>{t('gstReports.inwardHsnHint')}</p>
               <span>
                 {t('gstReports.records', {
-                  count: hsn.data?.data.purchaseAnalysis?.length ?? 0,
+                  count: hsn.currentData?.data.purchaseAnalysis?.length ?? 0,
                 })}
               </span>
             </div>
           </div>
-          {(hsn.data?.data.purchaseAnalysis?.length ?? 0) === 0 ? (
+          {(hsn.currentData?.data.purchaseAnalysis?.length ?? 0) === 0 ? (
             <div className="workspace-state">{t('gstReports.noRecords')}</div>
           ) : (
             <div className="gst-register-grid">
-              {(hsn.data?.data.purchaseAnalysis ?? []).map((row) => (
+              {(hsn.currentData?.data.purchaseAnalysis ?? []).map((row) => (
                 <article
                   key={`${row.hsnCode}-${row.uqcCode}-${row.gstRate}`}
                   className="workspace-record gst-register-card"
@@ -358,14 +360,15 @@ const GstReportsPage: React.FC = () => {
   };
 
   const renderTaxReport = () => {
-    if (!skip && activeQuery.isLoading) {
+    if (skip) return null;
+    if (activeQuery.isFetching && !activeData) {
       return (
         <div className="workspace-state" role="status">
           <IonSpinner /> {t('common.loading')}
         </div>
       );
     }
-    if (!skip && activeQuery.isError) {
+    if (activeQuery.isError) {
       return (
         <div className="workspace-state" role="alert">
           <p>{t('gstReports.loadFailed')}</p>
@@ -373,16 +376,16 @@ const GstReportsPage: React.FC = () => {
         </div>
       );
     }
-    if (view === 'SUMMARY' && summary.data?.data) {
+    if (view === 'SUMMARY' && summary.currentData?.data) {
       return (
         <>
           <div
-            className={`gst-readiness ${summary.data.data.warnings.length > 0 ? 'needs-review' : 'ready'}`}
+            className={`gst-readiness ${summary.currentData.data.warnings.length > 0 ? 'needs-review' : 'ready'}`}
             role="status"
           >
             <strong>
               {t(
-                summary.data.data.warnings.length > 0
+                summary.currentData.data.warnings.length > 0
                   ? 'gstReports.needsCaReview'
                   : 'gstReports.preparationReady'
               )}
@@ -392,23 +395,25 @@ const GstReportsPage: React.FC = () => {
           <section className="gst-summary-grid">
             <article className="workspace-record gst-summary-card">
               <span>{t('gstReports.outwardTax')}</span>
-              <strong>{formatCurrency(summary.data.data.outward.totalTax)}</strong>
+              <strong>{formatCurrency(summary.currentData.data.outward.totalTax)}</strong>
               <small>
                 {t('gstReports.taxableValue')}:{' '}
-                {formatCurrency(summary.data.data.outward.taxableValue)}
+                {formatCurrency(summary.currentData.data.outward.taxableValue)}
               </small>
             </article>
             <article className="workspace-record gst-summary-card">
               <span>{t('gstReports.inputTax')}</span>
-              <strong>{formatCurrency(summary.data.data.inputTaxCredit.total)}</strong>
+              <strong>{formatCurrency(summary.currentData.data.inputTaxCredit.total)}</strong>
               <small>
                 {t('gstReports.purchaseValue')}:{' '}
-                {formatCurrency(summary.data.data.inward.invoiceValue)}
+                {formatCurrency(summary.currentData.data.inward.invoiceValue)}
               </small>
             </article>
             <article className="workspace-record gst-summary-card gst-summary-card--liability">
               <span>{t('gstReports.estimatedLiability')}</span>
-              <strong>{formatCurrency(summary.data.data.estimatedNetLiability.total)}</strong>
+              <strong>
+                {formatCurrency(summary.currentData.data.estimatedNetLiability.total)}
+              </strong>
               <small>{t('gstReports.estimateOnly')}</small>
             </article>
           </section>
@@ -420,15 +425,15 @@ const GstReportsPage: React.FC = () => {
             <dl>
               <div>
                 <dt>{t('gstReports.cgst')}</dt>
-                <dd>{formatCurrency(summary.data.data.estimatedNetLiability.cgst)}</dd>
+                <dd>{formatCurrency(summary.currentData.data.estimatedNetLiability.cgst)}</dd>
               </div>
               <div>
                 <dt>{t('gstReports.sgst')}</dt>
-                <dd>{formatCurrency(summary.data.data.estimatedNetLiability.sgst)}</dd>
+                <dd>{formatCurrency(summary.currentData.data.estimatedNetLiability.sgst)}</dd>
               </div>
               <div>
                 <dt>{t('gstReports.igst')}</dt>
-                <dd>{formatCurrency(summary.data.data.estimatedNetLiability.igst)}</dd>
+                <dd>{formatCurrency(summary.currentData.data.estimatedNetLiability.igst)}</dd>
               </div>
             </dl>
           </section>
@@ -436,10 +441,10 @@ const GstReportsPage: React.FC = () => {
       );
     }
     if (view === 'SALES') {
-      return renderSalesRegister(sales.data?.data.rows ?? []);
+      return renderSalesRegister(sales.currentData?.data.rows ?? []);
     }
     if (view === 'PURCHASES') {
-      return renderPurchaseRegister(purchases.data?.data.rows ?? []);
+      return renderPurchaseRegister(purchases.currentData?.data.rows ?? []);
     }
     if (view === 'HSN') return renderHsnReport();
     return null;
@@ -524,7 +529,7 @@ const GstReportsPage: React.FC = () => {
 
           {renderTaxReport()}
 
-          {activeWarnings.length > 0 && (
+          {!skip && activeWarnings.length > 0 && (
             <aside className="gst-warnings" role="alert">
               <strong>{t('gstReports.needsCaReview')}</strong>
               <ul>
