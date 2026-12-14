@@ -1063,6 +1063,51 @@ describe('BillingPage', () => {
       expect(price.getAttribute('aria-invalid')).toBe('true');
     });
 
+    it('keeps an unknown scan editable after a catalogue failure and never sells stock that was not received', async () => {
+      mocks.user = { id: '7', name: 'Rajesh', roles: ['OWNER'], tenant: { id: '1' } };
+      mocks.scanBarcode.mockResolvedValueOnce({ success: true, found: false });
+      mocks.createProductFromBarcode
+        .mockResolvedValueOnce({ data: { variant: {}, product: {} } })
+        .mockResolvedValueOnce({
+          data: {
+            product: { name: 'Spice' },
+            variant: { id: 'spice' },
+            inventory: { quantity: 0 },
+          },
+        });
+      render(<BillingPage />);
+      await screen.findByText('Rice');
+      fireEvent.click(screen.getByRole('button', { name: 'billing.scanBarcode' }));
+      fireEvent.click(screen.getByRole('button', { name: 'camera scan' }));
+      const name = await screen.findByLabelText('billing.unknownBarcode.productName');
+      fireEvent.change(name, { target: { value: ' Spice ' } });
+      fireEvent.change(screen.getByLabelText('billing.unknownBarcode.sellingPrice'), {
+        target: { value: '21.25' },
+      });
+      const cost = screen.getByLabelText('products.purchaseCostLabel');
+      const mrp = screen.getByLabelText('products.mrpPriceLabel');
+      const save = screen.getByRole('button', { name: 'billing.unknownBarcode.createAndAdd' });
+      fireEvent.change(cost, { target: { value: '-1' } });
+      fireEvent.change(mrp, { target: { value: '20' } });
+      fireEvent.submit(save.closest('form')!);
+      expect(cost.getAttribute('aria-invalid')).toBe('true');
+      expect(mrp.getAttribute('aria-invalid')).toBe('true');
+      expect(mocks.createProductFromBarcode).not.toHaveBeenCalled();
+      fireEvent.change(cost, { target: { value: '15.25' } });
+      fireEvent.change(mrp, { target: { value: '24' } });
+      fireEvent.click(save);
+      await waitFor(() => expect(mocks.notifyError).toHaveBeenCalled());
+      expect((name as HTMLInputElement).value.trim()).toBe('Spice');
+      fireEvent.click(save);
+      await waitFor(() =>
+        expect(mocks.notifySuccess).toHaveBeenCalledWith('billing.unknownBarcode.createdOutOfStock')
+      );
+      expect(mocks.createProductFromBarcode).toHaveBeenCalledTimes(2);
+      expect(screen.queryByLabelText('billing.unknownBarcode.productName')).toBeNull();
+      expect(screen.getByText('Rice')).toBeTruthy();
+      expect(screen.queryByText('Spice')).toBeNull();
+    });
+
     it('lets an owner save an unknown product and adds it to the current bill', async () => {
       mocks.user = { id: '7', name: 'Rajesh', roles: ['OWNER'], tenant: { id: '1' } };
       mocks.scanBarcode.mockResolvedValueOnce({ success: true, found: false });
