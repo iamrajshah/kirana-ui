@@ -11,6 +11,11 @@ const counter = vi.hoisted(() => ({
   begin: vi.fn(),
   end: vi.fn(),
 }));
+// This page suite starts after the outcome lookup confirms a fresh online bill.
+// OnlineBillRecovery.test.tsx covers the HTTP lookup, retry and issued-invoice cases.
+vi.mock('./OnlineBillRecovery', () => ({
+  OnlineBillRecovery: ({ children }: React.PropsWithChildren) => children,
+}));
 vi.mock('../offline/CounterReceipt', () => ({
   CounterReceipt: ({ s, e }: { s: Snapshot; e: Entry }) => <p>{s.numbers[e.seq - 1]}</p>,
 }));
@@ -2335,6 +2340,52 @@ it('keeps sales locked while the offline vault opens and offers a separate onlin
   );
   expect(mocks.createInvoice).not.toHaveBeenCalled();
   browserOnline.mockRestore();
+});
+
+it('uses independent invoice and payment keys for an online-only sale and preserves the locked bill', async () => {
+  const id = '9fffa509-a508-481a-ae69-baad3da52d60';
+  mocks.search = '?onlineBill=' + id;
+  counter.vault = { scope: 'tenant/cashier', ready: false, error: 'Locked', retry: vi.fn() };
+  const pendingKey = 'kirana_billing_pending_checkout';
+  const completionKey = 'kirana_billing_completion_invoice';
+  const earlier = JSON.stringify({ invoiceId: 'prior', paymentIdempotencyKey: 'protected' });
+  localStorage.setItem(pendingKey, earlier);
+  localStorage.setItem(completionKey, 'prior-completion');
+  mocks.catalog = [
+    {
+      id: 'loose-tea',
+      product_id: '2',
+      product_name: 'Loose tea',
+      sku: 'TEA',
+      available_quantity: 2,
+      price: 100,
+    },
+  ];
+  mocks.createInvoice.mockResolvedValue({ data: { id: 'online-invoice' } });
+  mocks.createPayment.mockResolvedValue({ data: { id: 'online-payment' } });
+  render(<BillingPage />);
+  expect(screen.getByText('offlineCounter.onlineOnlyHelp')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'counterWork.newBill' })).toBeNull();
+  const search = screen.getByLabelText('billing.searchProductPlaceholder');
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(await screen.findByLabelText('billing.quantityFor Loose tea')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'billing.payCash' }));
+  await waitFor(() =>
+    expect(mocks.createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        invoice_id: 'online-invoice',
+        idempotency_key: 'pay-' + id,
+      })
+    )
+  );
+  expect(mocks.createInvoice).toHaveBeenCalledWith(
+    expect.objectContaining({ idempotency_key: id })
+  );
+  await waitFor(() => expect(mocks.historyReplace).toHaveBeenCalledWith('/billing'));
+  expect(localStorage.getItem(pendingKey)).toBe(earlier);
+  expect(localStorage.getItem(completionKey)).toBe('prior-completion');
+  expect(counter.issue).not.toHaveBeenCalled();
 });
 
 it('keeps expired stock out of a keyboard bill and ignores Enter while the input method is composing', async () => {
