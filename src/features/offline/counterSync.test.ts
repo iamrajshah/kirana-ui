@@ -1,7 +1,16 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Journal } from './counterJournal';
-import { useCounterSync } from './counterSync';
+import {
+  beginOnlineHandoff,
+  endOnlineHandoff,
+  finish,
+  prepare,
+  request,
+  resumeCounter,
+  updateCounterPreferences,
+  useCounterSync,
+} from './counterSync';
 
 const scenario = vi.hoisted(() => ({
   auth: {
@@ -29,6 +38,7 @@ vi.mock('@core/store', () => ({
 }));
 vi.mock('@core/api/apiSlice', () => ({
   apiSlice: {
+    util: { invalidateTags: (tags: string[]) => ({ tags }) },
     injectEndpoints: () => ({
       endpoints: { offlineCounterRequest: { initiate: (args: unknown) => args } },
     }),
@@ -38,6 +48,7 @@ vi.mock('./counterTranslations', () => ({ default: { t: (key: string) => key } }
 vi.mock('./counterVault', () => ({
   billingStorage: { getItem: () => scenario.workspace },
   unlockCounterVault: async () => {},
+  rememberCounterKey: vi.fn(),
   lockCounterVault() {},
   vaultReady: () => true,
 }));
@@ -112,4 +123,102 @@ it('reports an unreadable journal without retrying its failed read in the catch 
   } finally {
     window.removeEventListener('kirana-counter-unavailable', unavailable);
   }
+});
+
+it.each([
+  ['pending receipts', { acknowledged: 0 }],
+  ['unreconciled receipts', { reconciled: undefined }],
+  ['a recovery hold', { recoveryHold: true }],
+  ['a frozen ledger', { closing: true }],
+  ['a sync error', { error: 'reconciliation pending' }],
+  ['an active outage', { offlineSince: 1 }],
+  ['a missing grant', { snapshot: undefined }],
+] as const)('retains the journal when a handoff is blocked by %s', async (_reason, changes) => {
+  Object.assign(scenario.journal, { acknowledged: 1 }, changes);
+  const before = structuredClone(scenario.journal);
+  await expect(beginOnlineHandoff(before.id, 'grant', 'sale')).rejects.toThrow(
+    'Wait for saved receipts'
+  );
+  expect(scenario.journal).toEqual(before);
+  expect(scenario.send).not.toHaveBeenCalled();
+});
+
+it('allows only one online handoff for the grant and preserves the immutable intent', async () => {
+  const journal = scenario.journal;
+  journal.acknowledged = 1;
+  try {
+    await expect(beginOnlineHandoff(journal.id, 'grant', 'first')).resolves.toEqual({
+      id: 'grant',
+      seq: 1,
+    });
+    await expect(beginOnlineHandoff(journal.id, 'grant', 'second')).rejects.toThrow(
+      'already has an online handoff'
+    );
+    expect(journal).toMatchObject({ handoff: 'first', closing: true, acknowledged: 1 });
+  } finally {
+    endOnlineHandoff('grant');
+  }
+});
+
+it('keeps a lost finish frozen and archives it once the server acknowledges the same sequence', async () => {
+  const journal = scenario.journal;
+  const grant = journal.snapshot;
+  if (!grant) throw new Error('Missing test grant');
+  grant.products = [];
+  grant.customers = [];
+  journal.entries[0].lines = [];
+  journal.acknowledged = 1;
+  scenario.send.mockRejectedValueOnce(new Error('Lost acknowledgement')).mockResolvedValueOnce({});
+  await expect(finish(journal.id, true)).rejects.toThrow('Lost acknowledgement');
+  expect(journal).toMatchObject({
+    snapshot: { id: 'grant' },
+    paused: true,
+    closing: true,
+    acknowledged: 1,
+  });
+  await finish(journal.id);
+  expect(scenario.send.mock.calls).toEqual(
+    Array.from({ length: 2 }, () => [{ path: 'grant/finish', body: { seq: 1 } }])
+  );
+  expect(journal.snapshot).toBeUndefined();
+  expect(journal.archive).toHaveLength(1);
+  expect(journal.archive?.[0].entries[0].intent).toBe('issued-key');
+  expect(journal.entries).toEqual([]);
+  await resumeCounter(journal.id);
+  expect(journal.paused).toBeUndefined();
+});
+
+it.each([0, -1, 101, 1.5])(
+  'refuses an invalid offline allowance of %s before changing the journal',
+  async (units) => {
+    const before = structuredClone(scenario.journal);
+    await expect(updateCounterPreferences(before.id, units, true)).rejects.toThrow(
+      'offlineCounter.prepareOnline'
+    );
+    expect(scenario.journal).toEqual(before);
+  }
+);
+
+it('changes the offline allowance only after all saved receipts reconcile', async () => {
+  const journal = scenario.journal;
+  await expect(updateCounterPreferences(journal.id, 20, true)).rejects.toThrow(
+    'offlineCounter.syncReceipts'
+  );
+  expect(journal.preferences).toBeUndefined();
+  journal.acknowledged = journal.entries.length;
+  await updateCounterPreferences(journal.id, 20, true);
+  expect(journal).toMatchObject({
+    preferences: { units: 20, collectExisting: true },
+    closing: true,
+  });
+});
+
+it('rejects requests for another signed-in counter before contacting the API', async () => {
+  await expect(request('12/other/counter', 'status')).rejects.toThrow('original counter account');
+  expect(scenario.send).not.toHaveBeenCalled();
+});
+
+it('requires durable local storage before reserving offline stock', async () => {
+  await expect(prepare(scenario.journal.id, 2, false)).rejects.toThrow('durable offline billing');
+  expect(scenario.send).not.toHaveBeenCalled();
 });
