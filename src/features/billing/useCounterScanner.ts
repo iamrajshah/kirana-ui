@@ -35,6 +35,8 @@ class BarcodeFrame {
   private code = '';
   private lastKeyAt: number | undefined;
   private fastKeys = 0;
+  private fastPairs = 0;
+  private keyCount = 0;
   private looksLikeScan = false;
   private interrupted = false;
 
@@ -46,6 +48,8 @@ class BarcodeFrame {
     this.code = '';
     this.lastKeyAt = undefined;
     this.fastKeys = 0;
+    this.fastPairs = 0;
+    this.keyCount = 0;
     this.looksLikeScan = false;
     this.interrupted = false;
   }
@@ -62,7 +66,9 @@ class BarcodeFrame {
   append(key: string, at: number) {
     this.checkTiming(at);
     this.lastKeyAt = at;
+    this.keyCount++;
     this.fastKeys++;
+    if (this.fastKeys > 1) this.fastPairs++;
     if (this.fastKeys >= MIN_BARCODE_LENGTH) this.looksLikeScan = true;
     if (this.code.length === MAX_BARCODE_LENGTH) this.interrupted = true;
     if (!this.interrupted) this.code += key;
@@ -70,9 +76,11 @@ class BarcodeFrame {
 
   finish(at: number) {
     this.checkTiming(at);
-    const completed = this.looksLikeScan
-      ? { code: this.code, interrupted: this.interrupted }
-      : null;
+    // Two short, fast runs separated by a gap can still be one interrupted scanner frame.
+    const splitScan =
+      this.interrupted && this.keyCount >= MIN_BARCODE_LENGTH && this.fastPairs >= 2;
+    const completed =
+      this.looksLikeScan || splitScan ? { code: this.code, interrupted: this.interrupted } : null;
     this.reset();
     return completed;
   }

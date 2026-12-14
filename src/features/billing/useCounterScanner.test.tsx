@@ -175,3 +175,24 @@ it('accepts real Shift-generated uppercase codes and leaves ordinary slow typing
   expect(scanned.mock.calls).toEqual([['ABC-9']]);
   expect(interrupted).not.toHaveBeenCalled();
 });
+
+it.each(['Enter', 'Tab'])(
+  'consumes the %s terminator after two interrupted two-character bursts',
+  (key) => {
+    const scanned = vi.fn();
+    const interrupted = vi.fn();
+    renderHook(() => useCounterScanner(true, scanned, interrupted));
+    keydown(document, '1');
+    keydown(document, '2');
+    clock += 90;
+    keydown(document, '3');
+    keydown(document, '4');
+    const terminator = createEvent.keyDown(document, { key });
+    Object.defineProperty(terminator, 'timeStamp', { value: clock++ });
+    expect(fireEvent(document, terminator)).toBe(false);
+    expect(interrupted).toHaveBeenCalledOnce();
+    expect(scanned).not.toHaveBeenCalled();
+    scan('1234', key);
+    expect(scanned.mock.calls).toEqual([['1234']]);
+  }
+);

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { authApi } from './authApi';
 import { subscriptionApi } from './subscriptionApi';
 import { purchaseImportApi } from './purchaseImportApi';
@@ -37,6 +38,7 @@ const makeStore = () =>
 let store: ReturnType<typeof makeStore>;
 let respond: () => Response;
 beforeEach(() => {
+  vi.stubGlobal('localStorage', { getItem: () => null });
   store = makeStore();
   calls.length = 0;
   respond = () => Response.json({ success: true, data: { id: 'returned-id' } });
@@ -696,8 +698,9 @@ it('keeps requested renewal totals in paise and uploads the proof to that single
   expect(calls.at(-1)).toMatchObject({
     method: 'POST',
     path: '/subscription/renewals/renewal-one/proof',
-    body: expect.stringContaining('proof.pdf'),
+    body: expect.stringContaining('filename="proof.pdf"'),
   });
+  expect(calls.at(-1)?.body).toContain('sample proof');
 });
 
 it('scopes device lookup and revocation to the selected staff session and sends logout scope explicitly', async () => {
