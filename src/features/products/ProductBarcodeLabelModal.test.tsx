@@ -626,3 +626,76 @@ it('opens native label printing once and permits retry after cancellation', asyn
   await waitFor(() => expect((print as HTMLButtonElement).disabled).toBe(false));
   expect(native.print).toHaveBeenCalledOnce();
 });
+
+it('restores saved label switches and applies loose, packed and standard presets to the current item', () => {
+  localStorage.setItem(
+    'kirana_barcode_label_defaults_v1',
+    JSON.stringify({
+      showShopName: false,
+      showSku: 'yes',
+      batchNumber: 'OLD',
+    })
+  );
+  render(
+    <ProductBarcodeLabelModal
+      isOpen
+      shopName="Shop"
+      productName="Rice"
+      variant={{ ...variant, packaging: 'LOOSE' }}
+      onDismiss={vi.fn()}
+    />
+  );
+  const toggle = (name: string) =>
+    (screen.getByRole('checkbox', { name }) as HTMLInputElement).checked;
+  expect(toggle('products.showShopNameOnLabel')).toBe(false);
+  expect(toggle('products.showSkuOnLabel')).toBe(false);
+  expect((screen.getByLabelText('products.labelBatch') as HTMLInputElement).value).toBe('');
+  const preset = screen.getByRole('combobox');
+  fireEvent.click(preset);
+  fireEvent.click(
+    within(screen.getByRole('option', { name: 'products.presetLoose' })).getByRole('button')
+  );
+  expect(toggle('products.showSkuOnLabel')).toBe(true);
+  expect(toggle('products.showVariantOnLabel')).toBe(false);
+  expect((screen.getByLabelText('products.labelNetWeight') as HTMLInputElement).value).toBe('5 kg');
+  fireEvent.click(preset);
+  fireEvent.click(
+    within(screen.getByRole('option', { name: 'products.presetPacked' })).getByRole('button')
+  );
+  expect(toggle('products.showPackedOnLabel')).toBe(true);
+  expect(toggle('products.showExpiryOnLabel')).toBe(true);
+  const print = screen.getByRole('button', {
+    name: 'products.printBarcodeLabels:1',
+  }) as HTMLButtonElement;
+  expect(print.disabled).toBe(true);
+  fireEvent.click(preset);
+  fireEvent.click(
+    within(screen.getByRole('option', { name: 'products.presetStandard' })).getByRole('button')
+  );
+  expect(toggle('products.showExpiryOnLabel')).toBe(false);
+  expect(print.disabled).toBe(false);
+});
+
+it('lets a cashier retry the same barcode label when native PDF preparation fails', async () => {
+  native.enabled = true;
+  const blob = new Blob(['label']);
+  native.pdf.mockRejectedValueOnce(new Error('PDF unavailable')).mockResolvedValueOnce(blob);
+  native.print.mockResolvedValue(true);
+  render(
+    <ProductBarcodeLabelModal
+      isOpen
+      shopName="Shop"
+      productName="Rice"
+      variant={variant}
+      onDismiss={vi.fn()}
+    />
+  );
+  const print = screen.getByRole('button', { name: 'products.printBarcodeLabels:1' });
+  fireEvent.click(print);
+  expect(await screen.findByText('products.barcodePrintFailed')).toBeTruthy();
+  expect(native.print).not.toHaveBeenCalled();
+  fireEvent.click(print);
+  await waitFor(() =>
+    expect(native.print).toHaveBeenCalledWith(blob, 'products.barcodeLabelTitle')
+  );
+});
