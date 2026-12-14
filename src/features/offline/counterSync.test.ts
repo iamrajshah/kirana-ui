@@ -203,6 +203,71 @@ it.each([0, -1, 101, 1.5])(
   }
 );
 
+it.each([
+  { name: 'a missing grant', patch: { snapshot: undefined } },
+  { name: 'pending reconciliation', patch: { reconciled: undefined } },
+  { name: 'a reconciliation error', patch: { error: 'totals differ' } },
+  { name: 'an active outage', patch: { offlineSince: 1 } },
+])('keeps the journal intact during $name', async ({ patch }) => {
+  const journal = Object.assign(scenario.journal, { acknowledged: 1 }, patch);
+  const saved = structuredClone(journal);
+  await expect(updateCounterPreferences(journal.id, 4, true)).rejects.toThrow(
+    'offlineCounter.syncReceipts'
+  );
+  await expect(finish(journal.id, true)).rejects.toThrow('Sync every receipt');
+  expect(journal).toEqual(saved);
+  expect(scenario.send).not.toHaveBeenCalled();
+});
+
+it('archives only recent receipts and the product and buyer facts required to reprint them', async () => {
+  const journal = scenario.journal;
+  const grant = journal.snapshot!;
+  const product = {
+    id: 'rice',
+    name: 'Rice',
+    sku: null,
+    barcodes: [],
+    price: 2500,
+    mrp: null,
+    gst: 0,
+    hsn: null,
+    unit: null,
+    quantity: 2,
+  };
+  const buyer = { id: 'buyer', name: 'Buyer', balance: 0, state_code: null, gstin: null };
+  grant.products = [product, { ...product, id: 'unused' }];
+  grant.customers = [buyer, { ...buyer, id: 'unused' }];
+  grant.debts = [{ number: 'old-credit', customerId: buyer.id, due: 500 }];
+  grant.ledger = [{ customerId: buyer.id, at: Date.now(), amount: 500, description: 'Opening' }];
+  const old = { ...grant, id: 'expired', expires: Date.now() - 31 * 86400000 };
+  journal.archive = [
+    { snapshot: old, entries: [] },
+    { snapshot: { ...grant, id: 'recent' }, entries: [] },
+  ];
+  journal.entries = [
+    {
+      seq: 1,
+      at: Date.now(),
+      intent: 'receipt-1',
+      lines: [{ id: product.id, quantity: 1 }],
+      customer: buyer.id,
+      cash: 0,
+      total: 2500,
+      collectInvoice: null,
+    },
+  ];
+  journal.acknowledged = 1;
+  scenario.send.mockResolvedValueOnce({});
+  await finish(journal.id, true);
+  expect(journal.archive?.map(({ snapshot }) => snapshot.id)).toEqual(['recent', 'grant']);
+  expect(journal.archive?.[1]).toMatchObject({
+    snapshot: { products: [product], customers: [buyer], debts: [], ledger: [] },
+    entries: [{ intent: 'receipt-1', total: 2500 }],
+  });
+  expect(journal.snapshot).toBeUndefined();
+  expect(journal.paused).toBe(true);
+});
+
 it('changes the offline allowance only after all saved receipts reconcile', async () => {
   const journal = scenario.journal;
   await expect(updateCounterPreferences(journal.id, 20, true)).rejects.toThrow(
