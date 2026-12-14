@@ -29,13 +29,22 @@ vi.mock('@components', () => ({
   Input: ({
     label,
     value,
+    onEnter,
     onChange,
   }: {
     label: string;
     value: string;
+    onEnter?: () => void;
     onChange: (value: string) => void;
   }) => (
-    <input aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} />
+    <input
+      aria-label={label}
+      value={value}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') onEnter?.();
+      }}
+      onChange={(event) => onChange(event.target.value)}
+    />
   ),
   Select: () => <select />,
   Loading: () => null,
@@ -226,6 +235,66 @@ describe('AddProductBarcodePage GST quantity facts', () => {
           uqcQuantityFactor: 5,
           purchasePrice: 240,
         }),
+      })
+    );
+  });
+
+  it('registers the reviewed barcode after keyboard entry and keeps the cashier’s tax override', async () => {
+    state.categories = [
+      { id: 3, name: 'Grains', is_active: true, default_hsn_code: '1006', default_gst_percent: 5 },
+      { id: 7, name: 'Spices', is_active: true, default_hsn_code: '0904', default_gst_percent: 12 },
+    ];
+    render(<AddProductBarcodePage />);
+    const change = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const barcode = screen.getByLabelText('foundation.barcode.barcode');
+    change('foundation.barcode.barcode', '  ');
+    fireEvent.keyDown(barcode, { key: 'Enter' });
+    expect(state.lookupBarcode).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'foundation.barcode.check' }));
+    expect(await screen.findByText('foundation.barcode.pleaseEnter')).toBeTruthy();
+    change('foundation.barcode.barcode', ' 00123456 ');
+    fireEvent.keyDown(barcode, { key: 'Enter' });
+    await screen.findByText('foundation.barcode.createNew');
+    expect(state.lookupBarcode).toHaveBeenCalledWith('00123456');
+
+    const category = screen.getByRole('combobox', { name: 'products.category *' });
+    fireEvent.focus(category);
+    fireEvent.change(category, { target: { value: 'Grains' } });
+    fireEvent.keyDown(category, { key: 'Enter' });
+    expect((screen.getByLabelText('taxFields.hsnCode') as HTMLInputElement).value).toBe('1006');
+    change('taxFields.hsnCode', '1001');
+    fireEvent.focus(category);
+    fireEvent.change(category, { target: { value: 'Spices' } });
+    fireEvent.keyDown(category, { key: 'Enter' });
+    expect((screen.getByLabelText('taxFields.hsnCode') as HTMLInputElement).value).toBe('1001');
+    expect((screen.getByLabelText('products.gstLabel') as HTMLInputElement).value).toBe('12');
+
+    change('foundation.barcode.masterName *', 'Cumin');
+    change('products.productName *', 'Cumin pouch');
+    change('products.brand', 'Merchant');
+    change('products.sku', 'C-100');
+    change('foundation.barcode.unit', 'g');
+    change('foundation.barcode.unitValue', '100');
+    change('taxFields.unitLabel', 'pouch');
+    change('products.mrpPriceLabel', '12');
+    change('products.sellingPriceLabel', '10');
+    change('foundation.barcode.initialQuantity *', '0');
+    fireEvent.click(screen.getByRole('button', { name: 'products.createProductButton' }));
+    await waitFor(() => expect(state.createProduct).toHaveBeenCalledOnce());
+    expect(state.createProduct).toHaveBeenCalledWith(
+      expect.objectContaining({
+        barcode: '00123456',
+        productMaster: { name: 'Cumin', brand: 'Merchant', categoryName: 'Spices' },
+        product: { name: 'Cumin pouch', categoryId: 7, hsnCode: '1001' },
+        variant: expect.objectContaining({
+          sku: 'C-100',
+          gstPercent: 12,
+          unit: 'g',
+          unitValue: 100,
+          unitLabel: 'pouch',
+        }),
+        inventory: { quantity: 0 },
       })
     );
   });

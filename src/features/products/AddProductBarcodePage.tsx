@@ -246,7 +246,7 @@ export const AddProductBarcodePage: React.FC = () => {
 
     try {
       const payload = {
-        barcode,
+        barcode: barcode.trim(),
         productMaster: {
           name: productMasterName,
           brand: brand || null,
