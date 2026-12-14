@@ -97,6 +97,19 @@ function editingField(event: KeyboardEvent) {
     );
 }
 
+function captureBlocked(event: KeyboardEvent, checkOverlay: boolean) {
+  return (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    editingField(event) ||
+    document.visibilityState === 'hidden' ||
+    (checkOverlay && hasActiveOverlay())
+  );
+}
+
 // A gap invalidates the complete frame until its terminator. A surviving suffix may identify another SKU.
 export const useCounterScanner = (
   enabled: boolean,
@@ -112,29 +125,21 @@ export const useCounterScanner = (
     const interrupt = () => frame.interrupt();
     const keydown = (event: KeyboardEvent) => {
       const terminator = event.key === 'Enter' || event.key === 'Tab';
-      const blocked =
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        editingField(event) ||
-        document.visibilityState === 'hidden' ||
-        ((!frame.active || terminator) && hasActiveOverlay());
-      if (blocked) {
+      if (captureBlocked(event, !frame.active || terminator)) {
         if (terminator) frame.reset();
         else interrupt();
         return;
       }
       if (terminator) {
         const result = frame.finish(event.timeStamp);
-        if (result) {
-          event.preventDefault();
-          event.stopPropagation();
-          if (result.interrupted) callbacks.current.onInterrupted?.();
-          else callbacks.current.onScan(result.code);
-        }
-      } else if (event.key === 'Shift') {
+        if (!result) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (result.interrupted) callbacks.current.onInterrupted?.();
+        else callbacks.current.onScan(result.code);
+        return;
+      }
+      if (event.key === 'Shift') {
         // Real keyboard scanners may press Shift to produce uppercase letters or punctuation.
         return;
       } else if (event.key.length === 1 && !event.repeat) {

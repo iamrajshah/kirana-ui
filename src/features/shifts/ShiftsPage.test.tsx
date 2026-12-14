@@ -174,3 +174,30 @@ describe('ShiftsPage amount validation', () => {
     );
   });
 });
+
+it('requires a variance note for a short drawer and retains the count if closing fails', async () => {
+  mocks.currentQuery.mockReturnValue({
+    data: { data: activeShift },
+    refetch: mocks.refetchCurrent,
+  });
+  mocks.closeUnwrap.mockRejectedValueOnce({ data: { message: 'Drawer changed' } });
+  render(<ShiftsPage />);
+  const cash = screen.getByLabelText('shifts.countedCash');
+  fireEvent.change(cash, { target: { value: '985.25' } });
+  const close = screen.getByRole('button', { name: 'shifts.closeShift' });
+  expect(close).toHaveProperty('disabled', true);
+  fireEvent.change(screen.getByLabelText('shifts.closingNoteRequired'), {
+    target: { value: 'Cash recounted at counter' },
+  });
+  fireEvent.click(close);
+  await waitFor(() =>
+    expect(mocks.closeShift).toHaveBeenCalledWith({
+      id: '12',
+      counted_cash: 985.25,
+      closing_note: 'Cash recounted at counter',
+    })
+  );
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Drawer changed');
+  expect(cash).toHaveProperty('value', '985.25');
+  expect(mocks.refetchCurrent).not.toHaveBeenCalled();
+});
