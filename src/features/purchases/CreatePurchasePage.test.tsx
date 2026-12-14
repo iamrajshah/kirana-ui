@@ -475,9 +475,13 @@ it('rejects invalid batch dates and pack labels together and submits the correct
 });
 
 it('keeps repeated keyboard selections while cost is loading and prices the received units once', async () => {
-  const cost = Promise.withResolvers<{ data: { variant_id: string; purchase_price: number }[] }>();
+  type CostResult = { data: { variant_id: string; purchase_price: number }[] };
+  let finishCost!: (result: CostResult) => void;
+  const pendingCost = new Promise<CostResult>((resolve) => {
+    finishCost = resolve;
+  });
   state.loadPurchaseCosts.mockClear();
-  state.loadPurchaseCosts.mockReturnValueOnce({ unwrap: () => cost.promise });
+  state.loadPurchaseCosts.mockReturnValueOnce({ unwrap: () => pendingCost });
   render(<CreatePurchasePage />);
   fireEvent.click(screen.getByRole('button', { name: 'purchases.selectSupplierButton' }));
   fireEvent.click(screen.getByRole('button', { name: /Gemini Oils/ }));
@@ -494,7 +498,7 @@ it('keeps repeated keyboard selections while cost is loading and prices the rece
   key(' ');
   key('Enter');
   expect(state.loadPurchaseCosts).toHaveBeenCalledTimes(1);
-  await act(async () => cost.resolve({ data: [{ variant_id: '1', purchase_price: 36.5 }] }));
+  await act(async () => finishCost({ data: [{ variant_id: '1', purchase_price: 36.5 }] }));
   const price = await screen.findByRole('spinbutton', { name: /Salt purchases.unitPrice/ });
   expect((price as HTMLInputElement).value).toBe('36.5');
   key(' ');
