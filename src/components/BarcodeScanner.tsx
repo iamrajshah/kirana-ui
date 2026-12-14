@@ -19,7 +19,7 @@ interface CameraSession {
 let activeCamera: CameraSession | undefined;
 
 function releaseCamera(session: CameraSession) {
-  if (session.cleanup) return session.cleanup;
+  if (session.cleanup !== undefined) return session.cleanup;
   session.cancelled = true;
   document.body.classList.remove('scanner-active');
   session.cleanup = Promise.resolve().then(async () => {
@@ -105,7 +105,8 @@ export const BarcodeScannerComponent: React.FC<BarcodeScannerComponentProps> = (
 
   const startScan = async () => {
     if (!isMobile || ownSession.current) return;
-    if (activeCamera?.cleanup) await activeCamera.cleanup;
+    const pendingCleanup = activeCamera?.cleanup;
+    if (pendingCleanup !== undefined) await pendingCleanup;
     if (!isMountedRef.current || activeCamera) return;
     const session: CameraSession = { cancelled: false, nativeStarted: false };
     ownSession.current = session;

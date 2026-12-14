@@ -523,6 +523,7 @@ function fixtureFor(path) {
         const language = p.locator('input[role=combobox]').first();
         await language.click();
         await language.fill(label);
+        await p.getByRole('option', { name: label, exact: true }).waitFor();
         await language.press('Enter');
         await p.waitForFunction((code) => localStorage.getItem('i18nextLng') === code, code);
       }

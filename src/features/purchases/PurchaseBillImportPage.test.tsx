@@ -938,3 +938,50 @@ it.each(['acknowledged', 'uncertain'])(
     );
   }
 );
+
+it.each(['invalid-json', 'old-version', 'storage-unavailable'])(
+  'recovers the server bill and discards it without creating a purchase when local recovery is %s',
+  async (condition) => {
+    const key = 'kirana.purchase-import-draft:tenant-1:user-1';
+    window.history.replaceState({}, '', '/purchases/import-bill?draftId=server-only');
+    sessionStorage.setItem(
+      key,
+      condition === 'invalid-json' ? '{' : JSON.stringify({ version: 0 })
+    );
+    const storage =
+      condition === 'storage-unavailable'
+        ? vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new Error('Storage unavailable');
+          })
+        : undefined;
+    try {
+      state.recoveryData = { ...fileResult('server-only').data, warnings: undefined };
+      const view = render(<PurchaseBillImportPage />);
+      expect(await screen.findByText('server-only')).toBeTruthy();
+      expect(screen.getByText('purchaseImport.recoveredHeading')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'purchaseImport.discardRecovery' }));
+      expect(screen.queryByText('server-only')).toBeNull();
+      expect(state.replace).toHaveBeenLastCalledWith('/purchases/import-bill');
+      expect(state.confirm).not.toHaveBeenCalled();
+      expect(view.container.querySelectorAll('input[type=file]')).toHaveLength(2);
+    } finally {
+      storage?.mockRestore();
+    }
+  }
+);
+
+it('allows a failed URL draft lookup to be discarded before a replacement bill is selected', async () => {
+  window.history.replaceState({}, '', '/purchases/import-bill?draftId=missing');
+  state.recoveryError = true;
+  state.extract.mockReturnValue({ unwrap: async () => fileResult('replacement') });
+  const view = render(<PurchaseBillImportPage />);
+  expect((await screen.findByRole('alert')).textContent).toContain('purchaseImport.recoveryFailed');
+  fireEvent.click(screen.getByRole('button', { name: 'purchaseImport.discardRecovery' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  chooseFile(
+    view.container.querySelectorAll('input[type=file]')[1],
+    new File(['saved'], 'new.pdf', { type: 'application/pdf' })
+  );
+  expect(await screen.findByText('replacement')).toBeTruthy();
+  expect(state.confirm).not.toHaveBeenCalled();
+});
