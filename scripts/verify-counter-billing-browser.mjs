@@ -87,6 +87,39 @@ try {
     afterClean,
     pass: Number(afterClean) === Number(beforeInterrupted) + 1,
   });
+  const labelPage = await browser.newPage();
+  await labelPage.goto(base + '/tests/browser/label-gallery.html');
+  const label = labelPage.locator('.barcode-label-preview .store-barcode-svg');
+  await label.waitFor();
+  const storeCode = await label.locator('text').textContent();
+  await labelPage.close();
+  await page.bringToFront();
+  await page.keyboard.type(storeCode, { delay: 8 });
+  await page.keyboard.press('Enter');
+  const storeQuantity = await quantityFields.nth(2).inputValue();
+  results.push({
+    scenario: 'Store label matches only its assigned product',
+    pass: storeQuantity === '2' && (await quantityFields.nth(3).inputValue()) === '1',
+  });
+  await page.keyboard.type(storeCode.slice(0, -6));
+  await new Promise((resolve) => setTimeout(resolve, 160));
+  await page.keyboard.type(storeCode.slice(-6));
+  await page.keyboard.press('Tab');
+  results.push({
+    scenario: 'Interrupted store label cannot add either the full item or its suffix',
+    pass:
+      (await quantityFields.nth(2).inputValue()) === storeQuantity &&
+      (await quantityFields.nth(3).inputValue()) === '1' &&
+      Number(await warning.textContent()) === warnings + 1,
+  });
+  await page.keyboard.type(storeCode);
+  await page.keyboard.press('Tab');
+  results.push({
+    scenario: 'Clean store label rescan adds exactly one unit',
+    pass:
+      (await quantityFields.nth(2).inputValue()) === '3' &&
+      (await quantityFields.nth(3).inputValue()) === '1',
+  });
   await page.close();
 } finally {
   await browser.close();

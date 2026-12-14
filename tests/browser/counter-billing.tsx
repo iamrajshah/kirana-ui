@@ -21,6 +21,8 @@ const initial = Array.from({ length: 120 }, (_, i) => ({
 const variantByBarcode = new Map([
   ['8901234567890', '0'],
   ['567890', '1'],
+  ['2001173897723', '2'],
+  ['897723', '3'],
 ]);
 function App() {
   const [items, setItems] = useState(initial);
