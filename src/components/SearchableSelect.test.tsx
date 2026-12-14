@@ -187,6 +187,42 @@ it('keeps a visible modal choice attached during focus scrolling and closes it o
   expect(screen.queryByRole('listbox')).toBeNull();
 });
 
+it('keeps the language picker usable while the Ionic page scrolls to the focused input', () => {
+  const changeLanguage = vi.fn();
+  render(
+    React.createElement(
+      'ion-content',
+      null,
+      <SearchableSelect
+        label="Language"
+        value="en"
+        onChange={changeLanguage}
+        options={[
+          { value: 'en', label: 'English' },
+          { value: 'hi', label: 'हिंदी' },
+        ]}
+      />
+    )
+  );
+  const field = screen.getByRole('combobox');
+  const content = field.closest('ion-content')!;
+  vi.spyOn(content, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 80, 390, 500));
+  const bounds = vi
+    .spyOn(field, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(25, 320, 290, 45));
+  fireEvent.focus(field);
+  bounds.mockReturnValue(new DOMRect(25, 240, 290, 45));
+  fireEvent.scroll(window);
+  fireEvent.change(field, { target: { value: 'हिंदी' } });
+  expect(screen.getByRole('option', { name: 'हिंदी' })).toBeTruthy();
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(changeLanguage).toHaveBeenCalledWith('hi');
+  fireEvent.click(field);
+  bounds.mockReturnValue(new DOMRect(25, 590, 290, 45));
+  fireEvent.scroll(window);
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
 it('opens above a low field and keeps the keyboard highlight in view in either direction', () => {
   const choose = vi.fn();
   render(

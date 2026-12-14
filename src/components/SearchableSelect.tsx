@@ -72,12 +72,13 @@ export function SearchableSelect<T extends string | readonly string[]>({
     const input = inputRef.current;
     if (!input) return;
     setPosition(menuPosition(input.getBoundingClientRect()));
-    const modal = input.closest('ion-modal,[role="dialog"]');
+    const content = input.closest('ion-content');
+    const scrollBoundary = input.closest('ion-modal,[role="dialog"]') ?? content;
     const closeOnScroll = (event: Event) => {
       if (event.target instanceof Node && popupRef.current?.contains(event.target)) return;
-      if (modal) {
+      if (scrollBoundary) {
         const anchor = input.getBoundingClientRect();
-        const bounds = modal.getBoundingClientRect();
+        const bounds = scrollBoundary.getBoundingClientRect();
         if (
           anchor.bottom > Math.max(0, bounds.top) &&
           anchor.top < Math.min(window.innerHeight, bounds.bottom)
@@ -107,7 +108,6 @@ export function SearchableSelect<T extends string | readonly string[]>({
     });
     if (page)
       observer.observe(page, { attributes: true, attributeFilter: ['class', 'aria-hidden'] });
-    const content = input.closest('ion-content');
     let disposed = false;
     let scrollElement: HTMLElement | undefined;
     if (content?.getScrollElement)
