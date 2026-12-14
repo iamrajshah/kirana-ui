@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BarcodeScannerComponent } from './BarcodeScanner';
 
 const scannerMocks = vi.hoisted(() => ({
+  isPlatform: vi.fn(() => true),
   checkPermission: vi.fn(),
   prepare: vi.fn(),
   hideBackground: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock('react-i18next', () => ({
 vi.mock('ionicons/icons', () => ({ camera: 'camera' }));
 
 vi.mock('@ionic/react', () => ({
-  isPlatform: () => true,
+  isPlatform: scannerMocks.isPlatform,
   IonIcon: () => null,
   IonButton: ({
     children,
@@ -165,3 +166,69 @@ it.each([
     expect(scannerMocks.prepare).not.toHaveBeenCalled();
   }
 );
+
+it('leaves the desktop barcode workflow to the keyboard without opening the camera', async () => {
+  scannerMocks.isPlatform.mockReturnValueOnce(false);
+  render(<BarcodeScannerComponent onScan={vi.fn()} />);
+  expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
+  expect(scannerMocks.checkPermission).not.toHaveBeenCalled();
+});
+it('ignores a permission grant after cancellation and admits the next scan', async () => {
+  const pending = deferred<{ granted: boolean }>();
+  scannerMocks.checkPermission
+    .mockResolvedValueOnce({ neverAsked: true })
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue({ granted: true });
+  const onScan = vi.fn();
+  render(<BarcodeScannerComponent onScan={onScan} />);
+  fireEvent.click(screen.getByRole('button', { name: 'foundation.barcode.startCamera' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'foundation.barcode.cancelScan' }));
+  await act(async () => pending.resolve({ granted: true }));
+  expect(scannerMocks.prepare).not.toHaveBeenCalled();
+  scannerMocks.startScan.mockResolvedValue({ hasContent: true, content: 'fresh' });
+  fireEvent.click(await screen.findByRole('button', { name: 'foundation.barcode.startCamera' }));
+  await waitFor(() => expect(onScan.mock.calls).toEqual([['fresh']]));
+});
+it('waits for a cancelled camera to fully stop before starting on the next screen', async () => {
+  const stop = deferred<void>();
+  const oldRead = deferred<{ hasContent: boolean; content: string }>();
+  scannerMocks.checkPermission.mockResolvedValue({ granted: true });
+  scannerMocks.startScan
+    .mockReturnValueOnce(oldRead.promise)
+    .mockResolvedValue({ hasContent: true, content: 'new' });
+  scannerMocks.stopScan.mockReturnValueOnce(stop.promise);
+  const oldScan = vi.fn(),
+    newScan = vi.fn();
+  const first = render(<BarcodeScannerComponent onScan={oldScan} />);
+  fireEvent.click(screen.getByRole('button', { name: 'foundation.barcode.startCamera' }));
+  await waitFor(() => expect(scannerMocks.startScan).toHaveBeenCalledOnce());
+  first.unmount();
+  render(<BarcodeScannerComponent onScan={newScan} />);
+  fireEvent.click(screen.getByRole('button', { name: 'foundation.barcode.startCamera' }));
+  await waitFor(() => expect(scannerMocks.stopScan).toHaveBeenCalledOnce());
+  expect(scannerMocks.startScan).toHaveBeenCalledTimes(1);
+  await act(async () => stop.resolve());
+  await waitFor(() => expect(newScan.mock.calls).toEqual([['new']]));
+  await act(async () => oldRead.resolve({ hasContent: true, content: 'stale' }));
+  expect(oldScan).not.toHaveBeenCalled();
+});
+it.each([
+  [new Error('camera busy'), 'camera busy'],
+  ['native error', 'foundation.barcode.scanFailed'],
+])('makes the scanner available again after a plugin error', async (error, message) => {
+  scannerMocks.checkPermission.mockResolvedValue({ granted: true });
+  scannerMocks.startScan.mockRejectedValueOnce(error);
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    const onError = vi.fn(),
+      onScan = vi.fn();
+    render(<BarcodeScannerComponent onScan={onScan} onError={onError} />);
+    fireEvent.click(screen.getByRole('button', { name: 'foundation.barcode.startCamera' }));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(message));
+    const start = await screen.findByRole('button', { name: 'foundation.barcode.startCamera' });
+    expect((start as HTMLButtonElement).disabled).toBe(false);
+    expect(onScan).not.toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+  }
+});

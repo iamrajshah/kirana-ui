@@ -985,3 +985,74 @@ it('allows a failed URL draft lookup to be discarded before a replacement bill i
   expect(await screen.findByText('replacement')).toBeTruthy();
   expect(state.confirm).not.toHaveBeenCalled();
 });
+
+it('requires reviewed pack sizes, valid batch dates and a payment within the imported amount', async () => {
+  const result = fileResult('SPICE-22');
+  state.extract.mockReturnValue({ unwrap: async () => result });
+  state.confirm.mockReturnValue({ unwrap: async () => ({ data: { purchase: { id: '21' } } }) });
+  const view = render(<PurchaseBillImportPage />);
+  chooseFile(
+    view.container.querySelectorAll('input[type=file]')[0],
+    new File(['invoice'], 'supplier.pdf', { type: 'application/pdf' })
+  );
+  await screen.findByText('SPICE-22');
+  const set = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const review = screen.getByLabelText('purchaseImport.confirmReview') as HTMLInputElement;
+  const confirm = screen.getByRole('button', {
+    name: 'purchaseImport.confirmPurchase',
+  }) as HTMLButtonElement;
+  set('purchaseImport.purchaseMode', 'PACK');
+  set('purchaseImport.packLabel', ' ');
+  fireEvent.click(review);
+  expect(confirm.disabled).toBe(true);
+  set('purchaseImport.packLabel', ' Carton ');
+  fireEvent.change(screen.getByRole('spinbutton', { name: /purchaseImport.unitsPerPack/ }), {
+    target: { value: '8' },
+  });
+  set('expiry.batch', ' LOT-21 ');
+  set('expiry.manufacturingDate', '2099-04-15');
+  set('expiry.expiryDate', '2099-04-01');
+  fireEvent.click(review);
+  expect(confirm.disabled).toBe(true);
+  set('expiry.expiryDate', '2099-05-01');
+  set('purchases.paymentAmountLabel', '25');
+  fireEvent.click(review);
+  expect(confirm.disabled).toBe(true);
+  expect(state.confirm).not.toHaveBeenCalled();
+  set('purchases.paymentAmountLabel', '12');
+  set('purchases.paymentModeLabel', 'UPI');
+  fireEvent.click(review);
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(state.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        payment_amount: 12,
+        payment_mode: 'UPI',
+        items: [
+          expect.objectContaining({
+            variant_id: 12,
+            quantity: 1,
+            unit_price: 24,
+            units_per_purchase_unit: 8,
+            purchase_unit_label: 'Carton',
+            batch_number: 'LOT-21',
+            manufacturing_date: '2099-04-15',
+            expiry_date: '2099-05-01',
+          }),
+        ],
+      })
+    )
+  );
+});
+it('keeps unsupported files out of supplier-bill extraction', async () => {
+  const view = render(<PurchaseBillImportPage />);
+  chooseFile(
+    view.container.querySelectorAll('input[type=file]')[0],
+    new File(['spreadsheet'], 'supply.csv', { type: 'text/csv' })
+  );
+  expect(await screen.findByText('purchaseImport.unsupportedFile')).toBeTruthy();
+  expect(state.extract).not.toHaveBeenCalled();
+  expect(state.ocr).not.toHaveBeenCalled();
+});

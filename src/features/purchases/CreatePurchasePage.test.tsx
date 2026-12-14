@@ -44,7 +44,7 @@ vi.mock('@core/hooks', () => ({
   useAppSelector: () => ({
     roles: ['OWNER'],
     state: 'ACTIVE',
-    entitlements: ['LIVE_MARGIN_PREVIEW'],
+    entitlements: ['LIVE_MARGIN_PREVIEW', 'INVENTORY', 'PRODUCTS', 'EXPIRY_TRACKING'],
     featureRoles: { LIVE_MARGIN_PREVIEW: ['OWNER'] },
   }),
 }));
@@ -95,6 +95,7 @@ vi.mock('../../core/api/productApi', () => {
         gst_percent: 18,
         hsn_code: '2501',
       },
+      { id: '2', product_id: '4', product_name: 'Saffron', sku: 'SAF', price: 80 },
     ],
   };
   return {
@@ -200,7 +201,7 @@ vi.mock('ionicons/icons', () => ({
 
 const selectSalt = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'search test product' }));
-  fireEvent.click(screen.getByRole('button', { name: /Salt/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Salt SALT-1 ₹50' }));
   await screen.findByRole('spinbutton', { name: /Salt purchases.unitPrice/ });
 };
 
@@ -404,4 +405,71 @@ it('finds a supplier outside the first page, preserves the selected firm after s
   } finally {
     state.supplierPage.mockReset();
   }
+});
+
+it('keeps pack prices, quantity and tax edits confined to the selected purchase line', async () => {
+  render(<CreatePurchasePage />);
+  await selectSalt();
+  fireEvent.click(screen.getByRole('button', { name: 'search test product' }));
+  fireEvent.click(screen.getByRole('button', { name: /Saffron/ }));
+  const saffron = await screen.findByLabelText('Saffron purchases.unitPrice');
+  const mode = screen.getByRole('combobox', { name: 'Salt purchases.enteredAs' });
+  selectTestChoice(mode, 'PACK');
+  fireEvent.change(screen.getByLabelText('Salt purchases.unitsPerPack'), { target: { value: '' } });
+  expect((screen.getByLabelText('Salt purchases.unitsPerPack') as HTMLInputElement).value).toBe(
+    '2'
+  );
+  fireEvent.change(screen.getByLabelText('Salt purchases.pricePerPack'), {
+    target: { value: '95' },
+  });
+  selectTestChoice(mode, 'UNIT');
+  expect((screen.getByLabelText('Salt purchases.unitPrice') as HTMLInputElement).value).toBe(
+    '47.5'
+  );
+  expect((saffron as HTMLInputElement).value).toBe('80');
+  await selectSalt();
+  expect(screen.getByText(/purchases.totalAmount/).textContent).toContain('₹175');
+});
+
+it('rejects invalid batch dates and pack labels together and submits the corrected receipt', async () => {
+  render(<CreatePurchasePage />);
+  fireEvent.click(screen.getByRole('button', { name: 'purchases.selectSupplierButton' }));
+  fireEvent.click(screen.getByRole('button', { name: /Gemini Oils/ }));
+  fireEvent.change(screen.getByLabelText('purchases.invoiceNumberLabel'), {
+    target: { value: 'PACK-22' },
+  });
+  await selectSalt();
+  selectTestChoice(screen.getByLabelText('Salt purchases.enteredAs'), 'PACK');
+  const label = screen.getByLabelText('Salt purchases.packLabel');
+  const expiry = screen.getByLabelText('expiry.expiryDate');
+  const made = screen.getByLabelText('expiry.manufacturingDate');
+  const create = screen.getByRole('button', { name: 'purchases.createPurchaseButton' });
+  fireEvent.change(label, { target: { value: ' ' } });
+  fireEvent.change(screen.getByLabelText('expiry.batch'), { target: { value: ' B22 ' } });
+  fireEvent.change(made, { target: { value: '2025-05-02' } });
+  fireEvent.change(expiry, { target: { value: '2025-05-01' } });
+  fireEvent.click(create);
+  for (const field of [label, made, expiry])
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+  expect(state.createPurchase).not.toHaveBeenCalled();
+  fireEvent.change(label, { target: { value: ' Case ' } });
+  fireEvent.change(expiry, { target: { value: '2099-05-01' } });
+  fireEvent.click(create);
+  await vi.waitFor(() =>
+    expect(state.createPurchase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        items: [
+          expect.objectContaining({
+            variant_id: 1,
+            purchase_unit_label: 'Case',
+            units_per_purchase_unit: 20,
+            unit_price: 800,
+            batch_number: 'B22',
+            manufacturing_date: '2025-05-02',
+            expiry_date: '2099-05-01',
+          }),
+        ],
+      })
+    )
+  );
 });

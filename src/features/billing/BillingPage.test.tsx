@@ -2243,3 +2243,69 @@ it('keeps sales locked while the offline vault opens and offers a separate onlin
   expect(mocks.createInvoice).not.toHaveBeenCalled();
   browserOnline.mockRestore();
 });
+
+it('keeps expired stock out of a keyboard bill and ignores Enter while the input method is composing', async () => {
+  mocks.search = '';
+  mocks.catalog = [
+    {
+      id: 'oil',
+      product_id: '1',
+      product_name: 'Oil',
+      price: 20,
+      sku: 'OIL',
+      available_quantity: 5,
+      saleable_quantity: 0,
+    },
+    {
+      id: 'rice',
+      product_id: '2',
+      product_name: 'Rice',
+      price: 42,
+      sku: 'RICE',
+      available_quantity: 2,
+    },
+  ];
+  render(<BillingPage />);
+  const search = screen.getByLabelText('billing.searchProductPlaceholder');
+  fireEvent.keyDown(search, { key: 'ArrowUp' });
+  expect(screen.getByText('billing.expiredStockBlocked')).toBeTruthy();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(screen.queryByLabelText('billing.quantityFor Oil')).toBeNull();
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  fireEvent.keyDown(search, { key: 'Enter', isComposing: true });
+  expect(screen.queryByLabelText('billing.quantityFor Rice')).toBeNull();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(await screen.findByLabelText('billing.quantityFor Rice')).toBeTruthy();
+  fireEvent.keyDown(search, { key: 'ArrowUp' });
+  fireEvent.keyDown(search, { key: 'Escape' });
+  expect((search as HTMLInputElement).value).toBe('');
+  expect(mocks.createInvoice).not.toHaveBeenCalled();
+});
+
+it('lets a cashier cancel customer selection and attach a highlighted customer using only keys', async () => {
+  mocks.search = '';
+  mocks.customerSearchData = {
+    data: [
+      { id: '51', name: 'Asha', phone: '9000000051', credit_balance: 0 },
+      { id: '52', name: 'Bina', phone: '9000000052', credit_balance: 0 },
+    ],
+  };
+  render(<BillingPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'billing.attachCustomer' }));
+  let field = screen.getByLabelText('billing.searchCustomerPlaceholder');
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect(screen.queryByLabelText('billing.searchCustomerPlaceholder')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'billing.attachCustomer' }));
+  field = screen.getByLabelText('billing.searchCustomerPlaceholder');
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(screen.getByLabelText('billing.searchCustomerPlaceholder')).toBeTruthy();
+  fireEvent.keyDown(field, { key: 'ArrowDown' });
+  fireEvent.keyDown(field, { key: 'ArrowUp' });
+  fireEvent.keyDown(field, { key: 'ArrowDown' });
+  fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+  expect(screen.getByLabelText('billing.searchCustomerPlaceholder')).toBeTruthy();
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(screen.queryByLabelText('billing.searchCustomerPlaceholder')).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Bina (9000000052)' })).toBeTruthy();
+  expect(mocks.createInvoice).not.toHaveBeenCalled();
+});
