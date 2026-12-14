@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   goBack: vi.fn(),
   scanner: vi.fn(),
   categories: [] as unknown[],
+  mobile: false,
   push: vi.fn(),
 }));
 
@@ -72,7 +73,30 @@ vi.mock('@components', () => ({
       <button onClick={onUpdateInventory}>Update matched stock</button>
     </>
   ),
-  AddCategoryModal: () => null,
+  AddCategoryModal: ({
+    isOpen,
+    onDidDismiss,
+    onCategoryCreated,
+  }: {
+    isOpen: boolean;
+    onDidDismiss: () => void;
+    onCategoryCreated: (category: unknown) => void;
+  }) =>
+    isOpen ? (
+      <button
+        onClick={() => {
+          onCategoryCreated({
+            id: '19',
+            name: 'Tea',
+            default_hsn_code: '0902',
+            default_gst_percent: 5,
+          });
+          onDidDismiss();
+        }}
+      >
+        Save category
+      </button>
+    ) : null,
 }));
 vi.mock('@ionic/react', () => {
   const Container = ({ children }: PropsWithChildren) => <div>{children}</div>;
@@ -100,7 +124,7 @@ vi.mock('@ionic/react', () => {
         {children}
       </button>
     ),
-    isPlatform: () => false,
+    isPlatform: () => state.mobile,
   };
 });
 
@@ -108,6 +132,7 @@ describe('AddProductBarcodePage GST quantity facts', () => {
   beforeEach(() => {
     state.scanner.mockClear();
     state.categories = [];
+    state.mobile = false;
     state.lookupBarcode.mockReset();
     state.createProduct.mockReset();
     state.goBack.mockReset();
@@ -193,6 +218,21 @@ describe('AddProductBarcodePage GST quantity facts', () => {
     expect(state.createProduct).not.toHaveBeenCalled();
   });
 
+  it('keeps a newly scanned item open while its owner adds a category and uses that category’s tax defaults', async () => {
+    state.mobile = true;
+    render(<AddProductBarcodePage />);
+    expect(screen.getByText('foundation.barcode.manualHint')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Capture barcode' }));
+    await screen.findByText('foundation.barcode.createNew');
+    fireEvent.click(screen.getByRole('button', { name: 'products.createProductButton' }));
+    expect(await screen.findByText('foundation.barcode.fillRequired')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'products.addNewCategory' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save category' }));
+    expect(screen.queryByText('Save category')).toBeNull();
+    expect((screen.getByLabelText('taxFields.hsnCode') as HTMLInputElement).value).toBe('0902');
+    expect((screen.getByLabelText('products.gstLabel') as HTMLInputElement).value).toBe('5');
+    expect(state.createProduct).not.toHaveBeenCalled();
+  });
   it('includes the reviewed UQC quantity factor in the barcode-create contract', async () => {
     render(<AddProductBarcodePage />);
     fireEvent.change(screen.getByLabelText('foundation.barcode.barcode'), {

@@ -344,3 +344,50 @@ it('handles an absent supplier, a pending load and a negative firm balance', () 
   expect(screen.getAllByText(/suppliers.ledger.advance/).length).toBeGreaterThan(0);
   expect(screen.queryByRole('button', { name: 'Open payment' })).toBeNull();
 });
+
+it('cancels bank account edits without changing supplier details and retains the form when saving fails', async () => {
+  render(<SupplierLedgerPage />);
+  click('Manage accounts');
+  click('Close accounts');
+  expect(screen.queryByText('Submit account')).toBeNull();
+  click('Manage accounts');
+  click('Edit fixture');
+  click('Cancel account');
+  expect(state.update).not.toHaveBeenCalled();
+  click('Add account');
+  state.create.mockReturnValueOnce({ unwrap: () => Promise.reject(new Error('Connection lost')) });
+  click('Submit account');
+  await waitFor(() => expect(state.error).toHaveBeenCalled());
+  expect(screen.getByRole('button', { name: 'Submit account' })).toBeTruthy();
+  click('Submit account');
+  await screen.findByText('Close accounts');
+  click('Deactivate fixture');
+  let dialog = within(screen.getByRole('alertdialog'));
+  state.deactivate.mockReturnValueOnce({ unwrap: () => Promise.reject(new Error('Retry later')) });
+  const confirm = dialog.getAllByRole('button').at(-1)!;
+  fireEvent.click(confirm);
+  await waitFor(() => expect(state.deactivate).toHaveBeenCalledTimes(1));
+  dialog = within(screen.getByRole('alertdialog'));
+  fireEvent.click(dialog.getByRole('button', { name: 'common.cancel' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+it('clears the previous payment amount when the firm is picked and records the selected payment mode', async () => {
+  render(<SupplierLedgerPage />);
+  click('Open payment');
+  const dialog = within(screen.getByRole('dialog'));
+  const amount = dialog.getByLabelText('suppliers.ledger.amount') as HTMLInputElement;
+  fireEvent.change(amount, { target: { value: '90' } });
+  const firm = dialog.getByLabelText('suppliers.paymentFirm');
+  fireEvent.change(firm, { target: { value: '4' } });
+  expect(amount.value).toBe('');
+  const mode = dialog.getAllByRole('combobox').find((el) => el !== firm)!;
+  fireEvent.change(mode, { target: { value: 'BANK' } });
+  fireEvent.change(amount, { target: { value: '18.50' } });
+  click('suppliers.ledger.recordPayment');
+  await waitFor(() =>
+    expect(state.payment).toHaveBeenCalledWith(
+      expect.objectContaining({ id: '8', firm_id: 4, amount: 18.5, payment_mode: 'BANK' })
+    )
+  );
+});
