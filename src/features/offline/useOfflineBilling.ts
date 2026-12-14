@@ -107,8 +107,14 @@ export class ChangedReceipt extends Error {
 
 function checkoutValues(s: Snapshot, draft: CheckoutDraft) {
   const amount = priceDraft(s, draft.items, draft.discount);
-  const cash =
-    draft.tender === 'credit' ? 0 : typeof draft.tender === 'number' ? draft.tender : amount.total;
+  let cash: number;
+  if (draft.tender === 'credit') {
+    cash = 0;
+  } else if (typeof draft.tender === 'number') {
+    cash = draft.tender;
+  } else {
+    cash = amount.total;
+  }
   return {
     lines: amount.lines,
     total: amount.total,

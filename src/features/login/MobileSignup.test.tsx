@@ -117,3 +117,72 @@ it('shows field validation details instead of only a generic error', async () =>
     'Enter 10 digits'
   );
 });
+
+it('resumes a trial by phone and password without sending a new OTP and can change the challenge', async () => {
+  const chosenPassword = crypto.randomUUID();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ success: true, data: { challengeId: 'first' } }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ success: true, data: { provisioningToken: 'resume' } }),
+    });
+  vi.stubGlobal('fetch', fetch);
+  const ready = mount();
+  fireEvent.change(screen.getByLabelText('mobileSignup.phone'), {
+    target: { value: '90000-00009' },
+  });
+  fireEvent.change(screen.getByLabelText('mobileSignup.password'), {
+    target: { value: chosenPassword },
+  });
+  fireEvent.change(screen.getByLabelText('mobileSignup.email'), {
+    target: { value: 'staff@example.test' },
+  });
+  fireEvent.keyDown(screen.getByLabelText('mobileSignup.phone'), { key: 'Tab' });
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.keyDown(screen.getByLabelText('mobileSignup.phone'), { key: 'Enter' });
+  await screen.findByLabelText('mobileSignup.code');
+  expect(JSON.parse(fetch.mock.calls[0][1].body).email).toBe('staff@example.test');
+  fireEvent.change(screen.getByLabelText('mobileSignup.code'), { target: { value: '1234' } });
+  fireEvent.click(screen.getByText('mobileSignup.change'));
+  expect(screen.queryByLabelText('mobileSignup.code')).toBeNull();
+  fireEvent.click(screen.getByText('mobileSignup.resume'));
+  fireEvent.click(await screen.findByText('finish-demo'));
+  expect(fetch.mock.calls[1][0]).toContain('/auth/signup/mobile/resume');
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+    phone: '9000000009',
+    password: chosenPassword,
+  });
+  expect(ready).toHaveBeenCalledExactlyOnceWith('9000000009', chosenPassword);
+});
+
+it('applies consent and in-flight guards to keyboard requests and reports a non-JSON response', async () => {
+  let respond!: (response: unknown) => void;
+  const fetch = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        respond = resolve;
+      })
+  );
+  vi.stubGlobal('fetch', fetch);
+  const view = render(<MobileSignup legal={legal} accepted={false} onReady={vi.fn()} />);
+  fireEvent.click(screen.getByText('mobileSignup.title'));
+  const field = screen.getByLabelText('mobileSignup.name');
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(screen.getByRole('alert').textContent).toBe('mobileSignup.accept');
+  expect(fetch).not.toHaveBeenCalled();
+  view.rerender(<MobileSignup legal={legal} accepted onReady={vi.fn()} />);
+  fireEvent.keyDown(field, { key: 'Enter' });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  respond({
+    ok: false,
+    json: async () => {
+      throw new SyntaxError('invalid gateway response');
+    },
+  });
+  await screen.findByText('mobileSignup.failed');
+});

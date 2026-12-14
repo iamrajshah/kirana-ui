@@ -109,6 +109,28 @@ const hardCodedCopy = () => {
       }
     };
 
+    const inspectCall = (node: ts.CallExpression) => {
+      const name = node.expression.getText(source);
+      if (
+        (name === 't' || name === 'i18n.t') &&
+        node.arguments[0] &&
+        ts.isStringLiteral(node.arguments[0]) &&
+        !englishKeys.has(node.arguments[0].text)
+      ) {
+        record(node.arguments[0], `Missing translation key: ${node.arguments[0].text}`);
+      }
+      if (
+        (['setErrorMessage', 'setToastMessage', 'setError', 'setSuccess'].includes(name) ||
+          name.startsWith('notificationService.')) &&
+        node.arguments[0]
+      ) {
+        recordLiteral(node.arguments[0]);
+      }
+      if (name === 'apiErrorMessage' && node.arguments[1]) {
+        recordLiteral(node.arguments[1]);
+      }
+    };
+
     const visit = (node: ts.Node) => {
       if (ts.isJsxText(node)) record(node, node.text.trim());
 
@@ -147,27 +169,7 @@ const hardCodedCopy = () => {
         recordLiteral(node.initializer);
       }
 
-      if (ts.isCallExpression(node)) {
-        const name = node.expression.getText(source);
-        if (
-          (name === 't' || name === 'i18n.t') &&
-          node.arguments[0] &&
-          ts.isStringLiteral(node.arguments[0]) &&
-          !englishKeys.has(node.arguments[0].text)
-        ) {
-          record(node.arguments[0], `Missing translation key: ${node.arguments[0].text}`);
-        }
-        if (
-          (['setErrorMessage', 'setToastMessage', 'setError', 'setSuccess'].includes(name) ||
-            name.startsWith('notificationService.')) &&
-          node.arguments[0]
-        ) {
-          recordLiteral(node.arguments[0]);
-        }
-        if (name === 'apiErrorMessage' && node.arguments[1]) {
-          recordLiteral(node.arguments[1]);
-        }
-      }
+      if (ts.isCallExpression(node)) inspectCall(node);
 
       ts.forEachChild(node, visit);
     };
@@ -181,18 +183,18 @@ const hardCodedCopy = () => {
 describe('localization coverage', () => {
   it('keeps every supported locale aligned with English', () => {
     [workspaceHi, workspaceMr, workspaceGu].forEach((locale) =>
-      expect(flattenKeys(locale).sort()).toEqual(flattenKeys(workspaceEn).sort())
+      expect(new Set(flattenKeys(locale))).toEqual(new Set(flattenKeys(workspaceEn)))
     );
     [mobileSignup.hi, mobileSignup.mr, mobileSignup.gu].forEach((locale) =>
-      expect(flattenKeys(locale).sort()).toEqual(flattenKeys(mobileSignup.en).sort())
+      expect(new Set(flattenKeys(locale))).toEqual(new Set(flattenKeys(mobileSignup.en)))
     );
     [commercialMessages.hi, commercialMessages.mr, commercialMessages.gu].forEach((locale) =>
       expect(new Set(flattenKeys(locale))).toEqual(new Set(flattenKeys(commercialMessages.en)))
     );
-    const expectedKeys = flattenKeys(en).sort();
-    [hi, mr, gu].forEach((locale) => expect(flattenKeys(locale).sort()).toEqual(expectedKeys));
+    const expectedKeys = new Set(flattenKeys(en));
+    [hi, mr, gu].forEach((locale) => expect(new Set(flattenKeys(locale))).toEqual(expectedKeys));
     [taxHi, taxMr, taxGu].forEach((locale) =>
-      expect(flattenKeys(locale).sort()).toEqual(flattenKeys(taxEn).sort())
+      expect(new Set(flattenKeys(locale))).toEqual(new Set(flattenKeys(taxEn)))
     );
   });
 
@@ -203,13 +205,15 @@ describe('localization coverage', () => {
 
 describe('Food licence translations', () => {
   it.each([foodHi, foodMr, foodGu])('has all licence keys', (locale) => {
-    expect(flattenKeys(locale).sort()).toEqual(flattenKeys(foodEn).sort());
+    expect(new Set(flattenKeys(locale))).toEqual(new Set(flattenKeys(foodEn)));
   });
 });
 
 it('keeps counter workflow lazy translations complete in every supported language', () => {
   for (const language of ['hi', 'mr', 'gu'] as const) {
-    expect(flattenKeys(offline[language]).sort()).toEqual(flattenKeys(offline.en).sort());
-    expect(flattenKeys(counterWork[language]).sort()).toEqual(flattenKeys(counterWork.en).sort());
+    expect(new Set(flattenKeys(offline[language]))).toEqual(new Set(flattenKeys(offline.en)));
+    expect(new Set(flattenKeys(counterWork[language]))).toEqual(
+      new Set(flattenKeys(counterWork.en))
+    );
   }
 });

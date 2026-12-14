@@ -5,11 +5,11 @@ export function AppearancePicker({
   labels,
   catalogueUrl,
   shopDefault,
-}: {
+}: Readonly<{
   labels: Record<string, string>;
   catalogueUrl: string;
   shopDefault?: string;
-}) {
+}>) {
   const [style, setStyle] = useState<VisualStyle | null>(() => {
     try {
       const value = localStorage.getItem('kirana-visual-style');

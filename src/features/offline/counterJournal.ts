@@ -200,11 +200,29 @@ export function priceBill(s: Snapshot, lines: Line[], discount = 0) {
   });
   const left = discount - shares.reduce((n, r) => n + r.share, 0);
   [...shares]
-    .sort((a, b) => (a.remainder === b.remainder ? a.i - b.i : a.remainder > b.remainder ? -1 : 1))
+    .sort((a, b) => {
+      if (a.remainder === b.remainder) {
+        return a.i - b.i;
+      }
+      if (a.remainder > b.remainder) {
+        return -1;
+      }
+      return 1;
+    })
     .slice(0, left)
     .forEach((row) => row.share++);
   return lines.map((line, i) => priceLine(s, line, shares[i].share));
 }
+function projectDebt(debts: Map<string, Snapshot['debts'][number]>, s: Snapshot, e: Entry) {
+  if (e.collectInvoice) {
+    const debt = debts.get(e.collectInvoice);
+    if (debt) debt.due -= e.cash;
+  } else if (e.total > e.cash) {
+    const number = s.numbers[e.seq - 1];
+    debts.set(number, { number, customerId: e.customer, due: e.total - e.cash });
+  }
+}
+
 export function projection(s: Snapshot, entries: Entry[], checkpoint?: Journal['reconciled']) {
   const stock = new Map(s.products.map((p) => [p.id, p.quantity]));
   const balances = new Map(s.customers.map((c) => [c.id, checkpoint?.balances[c.id] ?? c.balance]));
@@ -219,21 +237,40 @@ export function projection(s: Snapshot, entries: Entry[], checkpoint?: Journal['
         e.customer,
         (balances.get(e.customer) ?? 0) + (e.collectInvoice ? 0 : e.total) - e.cash
       );
-    if (e.collectInvoice) {
-      const debt = debts.get(e.collectInvoice);
-      if (debt) debt.due -= e.cash;
-    } else if (e.total > e.cash) {
-      const number = s.numbers[e.seq - 1];
-      debts.set(number, { number, customerId: e.customer, due: e.total - e.cash });
-    }
+    projectDebt(debts, s, e);
   }
   return { stock, balances, debts: [...debts.values()].filter((d) => d.due > 0), cash };
 }
+type NewEntry = Omit<Entry, 'seq' | 'at'>;
+
+function validateCollection(input: NewEntry, totals: ReturnType<typeof projection>) {
+  const debt = totals.debts.find(
+    (d) => d.number === input.collectInvoice && d.customerId === input.customer
+  );
+  if (!debt || input.lines.length || input.cash !== input.total || input.cash > debt.due)
+    throw Error('Check the outstanding invoice and amount');
+}
+
+function validateSale(s: Snapshot, input: NewEntry, totals: ReturnType<typeof projection>) {
+  if (!input.customer && input.total !== input.cash)
+    throw Error('Select a customer to put a balance on Khata');
+  if (input.lines.length > 500)
+    throw Error('Use a second receipt for more than 500 different items');
+  if (new Set(input.lines.map((l) => l.id)).size !== input.lines.length)
+    throw Error('Combine duplicate items');
+  const total = priceBill(s, input.lines, input.billDiscount).reduce((sum, l) => sum + l.total, 0);
+  for (const l of input.lines) {
+    if (l.quantity > (totals.stock.get(l.id) ?? 0))
+      throw Error('Quantity exceeds the stock reserved for this counter');
+  }
+  if (total !== input.total) throw Error('Review the bill total before issuing');
+}
+
 export function issue(
   j: Journal,
   grant: string,
   expectedSeq: number,
-  input: Omit<Entry, 'seq' | 'at'>,
+  input: NewEntry,
   now = Date.now()
 ) {
   const s = j.snapshot;
@@ -256,28 +293,7 @@ export function issue(
     input.cash > input.total
   )
     throw Error('Check the amount received');
-  if (input.collectInvoice) {
-    const debt = totals.debts.find(
-      (d) => d.number === input.collectInvoice && d.customerId === input.customer
-    );
-    if (!debt || input.lines.length || input.cash !== input.total || input.cash > debt.due)
-      throw Error('Check the outstanding invoice and amount');
-  } else {
-    if (!input.customer && input.total !== input.cash)
-      throw Error('Select a customer to put a balance on Khata');
-    if (input.lines.length > 500)
-      throw Error('Use a second receipt for more than 500 different items');
-    if (new Set(input.lines.map((l) => l.id)).size !== input.lines.length)
-      throw Error('Combine duplicate items');
-    const total = priceBill(s, input.lines, input.billDiscount).reduce(
-      (sum, l) => sum + l.total,
-      0
-    );
-    for (const l of input.lines) {
-      if (l.quantity > (totals.stock.get(l.id) ?? 0))
-        throw Error('Quantity exceeds the stock reserved for this counter');
-    }
-    if (total !== input.total) throw Error('Review the bill total before issuing');
-  }
+  if (input.collectInvoice) validateCollection(input, totals);
+  else validateSale(s, input, totals);
   j.entries.push({ ...input, seq, at: now });
 }

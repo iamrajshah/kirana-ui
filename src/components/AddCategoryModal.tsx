@@ -37,7 +37,6 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({
   const [gst, setGst] = useState('');
   const [attempted, setAttempted] = useState(false);
   const [categoryName, setCategoryName] = useState('');
-  const [categoryDescription, setCategoryDescription] = useState('');
   const [showError, setShowError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -53,7 +52,6 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({
       setCategoryName('');
       setHsn('');
       setGst('');
-      setCategoryDescription('');
     }
   }, [isOpen]);
 
@@ -67,7 +65,6 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({
         name: categoryName.trim(),
         default_hsn_code: hsn.trim() || null,
         default_gst_percent: gst === '' ? null : Number(gst),
-        description: categoryDescription.trim() || undefined,
       }).unwrap();
 
       await modal.current?.dismiss();
@@ -108,13 +105,6 @@ export const AddCategoryModal: React.FC<AddCategoryModalProps> = ({
                 onChange={setCategoryName}
                 placeholder={t('categories.namePlaceholder')}
                 required
-              />
-              <Input
-                error={fieldError(createCategoryError, 'description')}
-                label={t('categories.optionalDescription')}
-                value={categoryDescription}
-                onChange={setCategoryDescription}
-                placeholder={t('categories.descriptionPlaceholder')}
               />
               <Input
                 error={

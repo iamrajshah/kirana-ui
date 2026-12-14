@@ -29,7 +29,6 @@ export const categoryApi = apiSlice.injectEndpoints({
       ApiResponse<Category>,
       {
         name: string;
-        description?: string;
         default_hsn_code?: string | null;
         default_gst_percent?: number | null;
       }

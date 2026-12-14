@@ -41,7 +41,7 @@ const uqcCodes = [
   'PCS',
   'SET',
 ];
-export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }) {
+export default function ProductTaxWorkspace({ onClose }: Readonly<{ onClose: () => void }>) {
   const { t } = useTranslation();
   const [skip, setSkip] = useState(0);
   const [search, setSearch] = useState('');
@@ -90,6 +90,11 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
   const [preview, { isLoading: previewing }] = usePreviewProductTaxMutation();
   const [apply, { isLoading: applying }] = useApplyProductTaxMutation();
   const rows = data?.data.rows ?? [];
+  const selectedRows = rows.filter((row) => selected.includes(row.variantId));
+  const changePage = (next: number) => {
+    setSelected([]);
+    setSkip(next);
+  };
   const dirty = Object.keys(drafts).length > 0;
   const busy = previewing || applying;
   useEffect(() => {
@@ -211,7 +216,7 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          setSkip(0);
+          changePage(0);
           setQuery(search.trim());
         }}
       >
@@ -224,7 +229,9 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
             onChange={(event) => setSearch(event.target.value)}
           />
         </label>
-        <button type="submit" disabled={dirty || busy}>{t('common.search')}</button>
+        <button type="submit" disabled={dirty || busy}>
+          {t('common.search')}
+        </button>
         <label>
           <input
             type="checkbox"
@@ -232,7 +239,7 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
             disabled={dirty || busy}
             onChange={(event) => {
               setIncomplete(event.target.checked);
-              setSkip(0);
+              changePage(0);
             }}
           />
           {t('taxWorkspace.incompleteOnly')}
@@ -261,8 +268,8 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
         </label>
         <button
           type="button"
-          disabled={!selected.length}
-          onClick={() => selected.forEach((id) => edit(id, 'hsnCode', bulkHsn))}
+          disabled={!selectedRows.length}
+          onClick={() => selectedRows.forEach((row) => edit(row.variantId, 'hsnCode', bulkHsn))}
         >
           {t('taxWorkspace.applyHsn')}
         </button>
@@ -276,8 +283,8 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
         </label>
         <button
           type="button"
-          disabled={!selected.length}
-          onClick={() => selected.forEach((id) => edit(id, 'gstPercent', bulkGst))}
+          disabled={!selectedRows.length}
+          onClick={() => selectedRows.forEach((row) => edit(row.variantId, 'gstPercent', bulkGst))}
         >
           {t('taxWorkspace.applyGst')}
         </button>
@@ -319,37 +326,50 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
                   {row.productName}
                   <small>{[row.sku, row.brand, row.size].filter(Boolean).join(' · ')}</small>
                 </th>
-                {keys.map((key) => (
-                  <td key={key}>
-                    {key === 'uqcCode' ? (
-                      <SelectionControl
-                        error={invalidFields[row.variantId]?.[key]}
-                        aria-label={`${t(`taxWorkspace.${key}`)} ${row.sku ?? row.variantId}`}
-                        disabled={busy || !!review || isFetching}
-                        value={(drafts[row.variantId] ?? taxDraft(row.values))[key]}
-                        onChange={(event) => edit(row.variantId, key, event.target.value)}
-                      >
-                        <option value="">{t('taxWorkspace.notSet')}</option>
-                        {uqcCodes.map((code) => (
-                          <option key={code}>{code}</option>
-                        ))}
-                      </SelectionControl>
-                    ) : (
-                      <FieldFeedback error={invalidFields[row.variantId]?.[key]}>
-                        <input
-                          aria-label={`${t(`taxWorkspace.${key}`)} ${row.sku ?? row.variantId}`}
-                          inputMode={
-                            key === 'hsnCode' ? 'numeric' : key === 'unitLabel' ? 'text' : 'decimal'
-                          }
+                {keys.map((key) => {
+                  const taxInputMode = () => {
+                    if (key === 'hsnCode') {
+                      return 'numeric';
+                    }
+                    if (key === 'unitLabel') {
+                      return 'text';
+                    }
+                    return 'decimal';
+                  };
+                  return (
+                    <td key={key}>
+                      {key === 'uqcCode' ? (
+                        <SelectionControl
+                          error={invalidFields[row.variantId]?.[key]}
+                          aria-label={[t(`taxWorkspace.${key}`), row.sku ?? row.variantId].join(
+                            ' '
+                          )}
                           disabled={busy || !!review || isFetching}
                           value={(drafts[row.variantId] ?? taxDraft(row.values))[key]}
-                          placeholder={t('taxWorkspace.notSet')}
                           onChange={(event) => edit(row.variantId, key, event.target.value)}
-                        />
-                      </FieldFeedback>
-                    )}
-                  </td>
-                ))}
+                        >
+                          <option value="">{t('taxWorkspace.notSet')}</option>
+                          {uqcCodes.map((code) => (
+                            <option key={code}>{code}</option>
+                          ))}
+                        </SelectionControl>
+                      ) : (
+                        <FieldFeedback error={invalidFields[row.variantId]?.[key]}>
+                          <input
+                            aria-label={[t(`taxWorkspace.${key}`), row.sku ?? row.variantId].join(
+                              ' '
+                            )}
+                            inputMode={taxInputMode()}
+                            disabled={busy || !!review || isFetching}
+                            value={(drafts[row.variantId] ?? taxDraft(row.values))[key]}
+                            placeholder={t('taxWorkspace.notSet')}
+                            onChange={(event) => edit(row.variantId, key, event.target.value)}
+                          />
+                        </FieldFeedback>
+                      )}
+                    </td>
+                  );
+                })}
                 <td>
                   {row.missing.length
                     ? row.missing.map((fact) => t(`taxWorkspace.missing.${fact}`)).join(', ')
@@ -365,7 +385,7 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
         <button
           type="button"
           disabled={skip === 0 || dirty || busy || isFetching}
-          onClick={() => setSkip(skip - 25)}
+          onClick={() => changePage(skip - 25)}
         >
           {t('taxWorkspace.previous')}
         </button>
@@ -375,7 +395,7 @@ export default function ProductTaxWorkspace({ onClose }: { onClose: () => void }
         <button
           type="button"
           disabled={skip + 25 >= (data?.data.total ?? 0) || dirty || busy || isFetching}
-          onClick={() => setSkip(skip + 25)}
+          onClick={() => changePage(skip + 25)}
         >
           {t('taxWorkspace.next')}
         </button>

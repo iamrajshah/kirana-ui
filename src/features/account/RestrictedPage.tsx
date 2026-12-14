@@ -28,6 +28,15 @@ export const RestrictedPage: React.FC = () => {
   if (access?.state === 'PROVISIONING') {
     return <ProvisioningRecoveryPage />;
   }
+  const restrictedAccessKey = () => {
+    if (isIOSStoreBuild) {
+      return 'restricted.storeDescription';
+    }
+    if (owner) {
+      return 'restricted.ownerDescription';
+    }
+    return 'restricted.staffDescription';
+  };
   return (
     <IonPage>
       <IonContent className="ion-padding">
@@ -37,15 +46,7 @@ export const RestrictedPage: React.FC = () => {
               {t('restricted.eyebrow')}
             </p>
             <h1 className="mt-2 text-3xl font-bold">{t('restricted.title')}</h1>
-            <p className="mt-3">
-              {t(
-                isIOSStoreBuild
-                  ? 'restricted.storeDescription'
-                  : owner
-                    ? 'restricted.ownerDescription'
-                    : 'restricted.staffDescription'
-              )}
-            </p>
+            <p className="mt-3">{t(restrictedAccessKey())}</p>
             {access ? (
               <p className="mt-3 rounded-xl border p-3 text-sm">
                 {t('restricted.status', { state: access.state, plan: access.planCode })}

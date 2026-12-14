@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run prepare:ocr-assets && npm run verify:google-build-config && tsc && vite build && node scripts/write-release-manifest.mjs && npm run verify:production-bundle",
+    "build": "npm run prepare:ocr-assets && npm run verify:google-build-config && npm run build:assets",
+    "build:ci": "npm run prepare:ocr-assets && node scripts/check-pr-google-readiness.mjs && npm run build:assets",
+    "build:assets": "tsc && vite build && node scripts/write-release-manifest.mjs && npm run verify:production-bundle",
     "verify:google-build-config": "node scripts/check-google-release-readiness.mjs",
     "release:google:check": "node scripts/check-google-release-readiness.mjs --probe-api",
     "test:release-config": "node --test scripts/check-google-release-readiness.checks.mjs",
@@ -25,7 +27,8 @@
     "android:sync": "npm run patch:android-dependencies && npm run build && cap sync android",
     "android:verify": "npm run test:android-compat && cd android && ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug",
     "ios:sync": "npm run build && cap sync ios",
-    "ios:sync:store": "VITE_IOS_STORE_BUILD=true VITE_GOOGLE_ENTRY_ENABLED=false npm run ios:sync"
+    "ios:sync:store": "VITE_IOS_STORE_BUILD=true VITE_GOOGLE_ENTRY_ENABLED=false npm run ios:sync",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@capacitor-community/barcode-scanner": "^4.0.1",
@@ -70,10 +73,12 @@
     "@typescript-eslint/eslint-plugin": "^8.75.0",
     "@typescript-eslint/parser": "^8.75.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "autoprefixer": "^10.7.1",
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
+    "fake-indexeddb": "6.2.9",
     "jsdom": "^31.1.0",
     "playwright-core": "1.65.2",
     "postcss": "^8.5.34",

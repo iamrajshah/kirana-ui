@@ -1,6 +1,6 @@
 import { selectTestChoice } from '@components/selectTestChoice';
 import React, { type PropsWithChildren } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CreatePurchasePage from './CreatePurchasePage';
 
@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   loadPurchaseCosts: vi.fn(() => ({
     unwrap: () => Promise.resolve({ data: [{ variant_id: '1', purchase_price: 40 }] }),
   })),
+  supplierPage: vi.fn(),
   suppliers: [
     {
       id: '7',
@@ -43,7 +44,7 @@ vi.mock('@core/hooks', () => ({
   useAppSelector: () => ({
     roles: ['OWNER'],
     state: 'ACTIVE',
-    entitlements: ['LIVE_MARGIN_PREVIEW'],
+    entitlements: ['LIVE_MARGIN_PREVIEW', 'INVENTORY', 'PRODUCTS', 'EXPIRY_TRACKING'],
     featureRoles: { LIVE_MARGIN_PREVIEW: ['OWNER'] },
   }),
 }));
@@ -56,7 +57,9 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('@components/Navbar', () => ({ Navbar: () => null }));
 vi.mock('../../core/api/supplierApi', () => ({
-  useGetSuppliersQuery: () => ({ data: { data: state.suppliers } }),
+  useGetSuppliersQuery: (params: { search?: string }) => ({
+    currentData: { data: state.supplierPage(params) ?? state.suppliers },
+  }),
 }));
 vi.mock('../../core/api/firmApi', () => ({
   useGetFirmsQuery: () => ({
@@ -92,6 +95,7 @@ vi.mock('../../core/api/productApi', () => {
         gst_percent: 18,
         hsn_code: '2501',
       },
+      { id: '2', product_id: '4', product_name: 'Saffron', sku: 'SAF', price: 80 },
     ],
   };
   return {
@@ -107,14 +111,23 @@ vi.mock('@components', () => ({
   SearchBar: ({
     onChange,
     onKeyDown,
+    placeholder,
   }: {
+    placeholder?: string;
     onChange: (value: string) => void;
     onKeyDown: React.KeyboardEventHandler<HTMLButtonElement>;
-  }) => (
-    <button onClick={() => onChange('sa')} onKeyDown={onKeyDown}>
-      search test product
-    </button>
-  ),
+  }) =>
+    placeholder === 'suppliers.searchSuppliers' ? (
+      <input
+        aria-label={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKeyDown as unknown as React.KeyboardEventHandler<HTMLInputElement>}
+      />
+    ) : (
+      <button onClick={() => onChange('sa')} onKeyDown={onKeyDown}>
+        search test product
+      </button>
+    ),
   Input: ({
     label,
     value,
@@ -188,7 +201,7 @@ vi.mock('ionicons/icons', () => ({
 
 const selectSalt = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'search test product' }));
-  fireEvent.click(screen.getByRole('button', { name: /Salt/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Salt SALT-1 ₹50' }));
   await screen.findByRole('spinbutton', { name: /Salt purchases.unitPrice/ });
 };
 
@@ -354,3 +367,147 @@ vi.mock('@core/api/foodLicenceApi', () => ({
   useCreateFoodLicenceMutation: () => [vi.fn(), { isLoading: false }],
   useUpdateFoodLicenceMutation: () => [vi.fn(), { isLoading: false }],
 }));
+
+it('finds a supplier outside the first page, preserves the selected firm after search and submits its jurisdiction', async () => {
+  const outside = {
+    ...state.suppliers[0],
+    id: '83',
+    name: 'Remote supplier',
+    phone: '9111111111',
+    state: 'Gujarat',
+    state_code: '24',
+  };
+  state.supplierPage.mockImplementation(({ search }: { search?: string }) =>
+    search === '9111111111' ? [outside] : state.suppliers
+  );
+  try {
+    render(<CreatePurchasePage />);
+    fireEvent.click(screen.getByRole('button', { name: 'purchases.selectSupplierButton' }));
+    const search = screen.getByRole('textbox', { name: 'suppliers.searchSuppliers' });
+    fireEvent.change(search, { target: { value: '9111111111' } });
+    expect(screen.queryByRole('button', { name: /Gemini Oils/ })).toBeNull();
+    expect(await screen.findByRole('button', { name: /Remote supplier/ })).toBeTruthy();
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    fireEvent.keyDown(search, { key: 'ArrowUp' });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(
+      screen.getByRole('button', { name: /purchases.selectSupplierSelected Remote supplier/ })
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('purchases.invoiceNumberLabel'), {
+      target: { value: 'IN-83' },
+    });
+    await selectSalt();
+    fireEvent.click(screen.getByRole('button', { name: 'purchases.createPurchaseButton' }));
+    await screen.findByText('purchases.selectSupplierButton');
+    expect(state.createPurchase).toHaveBeenCalledWith(
+      expect.objectContaining({ supplier_id: 83, firm_id: 2, place_of_supply_code: '24' })
+    );
+  } finally {
+    state.supplierPage.mockReset();
+  }
+});
+
+it('keeps pack prices, quantity and tax edits confined to the selected purchase line', async () => {
+  render(<CreatePurchasePage />);
+  await selectSalt();
+  fireEvent.click(screen.getByRole('button', { name: 'search test product' }));
+  fireEvent.click(screen.getByRole('button', { name: /Saffron/ }));
+  const saffron = await screen.findByLabelText('Saffron purchases.unitPrice');
+  const mode = screen.getByRole('combobox', { name: 'Salt purchases.enteredAs' });
+  selectTestChoice(mode, 'PACK');
+  fireEvent.change(screen.getByLabelText('Salt purchases.unitsPerPack'), { target: { value: '' } });
+  expect((screen.getByLabelText('Salt purchases.unitsPerPack') as HTMLInputElement).value).toBe(
+    '2'
+  );
+  fireEvent.change(screen.getByLabelText('Salt purchases.pricePerPack'), {
+    target: { value: '95' },
+  });
+  selectTestChoice(mode, 'UNIT');
+  expect((screen.getByLabelText('Salt purchases.unitPrice') as HTMLInputElement).value).toBe(
+    '47.5'
+  );
+  expect((saffron as HTMLInputElement).value).toBe('80');
+  await selectSalt();
+  expect(screen.getByText(/purchases.totalAmount/).textContent).toContain('₹175');
+});
+
+it('rejects invalid batch dates and pack labels together and submits the corrected receipt', async () => {
+  render(<CreatePurchasePage />);
+  fireEvent.click(screen.getByRole('button', { name: 'purchases.selectSupplierButton' }));
+  fireEvent.click(screen.getByRole('button', { name: /Gemini Oils/ }));
+  fireEvent.change(screen.getByLabelText('purchases.invoiceNumberLabel'), {
+    target: { value: 'PACK-22' },
+  });
+  await selectSalt();
+  selectTestChoice(screen.getByLabelText('Salt purchases.enteredAs'), 'PACK');
+  const label = screen.getByLabelText('Salt purchases.packLabel');
+  const expiry = screen.getByLabelText('expiry.expiryDate');
+  const made = screen.getByLabelText('expiry.manufacturingDate');
+  const create = screen.getByRole('button', { name: 'purchases.createPurchaseButton' });
+  fireEvent.change(label, { target: { value: ' ' } });
+  fireEvent.change(screen.getByLabelText('expiry.batch'), { target: { value: ' B22 ' } });
+  fireEvent.change(made, { target: { value: '2025-05-02' } });
+  fireEvent.change(expiry, { target: { value: '2025-05-01' } });
+  fireEvent.click(create);
+  for (const field of [label, made, expiry])
+    expect(field.getAttribute('aria-invalid')).toBe('true');
+  expect(state.createPurchase).not.toHaveBeenCalled();
+  fireEvent.change(label, { target: { value: ' Case ' } });
+  fireEvent.change(expiry, { target: { value: '2099-05-01' } });
+  fireEvent.click(create);
+  await vi.waitFor(() =>
+    expect(state.createPurchase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        items: [
+          expect.objectContaining({
+            variant_id: 1,
+            purchase_unit_label: 'Case',
+            units_per_purchase_unit: 20,
+            unit_price: 800,
+            batch_number: 'B22',
+            manufacturing_date: '2025-05-02',
+            expiry_date: '2099-05-01',
+          }),
+        ],
+      })
+    )
+  );
+});
+
+it('keeps repeated keyboard selections while cost is loading and prices the received units once', async () => {
+  type CostResult = { data: { variant_id: string; purchase_price: number }[] };
+  let finishCost!: (result: CostResult) => void;
+  const pendingCost = new Promise<CostResult>((resolve) => {
+    finishCost = resolve;
+  });
+  state.loadPurchaseCosts.mockClear();
+  state.loadPurchaseCosts.mockReturnValueOnce({ unwrap: () => pendingCost });
+  render(<CreatePurchasePage />);
+  fireEvent.click(screen.getByRole('button', { name: 'purchases.selectSupplierButton' }));
+  fireEvent.click(screen.getByRole('button', { name: /Gemini Oils/ }));
+  fireEvent.change(screen.getByLabelText('purchases.invoiceNumberLabel'), {
+    target: { value: 'RECEIVED-01' },
+  });
+  const search = screen.getByRole('button', { name: 'search test product' });
+  const key = (value: string) => fireEvent.keyDown(search, { key: value });
+  key(' ');
+  fireEvent.keyDown(search, { key: 'Enter', isComposing: true });
+  expect(state.loadPurchaseCosts).not.toHaveBeenCalled();
+  key('ArrowUp');
+  key('Enter');
+  key(' ');
+  key('Enter');
+  expect(state.loadPurchaseCosts).toHaveBeenCalledTimes(1);
+  await act(async () => finishCost({ data: [{ variant_id: '1', purchase_price: 36.5 }] }));
+  const price = await screen.findByRole('spinbutton', { name: /Salt purchases.unitPrice/ });
+  expect((price as HTMLInputElement).value).toBe('36.5');
+  key(' ');
+  key('Enter');
+  fireEvent.click(screen.getByRole('button', { name: 'purchases.createPurchaseButton' }));
+  await waitFor(() => expect(state.createPurchase).toHaveBeenCalledOnce());
+  expect(state.createPurchase).toHaveBeenCalledWith(
+    expect.objectContaining({
+      items: [expect.objectContaining({ variant_id: 1, quantity: 3, unit_price: 36.5 })],
+    })
+  );
+});

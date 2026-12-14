@@ -231,16 +231,23 @@ export const PlatformCommercialPanel: React.FC<Props> = ({ tenant, plans, onChan
               ? t('platform.commercial.ready')
               : t('platform.commercial.blocked')}
           </strong>
-          {preview.result.conflicts.map((conflict, index) => (
-            <p key={`${conflict.type}-${index}`}>
-              {conflict.type}
-              {conflict.current !== undefined
-                ? `: ${conflict.current} / ${conflict.limit}`
-                : conflict.feature
-                  ? `: ${conflict.feature}`
-                  : ''}
-            </p>
-          ))}
+          {preview.result.conflicts.map((conflict, index) => {
+            const conflictDescription = () => {
+              if (conflict.current !== undefined) {
+                return `: ${conflict.current} / ${conflict.limit}`;
+              }
+              if (conflict.feature) {
+                return `: ${conflict.feature}`;
+              }
+              return '';
+            };
+            return (
+              <p key={`${conflict.type}-${index}`}>
+                {conflict.type}
+                {conflictDescription()}
+              </p>
+            );
+          })}
           {preview.result.canActivate && preview.planCode === planCode && (
             <button type="button" onClick={() => void applyPlan()} disabled={busy}>
               {t('platform.commercial.applyChange')}

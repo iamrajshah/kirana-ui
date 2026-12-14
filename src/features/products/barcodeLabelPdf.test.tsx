@@ -51,7 +51,7 @@ describe('native barcode label PDF', () => {
       );
       expect(source.startsWith('%PDF-')).toBe(true);
       expect(source.match(/\/Type\s*\/Page\b/g)?.length).toBe(2);
-      const box = source.match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/);
+      const box = /\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/.exec(source);
       expect(Number(box?.[1])).toBeCloseTo(595.28, 1);
       expect(Number(box?.[2])).toBeCloseTo(841.89, 1);
     },

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import './counterWork.translations';
 
 // Ionic retains dismissed overlay wrappers in the DOM. Only a visible overlay
 // should suspend counter capture, including when its wrapper is hidden.
@@ -26,73 +27,134 @@ const hasActiveOverlay = (): boolean =>
     return true;
   });
 
-// USB/Bluetooth scanners in keyboard (HID) mode send a burst followed by Enter
-// or Tab. Never intercept ordinary typing, form editing or another page.
-export const useCounterScanner = (enabled: boolean, onScan: (code: string) => void) => {
-  const callback = useRef(onScan);
-  callback.current = onScan;
+const MAX_KEY_INTERVAL_MS = 80;
+const MAX_BARCODE_LENGTH = 128;
+const MIN_BARCODE_LENGTH = 4;
+
+class BarcodeFrame {
+  private code = '';
+  private lastKeyAt: number | undefined;
+  private fastKeys = 0;
+  private fastPairs = 0;
+  private keyCount = 0;
+  private looksLikeScan = false;
+  private interrupted = false;
+
+  get active() {
+    return this.lastKeyAt !== undefined;
+  }
+
+  reset() {
+    this.code = '';
+    this.lastKeyAt = undefined;
+    this.fastKeys = 0;
+    this.fastPairs = 0;
+    this.keyCount = 0;
+    this.looksLikeScan = false;
+    this.interrupted = false;
+  }
+
+  interrupt() {
+    if (this.active) this.interrupted = true;
+    this.fastKeys = 0;
+  }
+
+  private checkTiming(at: number) {
+    if (this.lastKeyAt !== undefined && at - this.lastKeyAt > MAX_KEY_INTERVAL_MS) this.interrupt();
+  }
+
+  append(key: string, at: number) {
+    this.checkTiming(at);
+    this.lastKeyAt = at;
+    this.keyCount++;
+    this.fastKeys++;
+    if (this.fastKeys > 1) this.fastPairs++;
+    if (this.fastKeys >= MIN_BARCODE_LENGTH) this.looksLikeScan = true;
+    if (this.code.length === MAX_BARCODE_LENGTH) this.interrupted = true;
+    if (!this.interrupted) this.code += key;
+  }
+
+  finish(at: number) {
+    this.checkTiming(at);
+    // Two short, fast runs separated by a gap can still be one interrupted scanner frame.
+    const splitScan =
+      this.interrupted && this.keyCount >= MIN_BARCODE_LENGTH && this.fastPairs >= 2;
+    const completed =
+      this.looksLikeScan || splitScan ? { code: this.code, interrupted: this.interrupted } : null;
+    this.reset();
+    return completed;
+  }
+}
+
+function editingField(event: KeyboardEvent) {
+  return event
+    .composedPath()
+    .some(
+      (node) =>
+        node instanceof HTMLElement &&
+        (node.matches('input,textarea,select,[contenteditable]:not([contenteditable="false"])') ||
+          node.isContentEditable)
+    );
+}
+
+function captureBlocked(event: KeyboardEvent, checkOverlay: boolean) {
+  return (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    editingField(event) ||
+    document.visibilityState === 'hidden' ||
+    (checkOverlay && hasActiveOverlay())
+  );
+}
+
+// A gap invalidates the complete frame until its terminator. A surviving suffix may identify another SKU.
+export const useCounterScanner = (
+  enabled: boolean,
+  onScan: (code: string) => void,
+  onInterrupted?: () => void
+) => {
+  const callbacks = useRef({ onScan, onInterrupted });
+  callbacks.current = { onScan, onInterrupted };
 
   useEffect(() => {
     if (!enabled) return;
-    let buffer = '';
-    let lastKeyAt = 0;
-    const reset = () => {
-      buffer = '';
-      lastKeyAt = 0;
-    };
+    const frame = new BarcodeFrame();
+    const interrupt = () => frame.interrupt();
     const keydown = (event: KeyboardEvent) => {
-      const editing = event
-        .composedPath()
-        .some(
-          (node) =>
-            node instanceof HTMLElement &&
-            (node.matches(
-              'input,textarea,select,[contenteditable]:not([contenteditable="false"])'
-            ) ||
-              node.isContentEditable)
-        );
-      if (
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        editing ||
-        document.visibilityState === 'hidden' ||
-        // Check both ends: a popup opened mid-burst must prevent committing the scan.
-        ((!buffer || event.key === 'Enter' || event.key === 'Tab') && hasActiveOverlay())
-      ) {
-        reset();
+      const terminator = event.key === 'Enter' || event.key === 'Tab';
+      if (captureBlocked(event, !frame.active || terminator)) {
+        if (terminator) frame.reset();
+        else interrupt();
         return;
       }
-      // Use event creation time so a busy render cannot split a queued HID burst.
-      const now = event.timeStamp;
-      if (now - lastKeyAt > 80) buffer = '';
-      if (event.key === 'Enter' || event.key === 'Tab') {
-        const code = buffer;
-        reset();
-        if (code.length >= 4) {
-          event.preventDefault();
-          event.stopPropagation();
-          callback.current(code);
-        }
+      if (terminator) {
+        const result = frame.finish(event.timeStamp);
+        if (!result) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (result.interrupted) callbacks.current.onInterrupted?.();
+        else callbacks.current.onScan(result.code);
         return;
       }
-      if (event.key.length !== 1 || event.repeat) {
-        reset();
+      if (event.key === 'Shift') {
+        // Real keyboard scanners may press Shift to produce uppercase letters or punctuation.
         return;
+      } else if (event.key.length === 1 && !event.repeat) {
+        frame.append(event.key, event.timeStamp);
+      } else {
+        interrupt();
       }
-      buffer += event.key;
-      lastKeyAt = now;
-      if (buffer.length > 128) reset();
     };
     document.addEventListener('keydown', keydown, true);
-    document.addEventListener('visibilitychange', reset);
-    document.addEventListener('focusin', reset);
+    document.addEventListener('visibilitychange', interrupt);
+    document.addEventListener('focusin', interrupt);
     return () => {
       document.removeEventListener('keydown', keydown, true);
-      document.removeEventListener('visibilitychange', reset);
-      document.removeEventListener('focusin', reset);
+      document.removeEventListener('visibilitychange', interrupt);
+      document.removeEventListener('focusin', interrupt);
     };
   }, [enabled]);
 };

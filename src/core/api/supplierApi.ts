@@ -70,7 +70,7 @@ export const supplierApi = apiSlice.injectEndpoints({
   endpoints: (builder) => ({
     getSuppliers: builder.query<
       PaginatedApiResponse<Supplier>,
-      { page?: number; limit?: number; isActive?: boolean } | void
+      { page?: number; limit?: number; isActive?: boolean; search?: string } | void
     >({
       query: (params) => ({
         url: '/suppliers',
@@ -245,6 +245,7 @@ export const supplierApi = apiSlice.injectEndpoints({
 
 export const {
   useGetSuppliersQuery,
+  useLazyGetSuppliersQuery,
   useGetSupplierByIdQuery,
   useCreateSupplierMutation,
   useUpdateSupplierMutation,

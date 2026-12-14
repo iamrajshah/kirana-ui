@@ -92,7 +92,7 @@ describe('renderReceiptPdf', () => {
       const source = Array.from(new Uint8Array(bytes), (value) => String.fromCharCode(value)).join(
         ''
       );
-      const page = source.match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)/);
+      const page = /\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)/.exec(source);
 
       expect(page).not.toBeNull();
       expect(Number(page?.[1])).toBeCloseTo(expectedWidth, 1);
@@ -138,7 +138,7 @@ describe('six receipt layouts on real PDF pages', () => {
                 r.readAsArrayBuffer(blob);
               });
         const source = Array.from(new Uint8Array(bytes), (v) => String.fromCharCode(v)).join('');
-        const match = source.match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)/);
+        const match = /\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)/.exec(source);
         expect(Number(match?.[1])).toBeCloseTo(width, 1);
       }
     },

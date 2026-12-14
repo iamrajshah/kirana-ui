@@ -7,7 +7,8 @@
     "discardBill": "Discard this unfinished bill?",
     "storageFailed": "Draft could not be saved. Keep this page open or hold the bill before leaving.",
     "shortcuts": "↑↓ Choose · Enter Select / Next field · Esc Close · Space Browse",
-    "leaveUnsaved": "This bill has unsaved changes or an operation in progress. Leave this page?"
+    "leaveUnsaved": "This bill has unsaved changes or an operation in progress. Leave this page?",
+    "scanInterrupted": "Scan interrupted. Scan the entire barcode again."
   },
   "hi": {
     "bills": "बिल",
@@ -17,7 +18,8 @@
     "discardBill": "यह अधूरा बिल हटाएं?",
     "storageFailed": "बिल सहेजा नहीं जा सका। पेज खुला रखें या जाने से पहले बिल होल्ड करें।",
     "shortcuts": "↑↓ चुनें · Enter चुनें / अगला फ़ील्ड · Esc बंद करें · Space सूची",
-    "leaveUnsaved": "इस बिल में असहेजे बदलाव हैं या प्रक्रिया चल रही है। पेज छोड़ें?"
+    "leaveUnsaved": "इस बिल में असहेजे बदलाव हैं या प्रक्रिया चल रही है। पेज छोड़ें?",
+    "scanInterrupted": "स्कैन बीच में रुक गया। पूरा बारकोड फिर से स्कैन करें।"
   },
   "mr": {
     "bills": "बिले",
@@ -27,7 +29,8 @@
     "discardBill": "हे अपूर्ण बिल काढायचे?",
     "storageFailed": "बिल जतन झाले नाही. पान उघडे ठेवा किंवा जाण्यापूर्वी बिल होल्ड करा.",
     "shortcuts": "↑↓ निवडा · Enter निवडा / पुढील रकाना · Esc बंद करा · Space यादी",
-    "leaveUnsaved": "या बिलातील बदल जतन झाले नाहीत किंवा प्रक्रिया सुरू आहे. पान सोडायचे?"
+    "leaveUnsaved": "या बिलातील बदल जतन झाले नाहीत किंवा प्रक्रिया सुरू आहे. पान सोडायचे?",
+    "scanInterrupted": "स्कॅन मध्येच थांबला. संपूर्ण बारकोड पुन्हा स्कॅन करा."
   },
   "gu": {
     "bills": "બિલ",
@@ -37,6 +40,7 @@
     "discardBill": "આ અધૂરું બિલ કાઢવું છે?",
     "storageFailed": "બિલ સાચવી શકાયું નથી. પાનું ખુલ્લું રાખો અથવા જતા પહેલાં બિલ હોલ્ડ કરો.",
     "shortcuts": "↑↓ પસંદ કરો · Enter પસંદ / આગળ · Esc બંધ · Space યાદી",
-    "leaveUnsaved": "આ બિલમાં ન સાચવેલા ફેરફાર છે અથવા પ્રક્રિયા ચાલુ છે. પાનું છોડવું છે?"
+    "leaveUnsaved": "આ બિલમાં ન સાચવેલા ફેરફાર છે અથવા પ્રક્રિયા ચાલુ છે. પાનું છોડવું છે?",
+    "scanInterrupted": "સ્કેન અધવચ્ચે અટકી ગયું. આખો બારકોડ ફરી સ્કેન કરો."
   }
 }

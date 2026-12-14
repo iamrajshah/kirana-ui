@@ -1,3 +1,4 @@
+import { useDisclosureFocus } from '@components/useDisclosureFocus';
 import { fieldError } from '@core/services/fieldErrors';
 import { focusFirstEditable } from '@components/keyboardNavigation';
 import { hasPermission } from '@core/permissions/permissions';
@@ -29,7 +30,8 @@ import {
 } from '@ionic/react';
 import { add, close } from 'ionicons/icons';
 import { useTranslation } from 'react-i18next';
-import { useGetPaymentsQuery, useCreatePaymentMutation } from '@core/api/paymentApi';
+import { useCashierPayment } from './useCashierPayment';
+import { useGetPaymentsQuery } from '@core/api/paymentApi';
 import { useLazySearchCustomersQuery } from '@core/api/customerApi';
 import { useLazyGetPendingInvoicesByCustomerQuery } from '@core/api/invoiceApi';
 import { Input, Select, Button, EmptyState, SearchBar } from '@components';
@@ -52,8 +54,13 @@ export const PaymentsPage: React.FC = () => {
     searchCustomers,
     { data: customersData, isLoading: customersLoading, isFetching: customersFetching },
   ] = useLazySearchCustomersQuery();
-  const [createPayment, { isLoading: creating, error: createPaymentError }] =
-    useCreatePaymentMutation();
+  const paymentAttempt = useRef(createIdempotentAttempt());
+  const {
+    submit: createPayment,
+    notice,
+    isLoading: creating,
+    error: createPaymentError,
+  } = useCashierPayment((key) => paymentAttempt.current.acknowledge(key));
 
   const [attempted, setAttempted] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -65,13 +72,13 @@ export const PaymentsPage: React.FC = () => {
   const [referenceNote, setReferenceNote] = useState('');
   const [paymentSearch, setPaymentSearch] = useState('');
   const [highlight, setHighlight] = useState(0);
+  const quickPartyFocus = useDisclosureFocus();
   const [quickCustomer, setQuickCustomer] = useState(false);
   const [customerSearch, setCustomerSearch] = useState('');
   const debouncedCustomerSearch = useDebouncedValue(customerSearch.trim(), 300);
   const [showSuccess, setShowSuccess] = useState(false);
   const [showError, setShowError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
-  const paymentAttempt = useRef(createIdempotentAttempt());
   const paymentModalRef = useRef<HTMLIonModalElement | null>(null);
   const customerSearchReady =
     debouncedCustomerSearch.length >= 2 || (customerSearch.length > 0 && !customerSearch.trim());
@@ -117,7 +124,7 @@ export const PaymentsPage: React.FC = () => {
 
   const customerError = !customerId ? t('payments.selectCustomerError') : undefined;
   const amountError =
-    !(Number(amount) > 0) || !Number.isFinite(Number(amount))
+    !Number.isFinite(Number(amount)) || Number(amount) <= 0
       ? t('payments.invalidAmount')
       : undefined;
 
@@ -126,17 +133,23 @@ export const PaymentsPage: React.FC = () => {
     setAttempted(true);
     if (customerError || amountError) return;
 
-    const request = paymentAttempt.current.begin({
-      customer_id: customerId,
-      invoice_id: invoiceId || undefined,
-      amount: Number(amount),
-      payment_mode: paymentMode as PaymentMode,
-      reference_note: referenceNote || undefined,
-    });
+    const request = paymentAttempt.current.begin(
+      {
+        customer_id: customerId,
+        invoice_id: invoiceId || undefined,
+        amount: Number(amount),
+        payment_mode: paymentMode as PaymentMode,
+        reference_note: referenceNote || undefined,
+      },
+      () => {
+        setErrorMessage(t('payments.retryOriginalPayment'));
+        setShowError(true);
+      }
+    );
     if (!request) return;
     let succeeded = false;
     try {
-      await createPayment(request).unwrap();
+      await createPayment(request);
       succeeded = true;
 
       try {
@@ -147,6 +160,7 @@ export const PaymentsPage: React.FC = () => {
       setShowModal(false);
       setShowSuccess(true);
     } catch (err) {
+      paymentAttempt.current.preserveUncertainPayment(err);
       const error = err as { status?: number; data?: { message?: string }; message?: string };
       const errMsg = error?.data?.message || error?.message || t('payments.saveError');
       setErrorMessage(errMsg);
@@ -217,10 +231,90 @@ export const PaymentsPage: React.FC = () => {
     return groups;
   }, [filteredPayments, i18n?.language]);
 
+  const renderPayments = () => {
+    if (isLoading) {
+      return (
+        <div className="workspace-state" role="status" aria-live="polite">
+          <p>{t('common.loading')}</p>
+        </div>
+      );
+    }
+    if (isError && payments.length === 0) {
+      return (
+        <div className="workspace-state">
+          <p>{t('payments.loadError')}</p>
+          <Button onClick={() => refetch()} variant="outline">
+            {t('common.retry')}
+          </Button>
+        </div>
+      );
+    }
+    if (filteredPayments.length === 0) {
+      return (
+        <EmptyState
+          message={t('payments.noPayments')}
+          action={
+            <Button onClick={() => setShowModal(true)}>
+              <IonIcon icon={add} className="mr-2" />
+              {t('payments.recordPayment')}
+            </Button>
+          }
+        />
+      );
+    }
+    return (
+      <>
+        {isError && (
+          <div className="payments-stale-warning" role="status">
+            <span>{t('payments.refreshWarning')}</span>
+            <Button onClick={() => refetch()} variant="outline">
+              {t('common.retry')}
+            </Button>
+          </div>
+        )}
+        <IonList className="payments-list">
+          {Object.entries(groupedPayments).map(([date, datePayments]) => (
+            <IonItemGroup key={date} className="payments-day">
+              <IonItemDivider color="light" sticky>
+                <IonLabel>
+                  <h2 style={{ fontWeight: '600' }}>{date}</h2>
+                </IonLabel>
+              </IonItemDivider>
+              <div className="workspace-grid payments-grid">
+                {datePayments.map((payment) => (
+                  <IonItem key={payment.id} className="workspace-record payment-record">
+                    <IonLabel>
+                      <div className="payment-record-body">
+                        <div>
+                          <h2>{payment.customer?.name || t('common.customer')}</h2>
+                          <p>
+                            {new Date(payment.created_at).toLocaleString(
+                              i18n?.language || 'en-IN',
+                              {
+                                dateStyle: 'medium',
+                                timeStyle: 'short',
+                              }
+                            )}
+                          </p>
+                          <p>{paymentModeLabels[payment.payment_mode] || payment.payment_mode}</p>
+                        </div>
+                        <strong>{formatCurrency(payment.amount)}</strong>
+                      </div>
+                    </IonLabel>
+                  </IonItem>
+                ))}
+              </div>
+            </IonItemGroup>
+          ))}
+        </IonList>
+      </>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('payments.title')} />
       <IonContent>
+        {!showModal && notice}
         <div className="workspace-page">
           <div className="workspace-header">
             <div>
@@ -239,76 +333,7 @@ export const PaymentsPage: React.FC = () => {
             onChange={setPaymentSearch}
             placeholder={t('payments.searchPayments')}
           />
-          {isLoading ? (
-            <div className="workspace-state" role="status" aria-live="polite">
-              <p>{t('common.loading')}</p>
-            </div>
-          ) : isError && payments.length === 0 ? (
-            <div className="workspace-state">
-              <p>{t('payments.loadError')}</p>
-              <Button onClick={() => refetch()} variant="outline">
-                {t('common.retry')}
-              </Button>
-            </div>
-          ) : filteredPayments.length === 0 ? (
-            <EmptyState
-              message={t('payments.noPayments')}
-              action={
-                <Button onClick={() => setShowModal(true)}>
-                  <IonIcon icon={add} className="mr-2" />
-                  {t('payments.recordPayment')}
-                </Button>
-              }
-            />
-          ) : (
-            <>
-              {isError && (
-                <div className="payments-stale-warning" role="status">
-                  <span>{t('payments.refreshWarning')}</span>
-                  <Button onClick={() => refetch()} variant="outline">
-                    {t('common.retry')}
-                  </Button>
-                </div>
-              )}
-              <IonList className="payments-list">
-                {Object.entries(groupedPayments).map(([date, datePayments]) => (
-                  <IonItemGroup key={date} className="payments-day">
-                    <IonItemDivider color="light" sticky>
-                      <IonLabel>
-                        <h2 style={{ fontWeight: '600' }}>{date}</h2>
-                      </IonLabel>
-                    </IonItemDivider>
-                    <div className="workspace-grid payments-grid">
-                      {datePayments.map((payment) => (
-                        <IonItem key={payment.id} className="workspace-record payment-record">
-                          <IonLabel>
-                            <div className="payment-record-body">
-                              <div>
-                                <h2>{payment.customer?.name || t('common.customer')}</h2>
-                                <p>
-                                  {new Date(payment.created_at).toLocaleString(
-                                    i18n?.language || 'en-IN',
-                                    {
-                                      dateStyle: 'medium',
-                                      timeStyle: 'short',
-                                    }
-                                  )}
-                                </p>
-                                <p>
-                                  {paymentModeLabels[payment.payment_mode] || payment.payment_mode}
-                                </p>
-                              </div>
-                              <strong>{formatCurrency(payment.amount)}</strong>
-                            </div>
-                          </IonLabel>
-                        </IonItem>
-                      ))}
-                    </div>
-                  </IonItemGroup>
-                ))}
-              </IonList>
-            </>
-          )}
+          {renderPayments()}
         </div>
 
         {/* FAB Button */}
@@ -351,6 +376,7 @@ export const PaymentsPage: React.FC = () => {
               </IonToolbar>
             </IonHeader>
             <IonContent className="ion-padding">
+              {notice}
               {selectedCustomer ? (
                 <div className="payment-customer-selected">
                   <div>
@@ -425,18 +451,32 @@ export const PaymentsPage: React.FC = () => {
                     type="button"
                     className="min-h-touch"
                     disabled={!customerWrite}
-                    onClick={() => setQuickCustomer(true)}
+                    aria-expanded={quickCustomer}
+                    onClick={(event) => {
+                      if (quickCustomer) {
+                        setQuickCustomer(false);
+                        return;
+                      }
+                      quickPartyFocus.remember(event.currentTarget);
+                      setQuickCustomer(true);
+                    }}
                   >
                     {t('customers.addCustomer')}
                   </button>
                   {quickCustomer && customerWrite && (
                     <QuickPartyCreate
                       kind="customer"
+                      focusName={quickPartyFocus.enter}
+                      onClose={() => {
+                        setQuickCustomer(false);
+                        quickPartyFocus.restore();
+                      }}
                       onCreated={(customer) => {
                         setSelectedCustomer(customer);
                         setCustomerId(customer.id);
                         setCustomerSearch('');
                         setQuickCustomer(false);
+                        quickPartyFocus.restore();
                       }}
                     />
                   )}

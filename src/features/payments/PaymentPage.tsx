@@ -22,7 +22,8 @@ import { Navbar } from '@components/Navbar';
 import { Select, Input } from '@components';
 import { useGetCustomersQuery } from '@core/api/customerApi';
 import { useLazyGetPendingInvoicesByCustomerQuery } from '@core/api/invoiceApi';
-import { useCreatePaymentMutation } from '@core/api/paymentApi';
+import { useDebouncedValue } from '@hooks/useDebouncedValue';
+import { useCashierPayment } from './useCashierPayment';
 import { formatCurrency, formatDateTime } from '@utils/helpers';
 import type { PaymentMode, Invoice } from '@core/types';
 import { useTranslation } from 'react-i18next';
@@ -37,15 +38,20 @@ interface InvoiceAllocation {
 
 export const PaymentPage: React.FC = () => {
   const { t } = useTranslation();
-  const { data: customersData } = useGetCustomersQuery({ skip: 0, take: 1000 });
+  const [customerSearch, setCustomerSearch] = useState('');
+  const search = useDebouncedValue(customerSearch, 200);
+  const { currentData: customersData } = useGetCustomersQuery({ skip: 0, take: 50, search });
   const [getPendingInvoices, { data: pendingInvoicesData, isLoading: loadingInvoices }] =
     useLazyGetPendingInvoicesByCustomerQuery();
-  const [
-    createPayment,
-    { isLoading: creating, error: createPaymentError, reset: resetPaymentError },
-  ] = useCreatePaymentMutation();
-
   const paymentAttempt = useRef(createIdempotentAttempt());
+  const {
+    submit: createPayment,
+    notice,
+    isLoading: creating,
+    error: createPaymentError,
+    reset: resetPaymentError,
+  } = useCashierPayment((key) => paymentAttempt.current.acknowledge(key));
+
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('CASH');
   const [attempted, setAttempted] = useState(false);
@@ -128,12 +134,14 @@ export const PaymentPage: React.FC = () => {
   };
 
   const customerError = !selectedCustomerId ? t('payments.selectCustomerError') : undefined;
-  const amountError =
-    !(Number(totalPaymentAmount) > 0) || !Number.isFinite(Number(totalPaymentAmount))
-      ? t('payments.invalidAmount')
-      : getTotalAllocated() > Number(totalPaymentAmount)
-        ? t('foundation.payments.allocationExceedsPayment')
-        : undefined;
+  let amountError: string | undefined;
+  if (!Number.isFinite(Number(totalPaymentAmount)) || Number(totalPaymentAmount) <= 0) {
+    amountError = t('payments.invalidAmount');
+  } else if (getTotalAllocated() > Number(totalPaymentAmount)) {
+    amountError = t('foundation.payments.allocationExceedsPayment');
+  } else {
+    amountError = undefined;
+  }
 
   const handleSubmitPayment = async () => {
     const paymentAmount = Number.parseFloat(totalPaymentAmount) || 0;
@@ -162,11 +170,14 @@ export const PaymentPage: React.FC = () => {
       }));
     }
 
-    const request = paymentAttempt.current.begin(payload);
+    const request = paymentAttempt.current.begin(payload, () => {
+      setToastMessage(t('payments.retryOriginalPayment'));
+      setShowErrorToast(true);
+    });
     if (!request) return;
     let succeeded = false;
     try {
-      await createPayment(request).unwrap();
+      await createPayment(request);
       succeeded = true;
 
       setToastMessage(t('payments.paymentRecorded'));
@@ -179,6 +190,7 @@ export const PaymentPage: React.FC = () => {
       setAllocations([]);
       setPaymentMode('CASH');
     } catch (error: unknown) {
+      paymentAttempt.current.preserveUncertainPayment(error);
       const err = error as { data?: { message?: string } };
       setToastMessage(err?.data?.message || t('payments.saveError'));
       setShowErrorToast(true);
@@ -190,10 +202,53 @@ export const PaymentPage: React.FC = () => {
   const pendingInvoices = pendingInvoicesData?.data || [];
   const selectedInvoiceIds = new Set(allocations.map((a) => a.invoice_id));
 
+  const renderPendingInvoices = () => {
+    if (loadingInvoices) {
+      return <p className="text-center text-gray-500">{t('payments.loadingInvoices')}</p>;
+    }
+    if (pendingInvoices.length === 0) {
+      return (
+        <p className="text-center text-gray-500">{t('foundation.payments.noPendingInvoices')}</p>
+      );
+    }
+    return (
+      <IonList>
+        {pendingInvoices.map((invoice: Invoice) => (
+          <IonItem key={invoice.id}>
+            <IonCheckbox
+              slot="start"
+              checked={selectedInvoiceIds.has(invoice.id)}
+              onIonChange={(e) => handleSelectInvoice(invoice, e.detail.checked)}
+            />
+            <IonLabel>
+              <h3>{invoice.invoice_number}</h3>
+              <p className="text-xs text-gray-500">{formatDateTime(invoice.created_at)}</p>
+              <p className="text-sm mt-1">
+                {t('foundation.payments.balance')} {formatCurrency(invoice.balance_amount || 0)}
+              </p>
+            </IonLabel>
+            <IonBadge slot="end" color={invoice.status === 'UNPAID' ? 'danger' : 'warning'}>
+              {invoice.status}
+            </IonBadge>
+          </IonItem>
+        ))}
+      </IonList>
+    );
+  };
+  const referencePlaceholder = () => {
+    if (paymentMode === 'UPI') {
+      return t('payment.upiTransactionId');
+    }
+    if (paymentMode === 'CARD') {
+      return t('payment.last4DigitsOrApproval');
+    }
+    return t('payment.bankReferenceNumber');
+  };
   return (
     <IonPage>
       <Navbar title={t('payments.recordPayment')} />
       <IonContent className="ion-padding">
+        {notice}
         <div className="max-w-4xl mx-auto">
           {/* Customer Selection */}
           <IonCard>
@@ -209,6 +264,7 @@ export const PaymentPage: React.FC = () => {
                 label={`${t('payments.selectCustomerLabel')} *`}
                 value={selectedCustomerId}
                 onChange={setSelectedCustomerId}
+                onSearch={setCustomerSearch}
                 options={customers}
                 placeholder={t('common.placeholders.chooseCustomer')}
                 required
@@ -224,43 +280,7 @@ export const PaymentPage: React.FC = () => {
                   {t('payments.pendingInvoices')} ({pendingInvoices.length})
                 </IonCardTitle>
               </IonCardHeader>
-              <IonCardContent>
-                {loadingInvoices ? (
-                  <p className="text-center text-gray-500">{t('payments.loadingInvoices')}</p>
-                ) : pendingInvoices.length === 0 ? (
-                  <p className="text-center text-gray-500">
-                    {t('foundation.payments.noPendingInvoices')}
-                  </p>
-                ) : (
-                  <IonList>
-                    {pendingInvoices.map((invoice: Invoice) => (
-                      <IonItem key={invoice.id}>
-                        <IonCheckbox
-                          slot="start"
-                          checked={selectedInvoiceIds.has(invoice.id)}
-                          onIonChange={(e) => handleSelectInvoice(invoice, e.detail.checked)}
-                        />
-                        <IonLabel>
-                          <h3>{invoice.invoice_number}</h3>
-                          <p className="text-xs text-gray-500">
-                            {formatDateTime(invoice.created_at)}
-                          </p>
-                          <p className="text-sm mt-1">
-                            {t('foundation.payments.balance')}{' '}
-                            {formatCurrency(invoice.balance_amount || 0)}
-                          </p>
-                        </IonLabel>
-                        <IonBadge
-                          slot="end"
-                          color={invoice.status === 'UNPAID' ? 'danger' : 'warning'}
-                        >
-                          {invoice.status}
-                        </IonBadge>
-                      </IonItem>
-                    ))}
-                  </IonList>
-                )}
-              </IonCardContent>
+              <IonCardContent>{renderPendingInvoices()}</IonCardContent>
             </IonCard>
           )}
 
@@ -298,13 +318,7 @@ export const PaymentPage: React.FC = () => {
                     label={t('payments.referenceNumberLabel')}
                     value={reference}
                     onChange={setReference}
-                    placeholder={
-                      paymentMode === 'UPI'
-                        ? t('payment.upiTransactionId')
-                        : paymentMode === 'CARD'
-                          ? t('payment.last4DigitsOrApproval')
-                          : t('payment.bankReferenceNumber')
-                    }
+                    placeholder={referencePlaceholder()}
                   />
                 )}
               </div>

@@ -137,7 +137,16 @@ export interface SupplierLedgerSummary {
   transaction_count: number;
 }
 
-export interface PurchaseRegisterResponse extends ApiResponse<PurchaseRegister[]> {
+interface ReportPageResponse<Row> extends ApiResponse<Row[]> {
+  pagination?: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+}
+
+export interface PurchaseRegisterResponse extends ReportPageResponse<PurchaseRegister> {
   summary?: {
     total_purchases?: number;
     total_count?: number;
@@ -145,12 +154,6 @@ export interface PurchaseRegisterResponse extends ApiResponse<PurchaseRegister[]
     total_paid?: number;
     total_outstanding?: number;
     total_pending?: number;
-  };
-  pagination?: {
-    total: number;
-    page: number;
-    limit: number;
-    totalPages: number;
   };
 }
 
@@ -228,7 +231,7 @@ export const reportsApi = apiSlice.injectEndpoints({
     }),
     // Supplier & Purchase Reports
     getSupplierOutstanding: builder.query<
-      ApiResponse<SupplierOutstanding[]>,
+      ReportPageResponse<SupplierOutstanding>,
       ({ page?: number; limit?: number; minAmount?: number } & ReportFirmScopeParams) | void
     >({
       query: (params) => ({

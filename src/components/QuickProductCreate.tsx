@@ -12,13 +12,15 @@ import { apiErrorMessage } from '@core/services/notificationService';
 
 export function QuickProductCreate({
   initialName,
+  focusName,
   onCreated,
   onClose,
-}: {
+}: Readonly<{
   initialName: string;
+  focusName?: (node: HTMLInputElement | null) => void;
   onCreated: (variant: BillingSearchVariant) => void;
   onClose: () => void;
-}) {
+}>) {
   const { t } = useTranslation();
   const [name, setName] = useState(initialName.trim());
   const [price, setPrice] = useState('');
@@ -38,14 +40,19 @@ export function QuickProductCreate({
     Number(value) >= 0 &&
     Math.abs(Number(value) * 100 - Math.round(Number(value) * 100)) < 1e-8;
   const sellingValid = Boolean(price.trim()) && validMoney(price) && Number(price) > 0;
+  const validateMrp = () => {
+    if (!validMoney(mrp)) {
+      return t('products.validPriceRequired');
+    }
+    if (mrp !== '' && sellingValid && Number(mrp) < Number(price)) {
+      return t('products.mrpBelowSellingPrice');
+    }
+    return undefined;
+  };
   const errors = {
     name: !name.trim() ? t('products.productNameRequired') : undefined,
     selling: !sellingValid ? t('products.validPriceRequired') : undefined,
-    mrp: !validMoney(mrp)
-      ? t('products.validPriceRequired')
-      : mrp !== '' && sellingValid && Number(mrp) < Number(price)
-        ? t('products.mrpBelowSellingPrice')
-        : undefined,
+    mrp: validateMrp(),
     purchase: !validMoney(cost) ? t('products.validPriceRequired') : undefined,
     extra: !validMoney(extra) ? t('products.validPriceRequired') : undefined,
     stock:
@@ -101,7 +108,7 @@ export function QuickProductCreate({
         {t('products.productNameLabel')}
         <FieldFeedback error={message('name', 'name')}>
           <input
-            autoFocus
+            ref={focusName}
             className="block w-full border rounded p-3"
             required
             maxLength={150}

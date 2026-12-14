@@ -25,6 +25,7 @@ type Status = {
   inProgress?: boolean;
   retryable?: boolean;
   completedStage?: string;
+  nextStage?: string;
   error?: { message: string };
 };
 
@@ -47,6 +48,41 @@ describe('DemoProvisioningPanel', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [new Error('Connection closed'), 'Connection closed'],
+    ['unknown network failure', 'auth.demoRequestFailed'],
+  ])('keeps a failed request available for an explicit retry', async (reason, expected) => {
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(reason)
+      .mockImplementationOnce(() => response({ state: 'READY' }));
+    const onReady = vi.fn();
+    render(<DemoProvisioningPanel token="candidate" onReady={onReady} />);
+    await screen.findByText(String(expected));
+    fireEvent.click(screen.getByRole('button', { name: 'auth.demoRetry' }));
+    await waitFor(() => expect(onReady).toHaveBeenCalledOnce());
+  });
+  it.each([
+    ['', 'auth.demoRequestFailed'],
+    ['Trial window closed', 'Trial window closed'],
+  ])('shows the available server error after a failed stage', async (message, expected) => {
+    vi.mocked(fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      json: async () => ({ message }),
+    } as Response);
+    render(<DemoProvisioningPanel token="candidate" onReady={vi.fn()} />);
+    await screen.findByText(expected);
+  });
+  it('shows the pending next stage and fallback support instruction after a terminal stop', async () => {
+    vi.mocked(fetch).mockImplementationOnce(() =>
+      response({ state: 'TERMINAL_FAILURE', nextStage: 'TENANT' })
+    );
+    render(<DemoProvisioningPanel token="candidate" onReady={vi.fn()} />);
+    await screen.findByText('auth.demoNext:TENANT');
+    expect(screen.getByText('Demo setup needs support')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'auth.demoRetry' })).toBeNull();
   });
 
   it('shows active progress and completes authentication only after READY', async () => {

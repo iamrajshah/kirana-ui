@@ -46,10 +46,16 @@ export const ReceiptSettingsPreview: React.FC<{ form: UpdateTenantDocumentSettin
     setError(false);
     try {
       const { renderReceiptPdf } = await import('../invoices/receipt/pdfRenderer');
-      const blob = await renderReceiptPdf(
-        receipt,
-        a4 ? undefined : form.default_paper_width === 'MM58' ? '58mm' : '80mm'
-      );
+      const previewPageFormat = () => {
+        if (a4) {
+          return undefined;
+        }
+        if (form.default_paper_width === 'MM58') {
+          return '58mm';
+        }
+        return '80mm';
+      };
+      const blob = await renderReceiptPdf(receipt, previewPageFormat());
       if (generation.current === version) setPdfUrl(URL.createObjectURL(blob));
     } catch {
       if (generation.current === version) setError(true);

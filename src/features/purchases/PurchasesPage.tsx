@@ -80,6 +80,116 @@ const PurchasesPage: React.FC = () => {
     purchaseMatchesSearch(purchase, searchTerm)
   );
 
+  const renderPurchases = () => {
+    if (isLoading) {
+      return (
+        <div className="workspace-state">
+          <IonSpinner />
+        </div>
+      );
+    }
+    if (isError) {
+      return (
+        <div className="workspace-state" role="alert">
+          <p>{t('purchases.loadError')}</p>
+          <IonButton onClick={() => refetch()}>{t('common.retry')}</IonButton>
+        </div>
+      );
+    }
+    if (filteredPurchases.length === 0) {
+      return (
+        <div className="workspace-state">
+          <p>{searchTerm ? t('purchases.noPurchasesFound') : t('purchases.noPurchases')}</p>
+        </div>
+      );
+    }
+    return (
+      <div className="stock-card-grid">
+        {filteredPurchases.map((purchase) => (
+          <IonCard
+            key={purchase.id}
+            button
+            className="workspace-record stock-purchase-card"
+            onClick={() => history.push(`/purchases/${purchase.id}`)}
+          >
+            <IonCardHeader>
+              <div className="stock-purchase-top">
+                <div>
+                  <IonCardTitle>
+                    <IonIcon
+                      icon={documentText}
+                      style={{ marginRight: '8px', verticalAlign: 'middle' }}
+                    />
+                    {purchase.invoice_number}
+                  </IonCardTitle>
+                  <p
+                    style={{
+                      margin: '4px 0 0',
+                      color: 'var(--ion-color-medium)',
+                      fontSize: '0.85rem',
+                    }}
+                  >
+                    {formatDate(purchase.invoice_date)}
+                  </p>
+                </div>
+                <IonBadge color={getStatusColor(purchase.status)}>{purchase.status}</IonBadge>
+              </div>
+            </IonCardHeader>
+            <IonCardContent>
+              {purchase.suppliers && (
+                <div style={{ marginBottom: '12px' }}>
+                  <p style={{ margin: 0, fontWeight: '500' }}>{purchase.suppliers.name}</p>
+                </div>
+              )}
+              {purchase.firm && (
+                <p style={{ margin: '0 0 12px', color: 'var(--ion-color-medium-shade)' }}>
+                  {t('purchases.firmLabel')}: <strong>{purchase.firm.display_name}</strong>
+                </p>
+              )}
+
+              {purchase.food_licence && (
+                <p>
+                  {t('foodLicences.purchaseLabel')}: {purchase.food_licence.label} ·{' '}
+                  {purchase.food_licence.licence_number}
+                </p>
+              )}
+              <div className="stock-purchase-summary">
+                <div>
+                  <IonText color="medium">
+                    <small>{t('purchases.totalAmount')}</small>
+                  </IonText>
+                  <br />
+                  <strong>{formatCurrency(purchase.total_amount)}</strong>
+                </div>
+                <div>
+                  <IonText color="medium">
+                    <small>{t('purchases.paidAmount')}</small>
+                  </IonText>
+                  <br />
+                  <IonText color="success">
+                    <strong>{formatCurrency(purchase.paid_amount)}</strong>
+                  </IonText>
+                </div>
+              </div>
+
+              {purchase.status !== 'PAID' && (
+                <div className="stock-purchase-pending">
+                  <IonText color="danger">
+                    <small style={{ display: 'block', marginBottom: '4px' }}>
+                      {t('purchases.pendingAmount')}
+                    </small>
+                    <strong style={{ fontSize: '1.1rem' }}>
+                      {formatCurrency(purchase.total_amount - purchase.paid_amount)}
+                    </strong>
+                  </IonText>
+                </div>
+              )}
+            </IonCardContent>
+          </IonCard>
+        ))}
+      </div>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('purchases.title')} />
@@ -127,105 +237,7 @@ const PurchasesPage: React.FC = () => {
             </SelectionControl>
           </div>
 
-          {isLoading ? (
-            <div className="workspace-state">
-              <IonSpinner />
-            </div>
-          ) : isError ? (
-            <div className="workspace-state" role="alert">
-              <p>{t('purchases.loadError')}</p>
-              <IonButton onClick={() => refetch()}>{t('common.retry')}</IonButton>
-            </div>
-          ) : filteredPurchases.length === 0 ? (
-            <div className="workspace-state">
-              <p>{searchTerm ? t('purchases.noPurchasesFound') : t('purchases.noPurchases')}</p>
-            </div>
-          ) : (
-            <div className="stock-card-grid">
-              {filteredPurchases.map((purchase) => (
-                <IonCard
-                  key={purchase.id}
-                  button
-                  className="workspace-record stock-purchase-card"
-                  onClick={() => history.push(`/purchases/${purchase.id}`)}
-                >
-                  <IonCardHeader>
-                    <div className="stock-purchase-top">
-                      <div>
-                        <IonCardTitle>
-                          <IonIcon
-                            icon={documentText}
-                            style={{ marginRight: '8px', verticalAlign: 'middle' }}
-                          />
-                          {purchase.invoice_number}
-                        </IonCardTitle>
-                        <p
-                          style={{
-                            margin: '4px 0 0',
-                            color: 'var(--ion-color-medium)',
-                            fontSize: '0.85rem',
-                          }}
-                        >
-                          {formatDate(purchase.invoice_date)}
-                        </p>
-                      </div>
-                      <IonBadge color={getStatusColor(purchase.status)}>{purchase.status}</IonBadge>
-                    </div>
-                  </IonCardHeader>
-                  <IonCardContent>
-                    {purchase.suppliers && (
-                      <div style={{ marginBottom: '12px' }}>
-                        <p style={{ margin: 0, fontWeight: '500' }}>{purchase.suppliers.name}</p>
-                      </div>
-                    )}
-                    {purchase.firm && (
-                      <p style={{ margin: '0 0 12px', color: 'var(--ion-color-medium-shade)' }}>
-                        {t('purchases.firmLabel')}: <strong>{purchase.firm.display_name}</strong>
-                      </p>
-                    )}
-
-                    {purchase.food_licence && (
-                      <p>
-                        {t('foodLicences.purchaseLabel')}: {purchase.food_licence.label} ·{' '}
-                        {purchase.food_licence.licence_number}
-                      </p>
-                    )}
-                    <div className="stock-purchase-summary">
-                      <div>
-                        <IonText color="medium">
-                          <small>{t('purchases.totalAmount')}</small>
-                        </IonText>
-                        <br />
-                        <strong>{formatCurrency(purchase.total_amount)}</strong>
-                      </div>
-                      <div>
-                        <IonText color="medium">
-                          <small>{t('purchases.paidAmount')}</small>
-                        </IonText>
-                        <br />
-                        <IonText color="success">
-                          <strong>{formatCurrency(purchase.paid_amount)}</strong>
-                        </IonText>
-                      </div>
-                    </div>
-
-                    {purchase.status !== 'PAID' && (
-                      <div className="stock-purchase-pending">
-                        <IonText color="danger">
-                          <small style={{ display: 'block', marginBottom: '4px' }}>
-                            {t('purchases.pendingAmount')}
-                          </small>
-                          <strong style={{ fontSize: '1.1rem' }}>
-                            {formatCurrency(purchase.total_amount - purchase.paid_amount)}
-                          </strong>
-                        </IonText>
-                      </div>
-                    )}
-                  </IonCardContent>
-                </IonCard>
-              ))}
-            </div>
-          )}
+          {renderPurchases()}
         </div>
 
         {/* Create Purchase FAB */}

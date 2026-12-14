@@ -1,3 +1,5 @@
+import type { DeviceProfile } from './deviceAccess';
+
 export type CommercialPlanCode = 'DEMO' | 'STARTER' | 'PRO' | 'BUSINESS' | 'LEGACY_COMPAT';
 export type CommercialState =
   | 'PROVISIONING'
@@ -58,13 +60,13 @@ export interface CommercialAccessSummary {
   state: CommercialState;
   accessStateVersion: string;
   entitlements: readonly CommercialFeatureCode[];
-  deviceProfile?: 'MOBILE' | 'TABLET' | 'WEB';
+  deviceProfile?: DeviceProfile;
   deviceAccess?: {
     revision: number;
     version?: string;
-    versions?: Partial<Record<'MOBILE' | 'TABLET' | 'WEB', string>>;
+    versions?: Partial<Record<DeviceProfile, string>>;
     profiles: Record<
-      'MOBILE' | 'TABLET' | 'WEB',
+      DeviceProfile,
       Partial<Record<CommercialFeatureCode, 'HIDDEN' | 'READ_ONLY' | 'FULL'>>
     >;
   };

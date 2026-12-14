@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   replace: vi.fn(),
   locationSearch: '',
+  deviceReadOnly: '',
+  amount: 100,
   documentResult: {} as Record<string, unknown>,
   invoiceResult: {} as Record<string, unknown>,
   refetchDocument: vi.fn(),
@@ -99,7 +101,9 @@ const trigger = (operation: (payload: unknown) => unknown) => (payload: unknown)
   unwrap: () => operation(payload),
 });
 
-vi.mock('@core/commercial/useDeviceWriteAccess', () => ({ useDeviceWriteAccess: () => true }));
+vi.mock('@core/commercial/useDeviceWriteAccess', () => ({
+  useDeviceWriteAccess: (key: string) => key !== mocks.deviceReadOnly,
+}));
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ id: 'invoice-1' }),
   useHistory: () => ({
@@ -118,6 +122,18 @@ vi.mock('../../core/api/invoiceApi', () => ({
 vi.mock('@core/api/tenantSettingsApi', () => ({
   useGetTenantSettingsQuery: () => ({ data: { data: { default_paper_width: 'MM58' } } }),
 }));
+vi.mock('../payments/useCashierPayment', () => ({
+  useCashierPayment: () => ({
+    submit: async (request: unknown, finalize?: () => Promise<void>) => {
+      if (finalize) await finalize();
+      return trigger(mocks.createPayment)(request).unwrap();
+    },
+    notice: null,
+    isLoading: false,
+    error: undefined,
+    reset: vi.fn(),
+  }),
+}));
 vi.mock('@core/api/paymentApi', () => ({
   useCreatePaymentMutation: () => [trigger(mocks.createPayment), { isLoading: false }],
 }));
@@ -130,7 +146,9 @@ vi.mock('@components/PaymentModal', () => ({
     onPayment: (amount: number, mode: 'CASH') => Promise<void>;
   }) =>
     isOpen ? (
-      <button onClick={() => void onPayment(100, 'CASH')}>Submit test payment</button>
+      <button onClick={() => void onPayment(mocks.amount, 'CASH').catch(() => undefined)}>
+        Submit test payment
+      </button>
     ) : null,
 }));
 vi.mock('./receipt', async (importOriginal) => {
@@ -188,7 +206,38 @@ vi.mock('@ionic/react', () => {
     IonButton,
     IonIcon: () => null,
     IonSpinner: () => <span>loading</span>,
-    IonAlert: () => null,
+    IonAlert: ({
+      isOpen,
+      buttons,
+      onDidDismiss,
+    }: {
+      isOpen: boolean;
+      buttons: Array<{ role: string; text: string; handler?: (data: { reason: string }) => void }>;
+      onDidDismiss: () => void;
+    }) => {
+      const [reason, setReason] = React.useState('');
+      if (!isOpen) return null;
+      return (
+        <div role="dialog">
+          <input
+            aria-label="reason"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+          {buttons.map((button) => (
+            <button
+              key={button.role}
+              onClick={() => {
+                if (button.role === 'cancel') onDidDismiss();
+                else button.handler?.({ reason });
+              }}
+            >
+              {button.text}
+            </button>
+          ))}
+        </div>
+      );
+    },
     IonToast: ({
       isOpen,
       message,
@@ -208,6 +257,9 @@ vi.mock('@ionic/react', () => {
 
 beforeEach(() => {
   mocks.locationSearch = '';
+  mocks.deviceReadOnly = '';
+  mocks.amount = 100;
+  mocks.cancel.mockReset().mockResolvedValue({ data: {} });
   mocks.documentResult = {
     data: { data: document },
     isLoading: false,
@@ -545,4 +597,111 @@ describe('InvoiceDetailPage receipt workspace', () => {
     expect(screen.queryByText('invoiceDetail.paymentFailed')).toBeNull();
     warn.mockRestore();
   });
+});
+
+function prepareInvoiceDraft() {
+  mocks.documentResult = {
+    ...mocks.documentResult,
+    data: {
+      data: {
+        kind: 'NON_DOCUMENT',
+        reason: 'NOT_ISSUED',
+        invoice_id: 'invoice-1',
+        status: 'DRAFT',
+      },
+    },
+  };
+  mocks.invoiceResult = {
+    ...mocks.invoiceResult,
+    data: {
+      data: {
+        id: 'invoice-1',
+        invoice_number: 'DRAFT-1',
+        status: 'DRAFT',
+        total_amount: 100,
+        paid_amount: 0,
+        customer: { id: 'customer-1' },
+        items: [],
+      },
+    },
+  };
+}
+
+it('preserves the cancellation reason supplied to the audit record when a later refresh fails', async () => {
+  prepareInvoiceDraft();
+  mocks.refetchInvoice.mockRejectedValueOnce(new Error('Refresh interrupted'));
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    render(<InvoiceDetailPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'invoiceDetail.editDraft' }));
+    expect(mocks.push).toHaveBeenCalledWith('/billing?edit=invoice-1');
+    fireEvent.click(screen.getByRole('button', { name: 'invoiceDetail.cancelInvoice' }));
+    fireEvent.click(screen.getByRole('button', { name: 'invoiceDetail.no' }));
+    expect(mocks.cancel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'invoiceDetail.cancelInvoice' }));
+    fireEvent.change(screen.getByLabelText('reason'), {
+      target: { value: '  Customer declined  ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'invoiceDetail.yesCancelInvoice' }));
+    await screen.findByText('invoiceDetail.invoiceCancelledSuccess');
+    expect(mocks.cancel).toHaveBeenCalledWith({ id: 'invoice-1', reason: 'Customer declined' });
+    expect(warn).toHaveBeenCalledOnce();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+it('shows a cancellation rejection and permits a retry with the default reason', async () => {
+  prepareInvoiceDraft();
+  mocks.cancel.mockRejectedValueOnce({ data: { message: 'Draft is busy' } });
+  render(<InvoiceDetailPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'invoiceDetail.cancelInvoice' }));
+  fireEvent.click(screen.getByRole('button', { name: 'invoiceDetail.yesCancelInvoice' }));
+  await screen.findByText('Draft is busy');
+  expect(mocks.refetchInvoice).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'invoiceDetail.yesCancelInvoice' }));
+  await screen.findByText('invoiceDetail.invoiceCancelledSuccess');
+  expect(mocks.cancel).toHaveBeenLastCalledWith({ id: 'invoice-1', reason: 'Cancelled by user' });
+});
+
+it('requires payment access before finalizing a draft to collect a payment', () => {
+  prepareInvoiceDraft();
+  mocks.deviceReadOnly = 'PAYMENTS';
+  render(<InvoiceDetailPage />);
+  const submit = screen.getByRole('button', {
+    name: 'invoiceDetail.finalizeAndCollectPayment',
+  }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  fireEvent.click(submit);
+  expect(mocks.finalize).not.toHaveBeenCalled();
+});
+
+it('replays an uncertain draft payment with one finalization and one immutable request key', async () => {
+  prepareInvoiceDraft();
+  mocks.createPayment.mockRejectedValueOnce({ status: 'FETCH_ERROR' });
+  render(<InvoiceDetailPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'invoiceDetail.finalizeAndCollectPayment' }));
+  const submit = screen.getByRole('button', { name: 'Submit test payment' });
+  fireEvent.click(submit);
+  await screen.findByText('invoiceDetail.paymentFailed');
+  mocks.amount = 50;
+  fireEvent.click(submit);
+  await screen.findByText('payments.retryOriginalPayment');
+  expect(mocks.createPayment).toHaveBeenCalledTimes(1);
+  mocks.amount = 100;
+  fireEvent.click(submit);
+  await screen.findByText('invoiceDetail.paymentRecordedSuccess');
+  expect(mocks.createPayment.mock.calls[1][0]).toEqual(mocks.createPayment.mock.calls[0][0]);
+  expect(mocks.finalize).toHaveBeenCalledOnce();
+});
+
+it('refreshes the document if draft finalization fails before payment submission', async () => {
+  prepareInvoiceDraft();
+  mocks.finalize.mockRejectedValueOnce({ status: 409, data: { message: 'Invoice has changed' } });
+  render(<InvoiceDetailPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'invoiceDetail.finalizeAndCollectPayment' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Submit test payment' }));
+  await screen.findByText('Invoice has changed');
+  expect(mocks.refetchDocument).toHaveBeenCalledOnce();
+  expect(mocks.createPayment).not.toHaveBeenCalled();
 });

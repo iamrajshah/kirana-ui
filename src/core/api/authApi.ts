@@ -3,14 +3,13 @@ import type { AuthResponse, ApiResponse, SessionMembership } from '../types';
 import type { DeviceDescriptor } from '../auth/deviceIdentity';
 export type { SessionMembership } from '../types';
 
+type GoogleSignInSource = Lowercase<DeviceDescriptor['platform']>;
+
 export interface GoogleExchangeResponse {
   success: boolean;
   data: {
     outcome:
-      | 'AUTHENTICATED'
-      | 'PROVISIONING_REQUIRED'
-      | 'MEMBERSHIP_SELECTION_REQUIRED'
-      | 'LINK_REQUIRED';
+      'AUTHENTICATED' | 'PROVISIONING_REQUIRED' | 'MEMBERSHIP_SELECTION_REQUIRED' | 'LINK_REQUIRED';
     auth?: AuthResponse['data'];
     memberships?: SessionMembership[];
     provisioning?: { state: string; demoDays?: number };
@@ -53,7 +52,7 @@ export const authApi = apiSlice.injectEndpoints({
       GoogleExchangeResponse,
       {
         credential: string;
-        source: 'web' | 'android' | 'ios';
+        source: GoogleSignInSource;
         requestedUserId?: string;
         device: DeviceDescriptor;
         replaceDeviceId?: string;
@@ -70,7 +69,7 @@ export const authApi = apiSlice.injectEndpoints({
     }),
     linkGoogle: builder.mutation<
       { success: boolean; data: { auth: AuthResponse['data'] } },
-      { credential: string; source: 'web' | 'android' | 'ios'; device: DeviceDescriptor }
+      { credential: string; source: GoogleSignInSource; device: DeviceDescriptor }
     >({
       query: (body) => ({ url: '/auth/google/link', method: 'POST', body }),
     }),
@@ -78,7 +77,7 @@ export const authApi = apiSlice.injectEndpoints({
       GoogleExchangeResponse,
       {
         credential: string;
-        source: 'web' | 'android' | 'ios';
+        source: GoogleSignInSource;
         userId: string;
         device: DeviceDescriptor;
         replaceDeviceId?: string;

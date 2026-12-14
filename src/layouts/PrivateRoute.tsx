@@ -18,6 +18,24 @@ interface PrivateRouteProps {
   commercialFeature?: CommercialFeatureCode;
 }
 
+const restrictedStates = new Set([
+  'READ_ONLY',
+  'SUSPENDED',
+  'CANCELLED',
+  'EXPIRED',
+  'PROVISIONING',
+]);
+const ownerRecoveryRoutes = new Set<string>([
+  ROUTES.ACCOUNT,
+  ROUTES.ACCOUNT_RENEWAL,
+  ROUTES.ACCOUNT_EXPORT,
+]);
+
+function isRestrictedRoute(state: string, pathname: string, owner: boolean) {
+  if (!restrictedStates.has(state) || pathname === ROUTES.RESTRICTED) return false;
+  return state === 'PROVISIONING' || !owner || !ownerRecoveryRoutes.has(pathname);
+}
+
 export const PrivateRoute: React.FC<PrivateRouteProps> = ({
   children,
   permission,
@@ -37,28 +55,11 @@ export const PrivateRoute: React.FC<PrivateRouteProps> = ({
     return <Redirect to={ROUTES.CHANGE_PASSWORD} />;
   }
 
-  const restricted = Boolean(
+  if (
     commercialAccess &&
-    ['READ_ONLY', 'SUSPENDED', 'CANCELLED', 'EXPIRED', 'PROVISIONING'].includes(
-      commercialAccess.state
-    )
-  );
-  if (restricted) {
-    const isOwner = user?.roles.includes('OWNER');
-    const allowed =
-      commercialAccess?.state === 'PROVISIONING'
-        ? location.pathname === ROUTES.RESTRICTED
-        : isOwner
-          ? (
-              [
-                ROUTES.ACCOUNT,
-                ROUTES.ACCOUNT_RENEWAL,
-                ROUTES.ACCOUNT_EXPORT,
-                ROUTES.RESTRICTED,
-              ] as string[]
-            ).includes(location.pathname)
-          : location.pathname === ROUTES.RESTRICTED;
-    if (!allowed) return <Redirect to={ROUTES.RESTRICTED} />;
+    isRestrictedRoute(commercialAccess.state, location.pathname, user?.roles.includes('OWNER'))
+  ) {
+    return <Redirect to={ROUTES.RESTRICTED} />;
   }
 
   if (permission && !hasAccessToTab(user?.roles || [], permission)) {

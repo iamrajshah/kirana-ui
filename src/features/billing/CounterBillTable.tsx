@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatCurrency } from '@utils/helpers';
 import type { BillingCartItem } from './billing.logic';
@@ -13,6 +13,8 @@ export const CounterBillTable: React.FC<{
 }> = ({ items, stock, disabled, onQuantity, onPrice }) => {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
+  const scrollId = useId();
+  const scroller = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLTableSectionElement>(null);
   const normalized = query.trim().toLocaleLowerCase();
   const visible = items
@@ -31,16 +33,40 @@ export const CounterBillTable: React.FC<{
     }
   };
 
+  const scrollBill = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    const area = scroller.current;
+    if (!area || (event.key !== 'PageUp' && event.key !== 'PageDown')) return;
+    const axis = event.shiftKey ? 'left' : 'top';
+    const page = event.shiftKey ? area.clientWidth : area.clientHeight;
+    const overflow = event.shiftKey ? area.scrollWidth > page : area.scrollHeight > page;
+    if (overflow && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      area.scrollBy({ [axis]: event.key === 'PageDown' ? page : -page, behavior: 'instant' });
+    }
+  };
+
   return (
     <section className="counter-bill" aria-label={t('billing.cartItems')}>
       <label className="counter-bill-filter">
         <span>{t('billing.findInBill')}</span>
-        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <input
+          type="search"
+          aria-controls={scrollId}
+          aria-describedby={`${scrollId}-keys`}
+          aria-keyshortcuts="PageUp PageDown Shift+PageUp Shift+PageDown"
+          onKeyDown={scrollBill}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
         <span>{t('billing.billRows', { shown: visible.length, total: items.length })}</span>
       </label>
+      <small id={`${scrollId}-keys`} className="counter-bill-scroll-hint sr-only">
+        {t('billing.scrollBillKeys')}
+      </small>
       <div
+        ref={scroller}
+        id={scrollId}
         className="counter-bill-scroll"
-        tabIndex={0}
         role="region"
         aria-label={t('billing.cartItems')}
       >

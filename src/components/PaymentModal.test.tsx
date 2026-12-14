@@ -315,3 +315,75 @@ it('clears an unsubmitted collection draft after cancellation, then reopening', 
   expect((screen.getByLabelText('payment.partialAmount') as HTMLInputElement).value).toBe('');
   expect(props.onPayment).not.toHaveBeenCalled();
 });
+
+it('rejects zero or excess partial collections and records the selected electronic mode and reference once valid', async () => {
+  const pay = vi.fn().mockResolvedValue(undefined);
+  render(
+    <PaymentModal isOpen onClose={vi.fn()} onPayment={pay} invoiceAmount={100} paidAmount={20} />
+  );
+  fireEvent.click(screen.getByText('payment.partialPayment'));
+  const amount = screen.getByLabelText('payment.partialAmount');
+  const collect = screen.getByRole('button', { name: 'payment.collectPayment' });
+  fireEvent.change(amount, { target: { value: '0' } });
+  fireEvent.click(collect);
+  fireEvent.change(amount, { target: { value: '81' } });
+  fireEvent.click(collect);
+  expect(pay).not.toHaveBeenCalled();
+  fireEvent.change(amount, { target: { value: '65.75' } });
+  const mode = screen.getByLabelText('payment.paymentMode');
+  for (const value of ['UPI', 'BANK', 'CARD']) {
+    fireEvent.change(mode, { target: { value } });
+    expect(screen.getByLabelText('payment.referenceNumber')).toBeTruthy();
+  }
+  fireEvent.change(screen.getByLabelText('payment.referenceNumber'), {
+    target: { value: 'terminal-47' },
+  });
+  fireEvent.click(collect);
+  await waitFor(() => expect(pay).toHaveBeenCalledWith(65.75, 'CARD', 'terminal-47'));
+  expect(screen.queryByLabelText('payment.partialAmount')).toBeNull();
+});
+it('maintains distinct split modes, supports removing an extra tender, and prevents overpaid or duplicate-mode submission', async () => {
+  const split = vi.fn().mockResolvedValue(undefined);
+  render(
+    <PaymentModal
+      isOpen
+      invoiceAmount={100}
+      onClose={vi.fn()}
+      onPayment={vi.fn()}
+      onSplitPayment={split}
+    />
+  );
+  fireEvent.click(screen.getByText('payment.splitPayment'));
+  const add = () => fireEvent.click(screen.getByText('payment.addTender'));
+  add();
+  add();
+  expect(screen.getAllByLabelText('payment.tenderAmount')).toHaveLength(4);
+  expect(screen.queryByText('payment.addTender')).toBeNull();
+  fireEvent.click(screen.getAllByText('payment.removeTender')[3]);
+  const update = (values: string[]) =>
+    screen
+      .getAllByLabelText('payment.tenderAmount')
+      .forEach((field, i) => fireEvent.change(field, { target: { value: values[i] } }));
+  update(['60', '30', '20']);
+  fireEvent.click(screen.getByRole('button', { name: 'payment.collectPayment' }));
+  expect(split).not.toHaveBeenCalled();
+  update(['50', '30', '20']);
+  const modes = screen.getAllByLabelText('payment.paymentMode');
+  fireEvent.change(modes[1], { target: { value: 'CASH' } });
+  fireEvent.click(screen.getByRole('button', { name: 'payment.collectPayment' }));
+  expect(split).not.toHaveBeenCalled();
+  fireEvent.change(screen.getAllByLabelText('payment.paymentMode')[1], {
+    target: { value: 'BANK' },
+  });
+  fireEvent.change(screen.getAllByLabelText('payment.referenceNumber')[0], {
+    target: { value: '  account-transfer  ' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'payment.collectPayment' }));
+  await waitFor(() =>
+    expect(split).toHaveBeenCalledWith([
+      { payment_mode: 'CASH', amount: 50 },
+      { payment_mode: 'BANK', amount: 30, reference_note: 'account-transfer' },
+      { payment_mode: 'CARD', amount: 20 },
+    ])
+  );
+});

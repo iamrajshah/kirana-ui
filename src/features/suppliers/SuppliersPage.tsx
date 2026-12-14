@@ -1,4 +1,5 @@
 import { fieldError } from '@core/services/fieldErrors';
+import { useRequestSettledInfiniteScroll } from '@hooks/useRequestSettledInfiniteScroll';
 import { focusFirstEditable } from '@components/keyboardNavigation';
 import { SelectionControl, SelectionOption } from '@components/SelectionControl';
 import { useDeviceWriteAccess } from '@core/commercial/useDeviceWriteAccess';
@@ -36,6 +37,7 @@ import { Navbar } from '@components/Navbar';
 
 import {
   useGetSuppliersQuery,
+  useLazyGetSuppliersQuery,
   useCreateSupplierMutation,
   useUpdateSupplierMutation,
   useMakeSupplierPaymentMutation,
@@ -57,6 +59,17 @@ import {
   paymentFitsFirmBalance,
   preferredPayableFirmId,
 } from './supplierFirmPayment';
+
+function supplierTaxIdentityError(normalizedGstin: string, normalizedStateCode: string) {
+  if (normalizedGstin && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(normalizedGstin))
+    return 'suppliers.invalidGstin';
+  if (normalizedStateCode && !/^(0[1-9]|[12]\d|3[0-8])$/.test(normalizedStateCode))
+    return 'suppliers.invalidStateCode';
+  if (normalizedGstin && !normalizedStateCode) return 'suppliers.stateCodeRequiredForGstin';
+  if (normalizedGstin && normalizedGstin.slice(0, 2) !== normalizedStateCode)
+    return 'suppliers.gstinStateMismatch';
+  return undefined;
+}
 
 const SuppliersPage: React.FC = () => {
   const { t } = useTranslation();
@@ -94,7 +107,14 @@ const SuppliersPage: React.FC = () => {
   const [paymentNotes, setPaymentNotes] = useState('');
   const [paymentFirmId, setPaymentFirmId] = useState('');
 
-  const { data, isLoading, isFetching, isError, refetch } = useGetSuppliersQuery({ page, limit });
+  const searchParams = searchTerm.trim() ? { search: searchTerm.trim() } : {};
+  const { currentData: data, isLoading, isFetching, isError, refetch } = useGetSuppliersQuery({
+    page, limit, ...searchParams,
+  });
+  const [refreshFirstPage] = useLazyGetSuppliersQuery();
+  const beginLoadMore = useRequestSettledInfiniteScroll({
+    currentData: data, isError, isFetching, requestKey: JSON.stringify([searchParams.search, page]),
+  });
   const [createSupplier, { isLoading: creating, error: createSupplierError }] =
     useCreateSupplierMutation();
   const [updateSupplier, { isLoading: updating, error: updateSupplierError }] =
@@ -124,20 +144,24 @@ const SuppliersPage: React.FC = () => {
   const currentBatchSize = data?.data?.length || 0;
   const hasMore = allSuppliers.length < total && currentBatchSize === limit;
 
-  const loadMore = async (e: CustomEvent) => {
-    if (hasMore && !isFetching) {
-      setPage((prev) => prev + 1);
-    }
-    setTimeout(() => {
-      (e.target as HTMLIonInfiniteScrollElement).complete();
-    }, 100);
+  const loadMore = (event: CustomEvent) => {
+    if (beginLoadMore(event, hasMore && !isFetching && !isError)) setPage((current) => current + 1);
+  };
+
+  const changeSearch = (value: string) => {
+    setSearchTerm(value);
+    if (value.trim() === searchTerm.trim()) return;
+    setPage(1);
+    setAllSuppliers([]);
   };
 
   const handleRefresh = async (event: CustomEvent<RefresherEventDetail>) => {
     setPage(1);
-    setAllSuppliers([]);
-    await refetch();
-    event.detail.complete();
+    try {
+      await refreshFirstPage({ page: 1, limit, ...searchParams });
+    } finally {
+      event.detail.complete();
+    }
   };
 
   const handleCreateSupplier = async () => {
@@ -153,23 +177,9 @@ const SuppliersPage: React.FC = () => {
     setFormErrors({});
     const normalizedGstin = gstin.trim().toUpperCase();
     const normalizedStateCode = stateCode.trim();
-    if (
-      normalizedGstin &&
-      !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(normalizedGstin)
-    ) {
-      setTaxIdentityError(t('suppliers.invalidGstin'));
-      return;
-    }
-    if (normalizedStateCode && !/^(0[1-9]|[12][0-9]|3[0-8])$/.test(normalizedStateCode)) {
-      setTaxIdentityError(t('suppliers.invalidStateCode'));
-      return;
-    }
-    if (normalizedGstin && !normalizedStateCode) {
-      setTaxIdentityError(t('suppliers.stateCodeRequiredForGstin'));
-      return;
-    }
-    if (normalizedGstin && normalizedGstin.slice(0, 2) !== normalizedStateCode) {
-      setTaxIdentityError(t('suppliers.gstinStateMismatch'));
+    const taxError = supplierTaxIdentityError(normalizedGstin, normalizedStateCode);
+    if (taxError) {
+      setTaxIdentityError(t(taxError));
       return;
     }
     setTaxIdentityError('');
@@ -300,16 +310,137 @@ const SuppliersPage: React.FC = () => {
     }
   };
 
-  const filteredSuppliers = allSuppliers.filter(
-    (supplier) =>
-      supplier.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      supplier.phone?.includes(searchTerm)
-  );
   const selectedPaymentFirmBalance = balanceForFirm(
     paymentSupplier?.balances_by_firm,
     paymentFirmId
   );
 
+  const renderSuppliers = () => {
+    if ((isLoading || isFetching) && allSuppliers.length === 0) {
+      return (
+        <div className="workspace-state">
+          <IonSpinner />
+        </div>
+      );
+    }
+    if (isError && allSuppliers.length === 0) {
+      return (
+        <div className="workspace-state" role="alert">
+          <p>{t('suppliers.loadError')}</p>
+          <Button onClick={() => refetch()}>{t('common.retry')}</Button>
+        </div>
+      );
+    }
+    if (allSuppliers.length === 0) {
+      return (
+        <div className="workspace-state">
+          <p>{searchTerm ? t('suppliers.noSuppliersFound') : t('suppliers.noSuppliers')}</p>
+        </div>
+      );
+    }
+    return (
+      <>
+        <div className="stock-card-grid">
+          {allSuppliers.map((supplier) => (
+            <article key={supplier.id} className="workspace-record stock-card">
+              <IonItemSliding>
+                <IonItem button onClick={() => history.push(`/suppliers/${supplier.id}/ledger`)}>
+                  <IonLabel>
+                    <h2>{supplier.name}</h2>
+                    <p>{supplier.phone}</p>
+                    {supplier.email && <p>{supplier.email}</p>}
+                    {supplier.gstin && (
+                      <p>
+                        {t('suppliers.gstin')}: {supplier.gstin}
+                      </p>
+                    )}
+                    {(supplier.state || supplier.state_code) && (
+                      <p>
+                        {t('suppliers.supplierState')}: {supplier.state || t('common.notAvailable')}
+                        {supplier.state_code ? ` (${supplier.state_code})` : ''}
+                      </p>
+                    )}
+                    {supplier.default_purchase_firm && (
+                      <p>
+                        {t('suppliers.defaultPurchaseFirm')}:{' '}
+                        {supplier.default_purchase_firm.display_name}
+                      </p>
+                    )}
+                    {supplier.balance !== 0 && (
+                      <p className={supplier.balance > 0 ? 'stock-warning' : undefined}>
+                        {supplier.balance > 0
+                          ? `${t('suppliers.amountOwed')}: ${formatCurrency(supplier.balance)}`
+                          : `${t('suppliers.advance')}: ${formatCurrency(Math.abs(supplier.balance))}`}
+                      </p>
+                    )}
+                    {(supplier.balances_by_firm || []).map((item) => (
+                      <p key={item.firm_id}>
+                        {item.firm.display_name}
+                        {!item.firm.is_active ? ` (${t('firms.inactive')})` : ''}:{' '}
+                        {item.balance > 0
+                          ? `${t('suppliers.amountOwed')} ${formatCurrency(item.balance)}`
+                          : `${t('suppliers.advance')} ${formatCurrency(Math.abs(item.balance))}`}
+                      </p>
+                    ))}
+                  </IonLabel>
+                </IonItem>
+                {hasUpdatePermission && (
+                  <IonItemOptions side="end">
+                    {deviceWrite && hasPayableFirmBalance(supplier.balances_by_firm) && (
+                      <IonItemOption
+                        color="success"
+                        onClick={() => handleMakePayment(supplier)}
+                        aria-label={t('suppliers.makePayment')}
+                      >
+                        <IonIcon slot="icon-only" icon={cash} />
+                      </IonItemOption>
+                    )}
+                    <IonItemOption
+                      color="primary"
+                      onClick={() => handleEditSupplier(supplier)}
+                      aria-label={t('common.edit')}
+                    >
+                      <IonIcon slot="icon-only" icon={pencil} />
+                    </IonItemOption>
+                  </IonItemOptions>
+                )}
+              </IonItemSliding>
+              <div className="stock-card-bottom stock-supplier-actions">
+                <IonButton
+                  fill="clear"
+                  onClick={() => history.push(`/suppliers/${supplier.id}/ledger`)}
+                >
+                  {t('suppliers.viewLedger')}
+                </IonButton>
+                {hasUpdatePermission && (
+                  <div className="workspace-actions">
+                    {deviceWrite && hasPayableFirmBalance(supplier.balances_by_firm) && (
+                      <IonButton fill="outline" onClick={() => handleMakePayment(supplier)}>
+                        {t('suppliers.makePayment')}
+                      </IonButton>
+                    )}
+                    <IonButton fill="outline" onClick={() => handleEditSupplier(supplier)}>
+                      {t('common.edit')}
+                    </IonButton>
+                  </div>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+
+        {isError && (
+          <div className="workspace-state" role="alert">
+            <p>{t('suppliers.loadError')}</p>
+            <Button onClick={() => refetch()}>{t('common.retry')}</Button>
+          </div>
+        )}
+        <IonInfiniteScroll threshold="50%" onIonInfinite={loadMore} disabled={!hasMore || isError}>
+          <IonInfiniteScrollContent loadingText={t('suppliers.loadingMore')} />
+        </IonInfiniteScroll>
+      </>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('suppliers.title')} />
@@ -337,124 +468,12 @@ const SuppliersPage: React.FC = () => {
           <div className="stock-toolbar">
             <SearchBar
               value={searchTerm}
-              onChange={setSearchTerm}
+              onChange={changeSearch}
               placeholder={t('suppliers.searchSuppliers')}
             />
           </div>
 
-          {isLoading && allSuppliers.length === 0 ? (
-            <div className="workspace-state">
-              <IonSpinner />
-            </div>
-          ) : isError && allSuppliers.length === 0 ? (
-            <div className="workspace-state" role="alert">
-              <p>{t('suppliers.loadError')}</p>
-              <Button onClick={() => refetch()}>{t('common.retry')}</Button>
-            </div>
-          ) : filteredSuppliers.length === 0 ? (
-            <div className="workspace-state">
-              <p>{searchTerm ? t('suppliers.noSuppliersFound') : t('suppliers.noSuppliers')}</p>
-            </div>
-          ) : (
-            <>
-              <div className="stock-card-grid">
-                {filteredSuppliers.map((supplier) => (
-                  <article key={supplier.id} className="workspace-record stock-card">
-                    <IonItemSliding>
-                      <IonItem
-                        button
-                        onClick={() => history.push(`/suppliers/${supplier.id}/ledger`)}
-                      >
-                        <IonLabel>
-                          <h2>{supplier.name}</h2>
-                          <p>{supplier.phone}</p>
-                          {supplier.email && <p>{supplier.email}</p>}
-                          {supplier.gstin && (
-                            <p>
-                              {t('suppliers.gstin')}: {supplier.gstin}
-                            </p>
-                          )}
-                          {(supplier.state || supplier.state_code) && (
-                            <p>
-                              {t('suppliers.supplierState')}:{' '}
-                              {supplier.state || t('common.notAvailable')}
-                              {supplier.state_code ? ` (${supplier.state_code})` : ''}
-                            </p>
-                          )}
-                          {supplier.default_purchase_firm && (
-                            <p>
-                              {t('suppliers.defaultPurchaseFirm')}:{' '}
-                              {supplier.default_purchase_firm.display_name}
-                            </p>
-                          )}
-                          {supplier.balance !== 0 && (
-                            <p className={supplier.balance > 0 ? 'stock-warning' : undefined}>
-                              {supplier.balance > 0
-                                ? `${t('suppliers.amountOwed')}: ${formatCurrency(supplier.balance)}`
-                                : `${t('suppliers.advance')}: ${formatCurrency(Math.abs(supplier.balance))}`}
-                            </p>
-                          )}
-                          {(supplier.balances_by_firm || []).map((item) => (
-                            <p key={item.firm_id}>
-                              {item.firm.display_name}
-                              {!item.firm.is_active ? ` (${t('firms.inactive')})` : ''}:{' '}
-                              {item.balance > 0
-                                ? `${t('suppliers.amountOwed')} ${formatCurrency(item.balance)}`
-                                : `${t('suppliers.advance')} ${formatCurrency(Math.abs(item.balance))}`}
-                            </p>
-                          ))}
-                        </IonLabel>
-                      </IonItem>
-                      {hasUpdatePermission && (
-                        <IonItemOptions side="end">
-                          {deviceWrite && hasPayableFirmBalance(supplier.balances_by_firm) && (
-                            <IonItemOption
-                              color="success"
-                              onClick={() => handleMakePayment(supplier)}
-                              aria-label={t('suppliers.makePayment')}
-                            >
-                              <IonIcon slot="icon-only" icon={cash} />
-                            </IonItemOption>
-                          )}
-                          <IonItemOption
-                            color="primary"
-                            onClick={() => handleEditSupplier(supplier)}
-                            aria-label={t('common.edit')}
-                          >
-                            <IonIcon slot="icon-only" icon={pencil} />
-                          </IonItemOption>
-                        </IonItemOptions>
-                      )}
-                    </IonItemSliding>
-                    <div className="stock-card-bottom stock-supplier-actions">
-                      <IonButton
-                        fill="clear"
-                        onClick={() => history.push(`/suppliers/${supplier.id}/ledger`)}
-                      >
-                        {t('suppliers.viewLedger')}
-                      </IonButton>
-                      {hasUpdatePermission && (
-                        <div className="workspace-actions">
-                          {deviceWrite && hasPayableFirmBalance(supplier.balances_by_firm) && (
-                            <IonButton fill="outline" onClick={() => handleMakePayment(supplier)}>
-                              {t('suppliers.makePayment')}
-                            </IonButton>
-                          )}
-                          <IonButton fill="outline" onClick={() => handleEditSupplier(supplier)}>
-                            {t('common.edit')}
-                          </IonButton>
-                        </div>
-                      )}
-                    </div>
-                  </article>
-                ))}
-              </div>
-
-              <IonInfiniteScroll threshold="50%" onIonInfinite={loadMore} disabled={!hasMore}>
-                <IonInfiniteScrollContent loadingText={t('suppliers.loadingMore')} />
-              </IonInfiniteScroll>
-            </>
-          )}
+          {renderSuppliers()}
         </div>
 
         {/* Add Supplier FAB */}

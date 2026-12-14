@@ -1,6 +1,6 @@
 import { FieldFeedback } from '@components/FieldFeedback';
 import { SelectionControl } from '@components/SelectionControl';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -26,12 +26,7 @@ import { formatCurrency } from '@utils/helpers';
 import { apiErrorMessage } from '@core/services/notificationService';
 import { Ean13Barcode } from './Ean13Barcode';
 import { createLabelQr, type LabelQr } from './barcodeLabelQr';
-import {
-  BARCODE_LABELS_PER_PAGE,
-  EXTENDED_LABELS_PER_PAGE,
-  QR_LABELS_PER_PAGE,
-  paginateBarcodeCopies,
-} from './barcodePrintLayout';
+import { barcodeLabelLayout, paginateBarcodeCopies } from './barcodePrintLayout';
 import './product-barcode-label.css';
 
 interface Props {
@@ -85,6 +80,12 @@ interface BarcodeLabelOptions {
   netWeight: string;
   batchNumber: string;
   qrUrl: string;
+}
+
+function chooseLabelFormat(options: BarcodeLabelOptions): keyof typeof barcodeLabelLayout {
+  if (options.qrUrl.trim()) return 'qr';
+  if (options.netWeight.trim() || options.batchNumber.trim()) return 'extended';
+  return 'standard';
 }
 
 const LABEL_DEFAULTS_KEY = 'kirana_barcode_label_defaults_v1';
@@ -144,7 +145,7 @@ export interface BarcodeLabelProps {
   barcodeAriaLabel: string;
   demoMarker?: string | null;
   qr?: LabelQr | null;
-  format?: 'standard' | 'extended' | 'qr';
+  format?: keyof typeof barcodeLabelLayout;
   qrLabel?: string;
 }
 
@@ -212,6 +213,11 @@ const BarcodeLabel: React.FC<BarcodeLabelProps> = ({
   );
 };
 
+function storeBarcodeForLabel(variant: ProductVariant | null, generated: StoreBarcodeInfo | null) {
+  if (generated && generated.variant_id === variant?.id) return generated.barcode;
+  return variant?.barcodes?.find((item) => item.is_active && /^20\d{11}$/.test(item.barcode))?.barcode || '';
+}
+
 export const ProductBarcodeLabelModal: React.FC<Props> = ({
   isOpen,
   shopName,
@@ -221,10 +227,8 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
   isDemo = false,
 }) => {
   const { t, i18n } = useTranslation();
-  const existing = variant?.barcodes?.find(
-    (barcode) => barcode.is_active && /^20\d{11}$/.test(barcode.barcode)
-  );
   const [generated, setGenerated] = useState<StoreBarcodeInfo | null>(null);
+  const generationRequest = useRef(0);
   const [copiesInput, setCopiesInput] = useState('1');
   const [labelPreset, setLabelPreset] = useState('CUSTOM');
   const [defaultsSaved, setDefaultsSaved] = useState(false);
@@ -235,7 +239,7 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
   } | null>(null);
   const [error, setError] = useState('');
   const [generateBarcode, { isLoading }] = useGenerateStoreBarcodeMutation();
-  const barcode = generated?.barcode || existing?.barcode || '';
+  const barcode = storeBarcodeForLabel(variant, generated);
   const {
     showPrice,
     showShopName,
@@ -258,17 +262,9 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
   };
   const labelQr = useMemo(() => createLabelQr(labelOptions.qrUrl), [labelOptions.qrUrl]);
   const qrInvalid = Boolean(labelOptions.qrUrl.trim()) && !labelQr;
-  const labelFormat = labelOptions.qrUrl.trim()
-    ? 'qr'
-    : labelOptions.netWeight.trim() || labelOptions.batchNumber.trim()
-      ? 'extended'
-      : 'standard';
-  const labelsPerPage =
-    labelFormat === 'qr'
-      ? QR_LABELS_PER_PAGE
-      : labelFormat === 'extended'
-        ? EXTENDED_LABELS_PER_PAGE
-        : BARCODE_LABELS_PER_PAGE;
+  const labelFormat = chooseLabelFormat(labelOptions);
+  const layout = barcodeLabelLayout[labelFormat];
+  const labelsPerPage = layout.perPage;
   const applyPreset = (preset: string) =>
     setLabelOptions({
       ...createDefaultLabelOptions(false),
@@ -308,36 +304,48 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
   );
   const packedOnDateValue = parseLabelDate(packedOnDate);
   const expiryDateValue = parseLabelDate(expiryDate);
-  const packedOnError =
-    showPackedOn && !packedOnDateValue ? t('products.packedOnDateRequired') : undefined;
-  const expiryError =
-    showExpiry && !expiryDateValue
-      ? t('products.expiryDateRequired')
-      : showPackedOn &&
-          showExpiry &&
-          packedOnDateValue &&
-          expiryDateValue &&
-          expiryDate < packedOnDate
-        ? t('products.expiryBeforePackedOn')
-        : undefined;
-  const datesAreValid = !packedOnError && !expiryError;
-  const details = [
-    showSku && variant?.sku ? t('products.barcodeSkuDetail', { value: variant.sku }) : '',
-    showPackedOn && packedOnDateValue
-      ? t('products.barcodePackedOnDetail', {
-          value: dateFormatter.format(packedOnDateValue),
-        })
-      : '',
-    showExpiry && expiryDateValue
-      ? t('products.barcodeExpiryDetail', {
-          value: dateFormatter.format(expiryDateValue),
-        })
-      : '',
-  ].filter(Boolean);
-  if (labelOptions.netWeight.trim())
-    details.push(`${t('products.labelNetWeight')}: ${labelOptions.netWeight.trim()}`);
-  if (labelOptions.batchNumber.trim())
-    details.push(`${t('products.labelBatch')}: ${labelOptions.batchNumber.trim()}`);
+  function validatePrintDates() {
+    const packedOnError =
+      showPackedOn && !packedOnDateValue ? t('products.packedOnDateRequired') : undefined;
+    let expiryError: string | undefined;
+    if (showExpiry && !expiryDateValue) {
+      expiryError = t('products.expiryDateRequired');
+    } else if (
+      showPackedOn &&
+      showExpiry &&
+      packedOnDateValue &&
+      expiryDateValue &&
+      expiryDate < packedOnDate
+    ) {
+      expiryError = t('products.expiryBeforePackedOn');
+    } else {
+      expiryError = undefined;
+    }
+    const datesAreValid = !packedOnError && !expiryError;
+    return { packedOnError, expiryError, datesAreValid };
+  }
+  const { packedOnError, expiryError, datesAreValid } = validatePrintDates();
+  function labelDetails() {
+    const details = [
+      showSku && variant?.sku ? t('products.barcodeSkuDetail', { value: variant.sku }) : '',
+      showPackedOn && packedOnDateValue
+        ? t('products.barcodePackedOnDetail', {
+            value: dateFormatter.format(packedOnDateValue),
+          })
+        : '',
+      showExpiry && expiryDateValue
+        ? t('products.barcodeExpiryDetail', {
+            value: dateFormatter.format(expiryDateValue),
+          })
+        : '',
+    ].filter(Boolean);
+    if (labelOptions.netWeight.trim())
+      details.push(`${t('products.labelNetWeight')}: ${labelOptions.netWeight.trim()}`);
+    if (labelOptions.batchNumber.trim())
+      details.push(`${t('products.labelBatch')}: ${labelOptions.batchNumber.trim()}`);
+    return details;
+  }
+  const details = labelDetails();
   const labelProps: BarcodeLabelProps = {
     qr: labelQr,
     format: labelFormat,
@@ -359,11 +367,7 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
   const printPages = printJob
     ? paginateBarcodeCopies(
         printJob.copies,
-        printJob.labelProps.format === 'qr'
-          ? QR_LABELS_PER_PAGE
-          : printJob.labelProps.format === 'extended'
-            ? EXTENDED_LABELS_PER_PAGE
-            : BARCODE_LABELS_PER_PAGE
+        barcodeLabelLayout[printJob.labelProps.format ?? 'standard'].perPage
       )
     : [];
 
@@ -375,6 +379,9 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
     setLabelOptions(createDefaultLabelOptions());
     setPrintJob(null);
     setError('');
+    return () => {
+      generationRequest.current += 1;
+    };
   }, [variant?.id]);
 
   useEffect(() => {
@@ -410,17 +417,25 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
 
   const handleGenerate = async () => {
     if (!variant) return;
+    const requestId = ++generationRequest.current;
     setError('');
     try {
       const response = await generateBarcode({ variantId: variant.id }).unwrap();
-      setGenerated(response.data);
+      if (requestId === generationRequest.current) setGenerated(response.data);
     } catch (cause) {
-      setError(apiErrorMessage(cause, t('products.barcodeGenerateFailed')));
+      if (requestId === generationRequest.current) {
+        setError(apiErrorMessage(cause, t('products.barcodeGenerateFailed')));
+      }
     }
   };
 
-  const handleDismiss = () => {
+  const cancelPendingWork = () => {
+    generationRequest.current += 1;
     setPrintJob(null);
+  };
+
+  const handleDismiss = () => {
+    cancelPendingWork();
     onDismiss();
   };
 
@@ -429,10 +444,110 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
     setPrintJob({ copies, labelProps });
   };
 
+  const renderCopyControl = () => (
+    <IonItem lines="full">
+      <IonLabel position="stacked">{t('products.labelCopies')}</IonLabel>
+      <div className="w-full">
+        <FieldFeedback
+          error={
+            !copiesAreValid
+              ? t('products.barcodeCopiesRange', { max: MAX_LABEL_COPIES })
+              : undefined
+          }
+        >
+          <IonInput
+            aria-label={t('products.labelCopies')}
+            type="number"
+            min="1"
+            max={String(MAX_LABEL_COPIES)}
+            value={copiesInput}
+            onIonInput={(event) => setCopiesInput(event.detail.value ?? '')}
+          />
+        </FieldFeedback>
+      </div>
+    </IonItem>
+  );
+
+  const renderPackagingFields = () => (
+    <div className="barcode-extra-fields">
+      <label>
+        {t('products.labelPreset')}
+        <SelectionControl
+          value={labelPreset}
+          onChange={(event) => {
+            setLabelPreset(event.target.value);
+            applyPreset(event.target.value);
+          }}
+        >
+          <option value="CUSTOM" disabled>
+            {t('products.presetCustom')}
+          </option>
+          <option value="STANDARD">{t('products.presetStandard')}</option>
+          <option value="LOOSE">{t('products.presetLoose')}</option>
+          <option value="PACKED">{t('products.presetPacked')}</option>
+        </SelectionControl>
+      </label>
+      <label>
+        {t('products.labelNetWeight')}
+        <input
+          maxLength={16}
+          value={labelOptions.netWeight}
+          onChange={(event) => updateLabelOption('netWeight', event.target.value)}
+        />
+      </label>
+      <label>
+        {t('products.labelBatch')}
+        <input
+          maxLength={24}
+          value={labelOptions.batchNumber}
+          onChange={(event) => updateLabelOption('batchNumber', event.target.value)}
+        />
+      </label>
+      <label>
+        {t('products.labelQrLink')}
+        <FieldFeedback error={qrInvalid ? t('products.labelQrInvalid') : undefined}>
+          <input
+            type="url"
+            maxLength={180}
+            value={labelOptions.qrUrl}
+            onChange={(event) => updateLabelOption('qrUrl', event.target.value)}
+          />
+        </FieldFeedback>
+      </label>
+      <button
+        type="button"
+        className="barcode-save-defaults"
+        onClick={() => {
+          try {
+            localStorage.setItem(
+              LABEL_DEFAULTS_KEY,
+              JSON.stringify(
+                Object.fromEntries(savedToggleKeys.map((key) => [key, labelOptions[key]]))
+              )
+            );
+            setDefaultsSaved(true);
+          } catch {
+            setError(t('products.labelDefaultsFailed'));
+          }
+        }}
+      >
+        {t('products.saveLabelDefaults')}
+      </button>
+      {defaultsSaved && <p role="status">{t('products.labelDefaultsSaved')}</p>}
+      <p>
+        {t('products.labelSizeInfo', {
+          width: 58,
+          height: layout.heightMm,
+          count: labelsPerPage,
+        })}
+      </p>
+    </div>
+  );
+
   return (
     <IonModal
       isOpen={isOpen}
-      onWillDismiss={() => setPrintJob(null)}
+      onWillDismiss={cancelPendingWork}
       onDidDismiss={handleDismiss}
       className="product-barcode-modal"
     >
@@ -457,27 +572,7 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
               </div>
             </div>
 
-            <IonItem lines="full">
-              <IonLabel position="stacked">{t('products.labelCopies')}</IonLabel>
-              <div className="w-full">
-                <FieldFeedback
-                  error={
-                    !copiesAreValid
-                      ? t('products.barcodeCopiesRange', { max: MAX_LABEL_COPIES })
-                      : undefined
-                  }
-                >
-                  <IonInput
-                    aria-label={t('products.labelCopies')}
-                    type="number"
-                    min="1"
-                    max={String(MAX_LABEL_COPIES)}
-                    value={copiesInput}
-                    onIonInput={(event) => setCopiesInput(event.detail.value ?? '')}
-                  />
-                </FieldFeedback>
-              </div>
-            </IonItem>
+            {renderCopyControl()}
             {copiesAreValid && (
               <IonNote>{t('products.barcodePageEstimate', { count: pageCount })}</IonNote>
             )}
@@ -591,79 +686,7 @@ export const ProductBarcodeLabelModal: React.FC<Props> = ({
                 </div>
               </IonItem>
             )}
-            <div className="barcode-extra-fields">
-              <label>
-                {t('products.labelPreset')}
-                <SelectionControl
-                  value={labelPreset}
-                  onChange={(event) => {
-                    setLabelPreset(event.target.value);
-                    applyPreset(event.target.value);
-                  }}
-                >
-                  <option value="CUSTOM" disabled>
-                    {t('products.presetCustom')}
-                  </option>
-                  <option value="STANDARD">{t('products.presetStandard')}</option>
-                  <option value="LOOSE">{t('products.presetLoose')}</option>
-                  <option value="PACKED">{t('products.presetPacked')}</option>
-                </SelectionControl>
-              </label>
-              <label>
-                {t('products.labelNetWeight')}
-                <input
-                  maxLength={16}
-                  value={labelOptions.netWeight}
-                  onChange={(event) => updateLabelOption('netWeight', event.target.value)}
-                />
-              </label>
-              <label>
-                {t('products.labelBatch')}
-                <input
-                  maxLength={24}
-                  value={labelOptions.batchNumber}
-                  onChange={(event) => updateLabelOption('batchNumber', event.target.value)}
-                />
-              </label>
-              <label>
-                {t('products.labelQrLink')}
-                <FieldFeedback error={qrInvalid ? t('products.labelQrInvalid') : undefined}>
-                  <input
-                    type="url"
-                    maxLength={180}
-                    value={labelOptions.qrUrl}
-                    onChange={(event) => updateLabelOption('qrUrl', event.target.value)}
-                  />
-                </FieldFeedback>
-              </label>
-              <button
-                type="button"
-                className="barcode-save-defaults"
-                onClick={() => {
-                  try {
-                    localStorage.setItem(
-                      LABEL_DEFAULTS_KEY,
-                      JSON.stringify(
-                        Object.fromEntries(savedToggleKeys.map((key) => [key, labelOptions[key]]))
-                      )
-                    );
-                    setDefaultsSaved(true);
-                  } catch {
-                    setError(t('products.labelDefaultsFailed'));
-                  }
-                }}
-              >
-                {t('products.saveLabelDefaults')}
-              </button>
-              {defaultsSaved && <p role="status">{t('products.labelDefaultsSaved')}</p>}
-              <p>
-                {t('products.labelSizeInfo', {
-                  width: 58,
-                  height: labelFormat === 'qr' ? 65 : labelFormat === 'extended' ? 50 : 35,
-                  count: labelsPerPage,
-                })}
-              </p>
-            </div>
+            {renderPackagingFields()}
             <IonNote>{t('products.barcodePriceNote')}</IonNote>
 
             {error && (

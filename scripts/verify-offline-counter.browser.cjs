@@ -14,6 +14,89 @@ const browserArgs = {
   args: ['--disable-dev-shm-usage'],
   ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
 };
+async function signIn(context, page) {
+  const auth = await context.request.post(api + '/auth/login', {
+    data: {
+      email: login.email,
+      password: login.password,
+      device: {
+        installationId: 'offline-counter-' + login.tenant,
+        platform: 'WEB',
+        name: 'Offline Chromium QA',
+      },
+    },
+  });
+  assert.equal(auth.status(), 200, await auth.text().then((s) => (auth.ok() ? '' : s)));
+  const { data } = await auth.json();
+  await page.goto(base + '/login');
+  await page.evaluate((d) => {
+    localStorage.setItem('kirana_installation_id', 'offline-counter-' + d.tenant.id);
+    localStorage.setItem('access_token', d.tokens.accessToken);
+    localStorage.setItem('refresh_token', d.tokens.refreshToken);
+    localStorage.setItem('user', JSON.stringify({ ...d.user, tenant: d.tenant }));
+    localStorage.setItem('session_context', JSON.stringify(d.sessionContext));
+  }, data);
+  return data;
+}
+
+async function assignOutstandingInvoice(page) {
+  await page.getByRole('button', { name: 'Receipts and collections' }).click();
+  await page.getByText('Offline stock and collections', { exact: true }).click();
+  await page.getByLabel(/Assign this firm/).check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const customers = page.getByLabel('Customer', { exact: true });
+  await customers.selectOption(login.customer);
+  const outstanding = page.getByLabel('Outstanding invoice');
+  // The rollover is asynchronous. Wait for the new allowance before starting a bill.
+  await outstanding.selectOption('QA-OPEN', { timeout: 20000 });
+  await page.getByRole('link', { name: 'Back to billing' }).click();
+}
+
+async function observeReceiptRetry(context, page, denyApi) {
+  let lost = false,
+    blocked = false,
+    release;
+  const gate = new Promise((r) => (release = r));
+  const retryStarted = Promise.withResolvers();
+  await context.route('**/offline-counter/*/receipts', async (route) => {
+    if (!lost) {
+      const posted = await route.fetch();
+      assert.equal(posted.status(), 200, await posted.text());
+      lost = true;
+      await route.abort('connectionreset');
+      return;
+    }
+    if (!blocked) {
+      blocked = true;
+      retryStarted.resolve();
+      await gate;
+    }
+    await route.continue();
+  });
+  page.on('requestfailed', (r) => {
+    if (r.url().includes('/offline-counter/'))
+      console.warn('Counter retry:', new URL(r.url()).pathname, r.failure()?.errorText);
+  });
+  if (apiOutage) await context.unroute(api + '/**', denyApi);
+  else await context.setOffline(false);
+  await Promise.race([
+    retryStarted.promise,
+    require('node:timers/promises').setTimeout(110000, undefined, { ref: false }),
+  ]);
+  if (!lost || !blocked)
+    console.error(
+      'Sync state:',
+      { lost, blocked },
+      await page.evaluate(() => ({
+        path: location.pathname,
+        online: navigator.onLine,
+        text: document.body.innerText.slice(0, 1400),
+      }))
+    );
+  assert(lost && blocked, 'Committed response loss and retry must both occur');
+  return release;
+}
+
 (async () => {
   if (clock) fs.writeFileSync(clock, '0');
   const browser = await chromium.launch(browserArgs);
@@ -30,27 +113,7 @@ const browserArgs = {
     page.setDefaultTimeout(12000);
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    const auth = await context.request.post(api + '/auth/login', {
-      data: {
-        email: login.email,
-        password: login.password,
-        device: {
-          installationId: 'offline-counter-' + login.tenant,
-          platform: 'WEB',
-          name: 'Offline Chromium QA',
-        },
-      },
-    });
-    assert.equal(auth.status(), 200, await auth.text().then((s) => (auth.ok() ? '' : s)));
-    const { data } = await auth.json();
-    await page.goto(base + '/login');
-    await page.evaluate((d) => {
-      localStorage.setItem('kirana_installation_id', 'offline-counter-' + d.tenant.id);
-      localStorage.setItem('access_token', d.tokens.accessToken);
-      localStorage.setItem('refresh_token', d.tokens.refreshToken);
-      localStorage.setItem('user', JSON.stringify({ ...d.user, tenant: d.tenant }));
-      localStorage.setItem('session_context', JSON.stringify(d.sessionContext));
-    }, data);
+    const data = await signIn(context, page);
     page.on('response', (r) => {
       if (r.status() >= 400 && r.url().includes('/offline-counter/'))
         console.warn('Counter API', r.status(), new URL(r.url()).pathname);
@@ -83,23 +146,7 @@ const browserArgs = {
       assert.deepEqual(errors, []);
       return;
     }
-    if (assignExisting) {
-      await page.getByRole('button', { name: 'Receipts and collections' }).click();
-      await page.getByText('Offline stock and collections', { exact: true }).click();
-      await page.getByLabel(/Assign this firm/).check();
-      await page.getByRole('button', { name: 'Save', exact: true }).click();
-      const customers = page.getByLabel('Customer', { exact: true });
-      await customers.selectOption(login.customer);
-      const outstanding = page.getByLabel('Outstanding invoice');
-      // The rollover is asynchronous. Wait for the new allowance before starting a bill.
-      for (let i = 0; i < 40; i++) {
-        if (await outstanding.locator('option[value="QA-OPEN"]').count()) break;
-        if (await customers.isVisible()) await customers.selectOption(login.customer);
-        await page.waitForTimeout(500);
-      }
-      await outstanding.selectOption('QA-OPEN');
-      await page.getByRole('link', { name: 'Back to billing' }).click();
-    }
+    if (assignExisting) await assignOutstandingInvoice(page);
     const product = page.locator(
       'ion-searchbar[aria-controls="counter-product-results"] input:visible'
     );
@@ -248,47 +295,7 @@ const browserArgs = {
     console.log(
       '3h cash sale and PDF, offline reload, Khata sale and 6h cash collection passed; stored records encrypted.'
     );
-    let lost = false,
-      blocked = false,
-      release;
-    const gate = new Promise((r) => (release = r));
-    const retryStarted = Promise.withResolvers();
-    await context.route('**/offline-counter/*/receipts', async (route) => {
-      if (!lost) {
-        const posted = await route.fetch();
-        assert.equal(posted.status(), 200, await posted.text());
-        lost = true;
-        await route.abort('connectionreset');
-        return;
-      }
-      if (!blocked) {
-        blocked = true;
-        retryStarted.resolve();
-        await gate;
-      }
-      await route.continue();
-    });
-    page.on('requestfailed', (r) => {
-      if (r.url().includes('/offline-counter/'))
-        console.warn('Counter retry:', new URL(r.url()).pathname, r.failure()?.errorText);
-    });
-    if (apiOutage) await context.unroute(api + '/**', denyApi);
-    else await context.setOffline(false);
-    await Promise.race([
-      retryStarted.promise,
-      require('node:timers/promises').setTimeout(110000, undefined, { ref: false }),
-    ]);
-    if (!lost || !blocked)
-      console.error(
-        'Sync state:',
-        { lost, blocked },
-        await page.evaluate(() => ({
-          path: location.pathname,
-          online: navigator.onLine,
-          text: document.body.innerText.slice(0, 1400),
-        }))
-      );
-    assert(lost && blocked, 'Committed response loss and retry must both occur');
+    const release = await observeReceiptRetry(context, page, denyApi);
     await page.getByRole('link', { name: 'Back to billing' }).click();
     await addTea();
     await cash.click();

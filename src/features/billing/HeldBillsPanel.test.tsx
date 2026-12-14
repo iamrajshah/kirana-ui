@@ -255,3 +255,71 @@ describe('HeldBillsPanel', () => {
     await waitFor(() => expect(onReleased).toHaveBeenCalledWith(bill));
   });
 });
+
+it('resumes an owned lease only after the open bill can be left, and edits the active counter label', () => {
+  mocks.bills = [
+    heldBill({
+      lease_state: 'active',
+      held_by: '7',
+      held_at: new Date().toISOString(),
+      holder: { id: '7', name: 'Asha' },
+    }),
+  ];
+  const resume = vi.fn(),
+    before = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true),
+    rename = vi.fn().mockResolvedValue('Front');
+  render(
+    <HeldBillsPanel
+      currentUser={{ id: '7', name: 'Asha', roles: ['CASHIER'] }}
+      counterLabel="Front"
+      onRequestCounterLabel={rename}
+      onBeforeResume={before}
+      onResume={resume}
+      onReleased={vi.fn()}
+      onClose={vi.fn()}
+    />
+  );
+  const button = screen.getByRole('button', { name: 'billing.heldBills.resume' });
+  fireEvent.click(button);
+  expect(resume).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(resume).toHaveBeenCalledWith(mocks.bills[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'billing.heldBills.editCounter' }));
+  expect(rename).toHaveBeenCalledWith(true);
+  expect(mocks.claim).not.toHaveBeenCalled();
+});
+it('requires a counter label for a manager takeover and recovers from a stale bill version', async () => {
+  mocks.bills = [
+    heldBill({ lease_state: 'active', held_by: '8', holder: { id: '8', name: 'Other cashier' } }),
+  ];
+  const label = vi.fn().mockResolvedValueOnce(null).mockResolvedValue('Rear');
+  const resume = vi.fn();
+  mocks.takeover.mockRejectedValueOnce(new Error('Stale lease'));
+  render(
+    <HeldBillsPanel
+      currentUser={{ id: '7', name: 'Asha', roles: ['MANAGER'] }}
+      counterLabel={null}
+      onRequestCounterLabel={label}
+      onBeforeResume={() => true}
+      onResume={resume}
+      onReleased={vi.fn()}
+      onClose={vi.fn()}
+    />
+  );
+  const take = screen.getByRole('button', { name: 'billing.heldBills.takeOver' });
+  fireEvent.click(take);
+  await waitFor(() => expect(label).toHaveBeenCalledWith(false));
+  expect(mocks.takeover).not.toHaveBeenCalled();
+  fireEvent.click(take);
+  await waitFor(() => expect(mocks.refetch).toHaveBeenCalled());
+  expect(resume).not.toHaveBeenCalled();
+  fireEvent.click(take);
+  await waitFor(() =>
+    expect(resume).toHaveBeenCalledWith(expect.objectContaining({ version: 4, held_by: '7' }))
+  );
+  expect(mocks.takeover).toHaveBeenCalledWith({
+    id: '41',
+    counter_label: 'Rear',
+    expected_version: 3,
+  });
+});

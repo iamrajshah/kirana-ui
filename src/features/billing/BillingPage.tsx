@@ -1,6 +1,7 @@
+import { protectUnsavedBill } from './unsavedBillGuard';
+import { useDisclosureFocus } from '@components/useDisclosureFocus';
 import { isNativeMobile } from '@core/auth/deviceIdentity';
 import { hasPermission } from '@core/permissions/permissions';
-import './counterWork.translations';
 import { LazyQuickProductCreate as QuickProductCreate } from '@components/LazyQuickCreate';
 import { LazyQuickPartyCreate as QuickPartyCreate } from '@components/LazyQuickCreate';
 import {
@@ -186,9 +187,13 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
       : workspaces.bills.find((bill) => bill.id === workspaces.active)
   ).current;
   const [draftSaveFailed, setDraftSaveFailed] = useState(false);
+  const quickProductFocus = useDisclosureFocus();
+  const partialCashFocus = useDisclosureFocus();
+  const partialCashField = useRef<HTMLInputElement>(null);
   const [quickProduct, setQuickProduct] = useState(false);
   const [productHighlight, setProductHighlight] = useState(0);
   const [customerHighlight, setCustomerHighlight] = useState(0);
+  const quickPartyFocus = useDisclosureFocus();
   const [showQuickCustomer, setShowQuickCustomer] = useState(false);
 
   const {
@@ -225,13 +230,17 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     skip: !editInvoiceId,
     refetchOnMountOrArgChange: true,
   });
-  const invoiceUnavailable = Boolean(
-    editInvoiceId &&
-    (!invoiceData?.data ||
-      String(invoiceData.data.id) !== editInvoiceId ||
-      (claimedVersion !== undefined && invoiceData.data.version < claimedVersion))
-  );
-  const invoiceLoading = invoiceQueryLoading || (invoiceUnavailable && !invoiceError);
+  function getEditedInvoiceState() {
+    const invoiceUnavailable = Boolean(
+      editInvoiceId &&
+      (!invoiceData?.data ||
+        String(invoiceData.data.id) !== editInvoiceId ||
+        (claimedVersion !== undefined && invoiceData.data.version < claimedVersion))
+    );
+    const invoiceLoading = invoiceQueryLoading || (invoiceUnavailable && !invoiceError);
+    return { invoiceUnavailable, invoiceLoading };
+  }
+  const { invoiceUnavailable, invoiceLoading } = getEditedInvoiceState();
   const { data: heldBillsData } = useGetHeldBillsQuery(
     { take: 50 },
     { skip: offline.disconnected }
@@ -434,16 +443,11 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     showCustomerSearch,
     usingLocal,
   ]);
-  const matchingCustomers = useMemo(
-    () =>
-      customerSearchReady
-        ? filterCustomers(
-            usingLocal ? counterCustomers : (customersData?.data ?? []),
-            customerSearchTerm
-          ).slice(0, 20)
-        : [],
-    [customerSearchReady, customerSearchTerm, customersData?.data, usingLocal, counterCustomers]
-  );
+  const matchingCustomers = useMemo(() => {
+    if (!customerSearchReady) return [];
+    const customers = usingLocal ? counterCustomers : (customersData?.data ?? []);
+    return filterCustomers(customers, customerSearchTerm).slice(0, 20);
+  }, [customerSearchReady, customerSearchTerm, customersData?.data, usingLocal, counterCustomers]);
   const searchLoading = !usingLocal && (billingCatalogLoading || billingCatalogFetching);
   useEffect(() => {
     document
@@ -488,67 +492,109 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
       return null;
     }
   }, [usingLocal, offline.j?.snapshot, cartItems, billDiscount]);
-  const displayedTotals = localPrice
-    ? { ...totals, total: localPrice.total / 100, gstAmount: localPrice.tax / 100 }
-    : activeQuoteKey === quoteKey && activeQuote
-      ? {
-          subtotal: Number(activeQuote.subtotal_amount),
-          billDiscountAmount: Number(activeQuote.bill_discount_amount),
-          gstAmount: Number(activeQuote.gst_amount),
-          total: Number(activeQuote.total_amount),
-        }
-      : { ...totals, gstAmount: 0 };
+  function calculateDisplayedTotals() {
+    let displayedTotals: Pick<typeof totals, 'total' | 'subtotal' | 'billDiscountAmount'> & {
+      gstAmount: number;
+    };
+    if (localPrice) {
+      displayedTotals = {
+        ...totals,
+        total: localPrice.total / 100,
+        gstAmount: localPrice.tax / 100,
+      };
+    } else if (activeQuoteKey === quoteKey && activeQuote) {
+      displayedTotals = {
+        subtotal: Number(activeQuote.subtotal_amount),
+        billDiscountAmount: Number(activeQuote.bill_discount_amount),
+        gstAmount: Number(activeQuote.gst_amount),
+        total: Number(activeQuote.total_amount),
+      };
+    } else {
+      displayedTotals = { ...totals, gstAmount: 0 };
+    }
+    return displayedTotals;
+  }
+  const displayedTotals = calculateDisplayedTotals();
   // Keep the last confirmed estimate visible while a new quote is calculated.
   // Clearing it on every quantity click made the card visibly disappear and
   // reappear, which looked like the whole bill was being rebuilt.
-  const marginPreview = canViewMarginPreview ? activeQuote?.margin_preview : undefined;
-  const marginPreviewUpdating = Boolean(
-    marginPreview && activeQuoteKey !== quoteKey && !quoteError
-  );
-  const canEstimateDiscountRoom =
-    activeQuoteKey === quoteKey &&
-    !quoteError &&
-    marginPreview?.available &&
-    marginPreview.missingCostItems === 0 &&
-    !marginPreview.partial;
-  const targetProfitPaise = Math.round(Number(targetProfit) * 100);
-  const discountRoom =
-    canEstimateDiscountRoom &&
-    targetProfit.trim() &&
-    Number.isSafeInteger(targetProfitPaise) &&
-    targetProfitPaise >= 0
-      ? Math.max(0, Math.round(Number(marginPreview.estimatedProfit) * 100) - targetProfitPaise) /
-        100
-      : null;
-  const hasCurrentCustomerBalance = selectedCustomerData?.data?.id?.toString() === customerId;
-  const localCustomer = usingLocal ? counterCustomers.find((c) => c.id === customerId) : undefined;
-  const previousCustomerBalance = localCustomer
-    ? localCustomer.credit_balance
-    : customerId
-      ? Number(
+  function estimateMargin() {
+    const marginPreview = canViewMarginPreview ? activeQuote?.margin_preview : undefined;
+    const marginPreviewUpdating = Boolean(
+      marginPreview && activeQuoteKey !== quoteKey && !quoteError
+    );
+    const canEstimateDiscountRoom =
+      activeQuoteKey === quoteKey &&
+      !quoteError &&
+      marginPreview?.available &&
+      marginPreview.missingCostItems === 0 &&
+      !marginPreview.partial;
+    const targetProfitPaise = Math.round(Number(targetProfit) * 100);
+    const discountRoom =
+      canEstimateDiscountRoom &&
+      targetProfit.trim() &&
+      Number.isSafeInteger(targetProfitPaise) &&
+      targetProfitPaise >= 0
+        ? Math.max(0, Math.round(Number(marginPreview.estimatedProfit) * 100) - targetProfitPaise) /
+          100
+        : null;
+    return { marginPreview, marginPreviewUpdating, canEstimateDiscountRoom, discountRoom };
+  }
+  const { marginPreview, marginPreviewUpdating, canEstimateDiscountRoom, discountRoom } =
+    estimateMargin();
+  function describeCustomerBalance() {
+    const hasCurrentCustomerBalance = selectedCustomerData?.data?.id?.toString() === customerId;
+    const localCustomer = usingLocal
+      ? counterCustomers.find((c) => c.id === customerId)
+      : undefined;
+    let previousCustomerBalance: number;
+    if (localCustomer) {
+      previousCustomerBalance = localCustomer.credit_balance;
+    } else if (customerId) {
+      previousCustomerBalance =
+        Number(
           hasCurrentCustomerBalance
             ? selectedCustomerData.data.credit_balance
             : selectedCustomer?.credit_balance
-        ) || 0
-      : 0;
-  const previousCustomerOutstanding = Math.max(0, previousCustomerBalance);
-  const customerAdvance = Math.max(0, -previousCustomerBalance);
-  const totalCustomerDue = previousCustomerOutstanding + displayedTotals.total;
-  const customerBalanceLabel =
-    previousCustomerBalance < 0 ? t('billing.customerAdvance') : t('billing.previousKhata');
-  const customerBalanceAmount =
-    previousCustomerBalance < 0 ? customerAdvance : previousCustomerOutstanding;
-  let customerBalanceDisplay = formatCurrency(customerBalanceAmount);
-  if (customerBalanceLoading) customerBalanceDisplay = t('common.loading');
-  if (customerBalanceError) customerBalanceDisplay = t('common.retry');
-  let customerBannerText = t('billing.walkInHint');
-  if (customerId) customerBannerText = `${customerBalanceLabel}: ${customerBalanceDisplay}`;
-  if (customerId && customerBalanceLoading) {
-    customerBannerText = t('billing.loadingPreviousKhata');
+        ) || 0;
+    } else {
+      previousCustomerBalance = 0;
+    }
+    const previousCustomerOutstanding = Math.max(0, previousCustomerBalance);
+    const customerAdvance = Math.max(0, -previousCustomerBalance);
+    const totalCustomerDue = previousCustomerOutstanding + displayedTotals.total;
+    const customerBalanceLabel =
+      previousCustomerBalance < 0 ? t('billing.customerAdvance') : t('billing.previousKhata');
+    const customerBalanceAmount =
+      previousCustomerBalance < 0 ? customerAdvance : previousCustomerOutstanding;
+    let customerBalanceDisplay = formatCurrency(customerBalanceAmount);
+    if (customerBalanceLoading) customerBalanceDisplay = t('common.loading');
+    if (customerBalanceError) customerBalanceDisplay = t('common.retry');
+    let customerBannerText = t('billing.walkInHint');
+    if (customerId) customerBannerText = `${customerBalanceLabel}: ${customerBalanceDisplay}`;
+    if (customerId && customerBalanceLoading) {
+      customerBannerText = t('billing.loadingPreviousKhata');
+    }
+    if (customerId && customerBalanceError && !usingLocal) {
+      customerBannerText = t('billing.previousKhataUnavailable');
+    }
+    return {
+      hasCurrentCustomerBalance,
+      previousCustomerBalance,
+      totalCustomerDue,
+      customerBalanceLabel,
+      customerBalanceDisplay,
+      customerBannerText,
+    };
   }
-  if (customerId && customerBalanceError && !usingLocal) {
-    customerBannerText = t('billing.previousKhataUnavailable');
-  }
+  const {
+    hasCurrentCustomerBalance,
+    previousCustomerBalance,
+    totalCustomerDue,
+    customerBalanceLabel,
+    customerBalanceDisplay,
+    customerBannerText,
+  } = describeCustomerBalance();
   const barcodeWorkPending = pendingBarcodeCount > 0 || barcodeLoading;
   const canCreateBarcodeProduct = Boolean(
     deviceWrite &&
@@ -599,34 +645,31 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     currentUser,
   ]);
 
+  const hasUnpersistedWork = Boolean(draftSaveFailed || editInvoiceId || isBusy);
   useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => {
-      if ((draftSaveFailed || editInvoiceId || isBusy) && cartItemsRef.current.length) {
-        event.preventDefault();
-        event.returnValue = '';
-      }
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [draftSaveFailed, editInvoiceId, isBusy]);
+    if (hasUnpersistedWork && cartItems.length) return protectUnsavedBill();
+  }, [hasUnpersistedWork, cartItems.length]);
 
   useEffect(() => {
     if (typeof history.block !== 'function') return;
     return history.block(() => {
-      if (cartItemsRef.current.length && (draftSaveFailed || isBusy || Boolean(editInvoiceId))) {
+      if (cartItemsRef.current.length && hasUnpersistedWork) {
         return t('counterWork.leaveUnsaved');
       }
       return undefined;
     });
-  }, [history, draftSaveFailed, isBusy, editInvoiceId, t]);
+  }, [history, hasUnpersistedWork, t]);
 
-  const checkoutQuoteReady = usingLocal
-    ? !!localPrice
-    : !tenantSettingsLoading &&
+  function isCheckoutQuoteReady() {
+    if (usingLocal) return Boolean(localPrice);
+    return (
+      !tenantSettingsLoading &&
       (!customerId ||
         (!customerBalanceLoading && !customerBalanceError && hasCurrentCustomerBalance)) &&
-      (!isGstMode ||
-        Boolean(activeQuote && activeQuoteKey === quoteKey && !quoting && !quoteError));
+      (!isGstMode || Boolean(activeQuote && activeQuoteKey === quoteKey && !quoting && !quoteError))
+    );
+  }
+  const checkoutQuoteReady = isCheckoutQuoteReady();
   const stockConflict = cartItems.some((item) => {
     const availableQuantity =
       availableStockByVariant.get(item.variant_id) ?? item.available_quantity;
@@ -831,6 +874,72 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     notificationService.success(t('billing.whatsapp.addedSummary', { added, skipped }));
   };
 
+  const addOfflineBarcode = (
+    barcode: string,
+    snapshot: NonNullable<typeof offline.j>['snapshot']
+  ) => {
+    const p = snapshot.products.find((p) => p.barcodes.includes(barcode) || p.sku === barcode);
+    const match = localCatalog.find((v) => v.id === p?.id);
+    if (!match) throw Error('Barcode unavailable offline');
+    const outcome = addToCart(match);
+    if (outcome === 'added' || outcome === 'incremented')
+      setLastScannedProduct(match.product_name ?? '');
+    else notificationService.error(t('offlineCounter.stockLimit'));
+  };
+  const addOnlineBarcode = async (queuedBarcode: { barcode: string; billGeneration: number }) => {
+    const result = await scanBarcode(queuedBarcode.barcode).unwrap();
+    const isCurrentBill =
+      billingMountedRef.current && queuedBarcode.billGeneration === billGenerationRef.current;
+    if (!isCurrentBill) return false;
+
+    if (!result.found || !result.data) {
+      barcodePausedRef.current = true;
+      setUnknownBarcode(queuedBarcode.barcode);
+      setShowBarcodeTools(false);
+      return false;
+    }
+
+    const { inventory, product, variant } = result.data;
+    if (product.is_active !== true || variant.is_active !== true) {
+      notificationService.error(t('billing.barcodeUnavailable'));
+      return false;
+    }
+
+    const outcome = addToCart({
+      id: variant.id,
+      product_name: product.name,
+      price: Number(variant.selling_price ?? variant.price ?? 0),
+      sku: variant.sku || '',
+      available_quantity:
+        availableStockByVariant.get(variant.id) ??
+        inventory?.saleable_quantity ??
+        inventory?.quantity ??
+        0,
+    });
+    if (outcome === 'added' || outcome === 'incremented') {
+      setLastScannedProduct(product.name);
+    } else {
+      notificationService.error(
+        t(outcome === 'out-of-stock' ? 'billing.outOfStock' : 'billing.stockLimit', {
+          count: inventory?.saleable_quantity ?? inventory?.quantity ?? 0,
+        })
+      );
+    }
+    return true;
+  };
+
+  function reportScanFailure(generation: number, error: unknown) {
+    if (billingMountedRef.current && generation === billGenerationRef.current) {
+      notificationService.error(apiErrorMessage(error, t('billing.barcodeLookupFailed'), true));
+    }
+  }
+  function finishQueuedScan() {
+    barcodeWorkPendingRef.current = Math.max(0, barcodeWorkPendingRef.current - 1);
+    if (billingMountedRef.current) {
+      setPendingBarcodeCount(barcodeWorkPendingRef.current);
+    }
+  }
+
   const processBarcodeQueue = async () => {
     if (barcodeProcessingRef.current) return;
     barcodeProcessingRef.current = true;
@@ -842,67 +951,14 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
 
       try {
         if (usingLocal && offline.j?.snapshot) {
-          const p = offline.j.snapshot.products.find(
-            (p) => p.barcodes.includes(queuedBarcode.barcode) || p.sku === queuedBarcode.barcode
-          );
-          const match = localCatalog.find((v) => v.id === p?.id);
-          if (!match) throw Error('Barcode unavailable offline');
-          const outcome = addToCart(match);
-          if (outcome === 'added' || outcome === 'incremented')
-            setLastScannedProduct(match.product_name ?? '');
-          else notificationService.error(t('offlineCounter.stockLimit'));
+          addOfflineBarcode(queuedBarcode.barcode, offline.j.snapshot);
           continue;
         }
-        const result = await scanBarcode(queuedBarcode.barcode).unwrap();
-        const isCurrentBill =
-          billingMountedRef.current && queuedBarcode.billGeneration === billGenerationRef.current;
-        if (!isCurrentBill) continue;
-
-        if (!result.found || !result.data) {
-          barcodePausedRef.current = true;
-          setUnknownBarcode(queuedBarcode.barcode);
-          setShowBarcodeTools(false);
-          continue;
-        }
-
-        const { inventory, product, variant } = result.data;
-        if (product.is_active !== true || variant.is_active !== true) {
-          notificationService.error(t('billing.barcodeUnavailable'));
-          continue;
-        }
-
-        const outcome = addToCart({
-          id: variant.id,
-          product_name: product.name,
-          price: Number(variant.selling_price ?? variant.price ?? 0),
-          sku: variant.sku || '',
-          available_quantity:
-            availableStockByVariant.get(variant.id) ??
-            inventory?.saleable_quantity ??
-            inventory?.quantity ??
-            0,
-        });
-        if (outcome === 'added' || outcome === 'incremented') {
-          setLastScannedProduct(product.name);
-        } else {
-          notificationService.error(
-            t(outcome === 'out-of-stock' ? 'billing.outOfStock' : 'billing.stockLimit', {
-              count: inventory?.saleable_quantity ?? inventory?.quantity ?? 0,
-            })
-          );
-        }
+        if (!(await addOnlineBarcode(queuedBarcode))) continue;
       } catch (error: unknown) {
-        if (
-          billingMountedRef.current &&
-          queuedBarcode.billGeneration === billGenerationRef.current
-        ) {
-          notificationService.error(apiErrorMessage(error, t('billing.barcodeLookupFailed'), true));
-        }
+        reportScanFailure(queuedBarcode.billGeneration, error);
       } finally {
-        barcodeWorkPendingRef.current = Math.max(0, barcodeWorkPendingRef.current - 1);
-        if (billingMountedRef.current) {
-          setPendingBarcodeCount(barcodeWorkPendingRef.current);
-        }
+        finishQueuedScan();
       }
       // Cached lookups can resolve in the same turn. Yield between small batches
       // so long bursts cannot starve painting or exhaust React's update depth.
@@ -957,7 +1013,9 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     !showWhatsAppPaste &&
     !showCustomerSearch &&
     !quickProduct;
-  useCounterScanner(counterScannerReady, addScannedBarcode);
+  useCounterScanner(counterScannerReady, addScannedBarcode, () =>
+    notificationService.warning(t('counterWork.scanInterrupted'))
+  );
 
   const updateQuantity = (variantId: string, quantity: number) => {
     replaceCartItems((current) => {
@@ -1248,13 +1306,16 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
   };
 
   const recoveredCheckout = recoveredCheckoutData?.data;
-  const recoveredCheckoutSettled = Boolean(
-    pendingInvoiceId &&
-    recoveredCheckout &&
-    String(recoveredCheckout.id) === pendingInvoiceId &&
-    (recoveredCheckout.status === 'CANCELLED' ||
-      (recoveredCheckout.status === 'PAID' && Number(recoveredCheckout.balance_amount) === 0))
-  );
+  function isRecoveredCheckoutSettled() {
+    return Boolean(
+      pendingInvoiceId &&
+      recoveredCheckout &&
+      String(recoveredCheckout.id) === pendingInvoiceId &&
+      (recoveredCheckout.status === 'CANCELLED' ||
+        (recoveredCheckout.status === 'PAID' && Number(recoveredCheckout.balance_amount) === 0))
+    );
+  }
+  const recoveredCheckoutSettled = isRecoveredCheckoutSettled();
   useEffect(() => {
     if (recoveredCheckoutSettled) {
       // Do not replace the active route during its initial Ionic transition.
@@ -1459,7 +1520,18 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     endOnlineHandoff(handoff.current.id);
     handoff.current = undefined;
   }
-  const handleCheckout = async (quickMode?: PaymentMode) => {
+  const checkoutOffline = async (quickMode?: PaymentMode, trigger?: HTMLElement) => {
+    if (!quickMode && customerId && offline.j?.snapshot) {
+      partialCashFocus.remember(trigger ?? null);
+      setPartialCash('');
+      return;
+    }
+    if (quickMode !== 'CASH')
+      throw Error('Reconnect for electronic payment confirmation. Your bill is saved.');
+    await saveCounterSale(false);
+  };
+
+  const handleCheckout = async (quickMode?: PaymentMode, trigger?: HTMLElement) => {
     if (!deviceWrite || checkoutInFlight.current) return;
     if (!validateBillReady()) return;
     const previousBalanceAtCheckout = previousCustomerBalance;
@@ -1467,13 +1539,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     setCheckoutPending(true);
     try {
       if ((usingLocal && (quickMode === 'CASH' || offline.disconnected)) || !navigator.onLine) {
-        if (!quickMode && customerId && offline.j?.snapshot) {
-          setPartialCash('');
-          return;
-        }
-        if (quickMode !== 'CASH')
-          throw Error('Reconnect for electronic payment confirmation. Your bill is saved.');
-        await saveCounterSale(false);
+        await checkoutOffline(quickMode, trigger);
         return;
       }
       const quote = await fetchCheckoutQuote();
@@ -1622,6 +1688,51 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     }
   };
 
+  const recoverSplitPayment = async (
+    error: unknown,
+    customer: string | null
+  ): Promise<SplitPaymentSubmissionOutcome> => {
+    const paymentErrorMessage = apiErrorMessage(error, t('billing.paymentFailed'), true);
+    if (!isDefinitiveClientError(error)) {
+      // A network/timeout/5xx result may have committed without returning a
+      // response. Keep both the payload and idempotency key locked for an
+      // exact safe replay.
+      notificationService.error(paymentErrorMessage);
+      return 'uncertain';
+    }
+
+    try {
+      const refreshed = await getInvoiceForSplitRecovery(pendingInvoiceId, false).unwrap();
+      if (refreshed.data && isInvoiceSettled(refreshed.data)) {
+        completePayment();
+        return 'completed';
+      }
+    } catch (refreshError: unknown) {
+      if (!isDefinitiveClientError(refreshError)) {
+        notificationService.error(paymentErrorMessage);
+        return 'uncertain';
+      }
+      // A second definitive 4xx still proves there was no ambiguous server
+      // outcome. Reopen the form rather than trapping the cashier.
+    }
+
+    paymentIdempotencyKey.current = generateIdempotencyKey();
+    if (!onlineBill)
+      persistPendingBillingCheckout(
+        {
+          invoiceId: pendingInvoiceId,
+          payable: pendingPayable ?? displayedTotals.total,
+          previousBalance: pendingPreviousBalance,
+          customerId: customer,
+          paymentIdempotencyKey: paymentIdempotencyKey.current,
+        },
+        billingStorageOwner
+      );
+    setPendingSplitTenders(undefined);
+    notificationService.error(paymentErrorMessage);
+    return 'rejected';
+  };
+
   const handleModalSplitPayment = async (
     tenders: SplitPaymentTender[]
   ): Promise<SplitPaymentSubmissionOutcome> => {
@@ -1657,45 +1768,7 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
       completePayment();
       return 'completed';
     } catch (error: unknown) {
-      const paymentErrorMessage = apiErrorMessage(error, t('billing.paymentFailed'), true);
-      if (!isDefinitiveClientError(error)) {
-        // A network/timeout/5xx result may have committed without returning a
-        // response. Keep both the payload and idempotency key locked for an
-        // exact safe replay.
-        notificationService.error(paymentErrorMessage);
-        return 'uncertain';
-      }
-
-      try {
-        const refreshed = await getInvoiceForSplitRecovery(pendingInvoiceId, false).unwrap();
-        if (refreshed.data && isInvoiceSettled(refreshed.data)) {
-          completePayment();
-          return 'completed';
-        }
-      } catch (refreshError: unknown) {
-        if (!isDefinitiveClientError(refreshError)) {
-          notificationService.error(paymentErrorMessage);
-          return 'uncertain';
-        }
-        // A second definitive 4xx still proves there was no ambiguous server
-        // outcome. Reopen the form rather than trapping the cashier.
-      }
-
-      paymentIdempotencyKey.current = generateIdempotencyKey();
-      if (!onlineBill)
-        persistPendingBillingCheckout(
-          {
-            invoiceId: pendingInvoiceId,
-            payable: pendingPayable ?? displayedTotals.total,
-            previousBalance: pendingPreviousBalance,
-            customerId: customer,
-            paymentIdempotencyKey: paymentIdempotencyKey.current,
-          },
-          billingStorageOwner
-        );
-      setPendingSplitTenders(undefined);
-      notificationService.error(paymentErrorMessage);
-      return 'rejected';
+      return recoverSplitPayment(error, customer);
     }
   };
 
@@ -1730,17 +1803,1031 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
     : null;
 
   const renderBillGeneration = billGenerationRef.current;
+  const checkoutStatusText = () => {
+    if (completionInvoiceId) {
+      return t('billing.completion.title');
+    }
+    if (editInvoiceId) {
+      return t('billing.editDraftInvoice');
+    }
+    return t('billing.fastBilling');
+  };
+  const renderPartialCashDialog = () => (
+    <IonModal
+      isOpen={partialCash !== null}
+      aria-labelledby="partial-cash-title"
+      onDidPresent={() => partialCashField.current?.focus()}
+      onDidDismiss={() => {
+        setPartialCash(null);
+        partialCashFocus.restore();
+      }}
+    >
+      {partialCash !== null && (
+        <section className="offline-counter">
+          <h2 id="partial-cash-title">{t('offlineCounter.mixed')}</h2>
+          <label>
+            {t('offlineCounter.cashReceived')}{' '}
+            <input
+              ref={partialCashField}
+              inputMode="decimal"
+              value={partialCash}
+              onChange={(e) => setPartialCash(e.target.value)}
+            />
+          </label>
+          <button
+            disabled={
+              checkoutPending ||
+              !/^\d+(\.\d{1,2})?$/.test(partialCash) ||
+              Number(partialCash) > displayedTotals.total
+            }
+            onClick={async () => {
+              if (checkoutInFlight.current) return;
+              checkoutInFlight.current = true;
+              setCheckoutPending(true);
+              try {
+                await saveCounterSale(false, Math.round(Number(partialCash) * 100));
+              } catch (error) {
+                notificationService.error(apiErrorMessage(error, t('billing.paymentFailed'), true));
+              } finally {
+                checkoutInFlight.current = false;
+                setCheckoutPending(false);
+              }
+            }}
+          >
+            {t('offlineCounter.issue')}
+          </button>
+          <button onClick={() => setPartialCash(null)}>{t('common.cancel')}</button>
+        </section>
+      )}
+    </IonModal>
+  );
+
+  const renderOfflineReceipt = () => (
+    <section className="offline-counter" aria-live="polite">
+      <CounterReceipt s={localReceipt.s} e={localReceipt.e} />
+      {recoveredConflict && (
+        <button
+          onClick={() => {
+            invoiceIdempotencyKey.current = generateIdempotencyKey();
+            paymentIdempotencyKey.current = generateIdempotencyKey();
+            setWorkspaces((previous) => ({ ...previous }));
+            setRecoveredConflict(false);
+            setLocalReceipt(null);
+          }}
+        >
+          {t('offlineCounter.newIntent')}
+        </button>
+      )}
+      <button onClick={() => printReceipt(localReceipt.s, localReceipt.e)}>
+        {t('offlineCounter.print')}
+      </button>
+      <button onClick={() => setLocalReceipt(null)}>{t('offlineCounter.close')}</button>
+    </section>
+  );
+
+  const renderBillTabs = () => (
+    <div
+      className="mb-3 flex flex-wrap items-center gap-2"
+      role="group"
+      aria-label={t('counterWork.bills')}
+    >
+      {workspaces.bills.map((bill, index) => (
+        <button
+          type="button"
+          key={bill.id}
+          aria-pressed={bill.id === workspaces.active}
+          disabled={
+            isBusy || showPaymentModal || Boolean(pendingInvoiceId) || Boolean(unknownBarcode)
+          }
+          className="min-h-touch rounded-lg border px-4"
+          style={
+            bill.id === workspaces.active
+              ? {
+                  background: 'var(--ion-color-primary)',
+                  color: 'var(--ion-color-primary-contrast)',
+                }
+              : {}
+          }
+          onClick={() => switchWorkspace(bill.id)}
+        >
+          {t('counterWork.bill', { number: index + 1 })}
+        </button>
+      ))}
+      {workspaces.bills.length < 3 ? (
+        <button
+          type="button"
+          className="min-h-touch rounded-lg border px-3 disabled:opacity-40 disabled:cursor-not-allowed"
+          disabled={
+            workspaces.bills.length >= 3 ||
+            isBusy ||
+            showPaymentModal ||
+            Boolean(pendingInvoiceId) ||
+            Boolean(unknownBarcode)
+          }
+          onClick={() => switchWorkspace()}
+        >
+          {t('counterWork.newBill')}
+        </button>
+      ) : (
+        <span role="status" className="px-3 text-sm">
+          3/3 {t('counterWork.bills')}
+        </span>
+      )}
+      <button
+        type="button"
+        className="min-h-touch px-3"
+        disabled={
+          isBusy || showPaymentModal || Boolean(pendingInvoiceId) || Boolean(unknownBarcode)
+        }
+        onClick={() => switchWorkspace(undefined, true)}
+      >
+        {t('counterWork.closeBill')}
+      </button>
+    </div>
+  );
+
+  const renderCustomerPicker = () => (
+    <section
+      ref={customerBanner}
+      tabIndex={-1}
+      className="billing-customer-banner mb-3 rounded-2xl border border-sky-100 p-3 shadow-sm sm:p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-sky-700">
+            {t('billing.saleFor')}
+          </p>
+          <h1 className="text-lg font-bold text-gray-900 sm:text-xl">
+            {selectedCustomer
+              ? `${selectedCustomer.name} (${selectedCustomer.phone})`
+              : t('billing.walkInCustomer')}
+          </h1>
+          <p className="text-xs text-gray-600">{customerBannerText}</p>
+          {customerId && customerBalanceError && !usingLocal && (
+            <button
+              type="button"
+              className="mt-1 text-xs font-bold text-sky-700 underline"
+              onClick={() => void refetchCustomerBalance()}
+            >
+              {t('common.retry')}
+            </button>
+          )}
+        </div>
+        <IonButton
+          fill={customerId ? 'outline' : 'solid'}
+          onClick={() => setShowCustomerSearch((value) => !value)}
+          className="min-h-touch"
+          aria-expanded={showCustomerSearch}
+        >
+          <IonIcon icon={personAdd} slot="start" />
+          {customerId ? t('billing.changeCustomer') : t('billing.attachCustomer')}
+        </IonButton>
+      </div>
+
+      {showCustomerSearch && (
+        <div className="billing-customer-picker rounded-xl p-2 shadow-sm">
+          <SearchBar
+            value={customerSearchTerm}
+            controls="counter-customer-results"
+            activeDescendant={
+              matchingCustomers[customerHighlight]
+                ? `counter-customer-${customerHighlight}`
+                : undefined
+            }
+            expanded={showCustomerSearch}
+            onChange={(value) => {
+              setCustomerSearchTerm(value);
+              setCustomerHighlight(0);
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                if (!customerSearchTerm) setCustomerSearchTerm(' ');
+                setCustomerHighlight((index) =>
+                  Math.max(
+                    0,
+                    Math.min(
+                      matchingCustomers.length - 1,
+                      index + (event.key === 'ArrowDown' ? 1 : -1)
+                    )
+                  )
+                );
+              }
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                const customer = matchingCustomers[customerHighlight];
+                if (customer && !customerIndexLoading) {
+                  setSelectedCustomer(customer);
+                  setPlaceOfSupplyCode('');
+                  setCustomerSearchTerm('');
+                  setShowCustomerSearch(false);
+                }
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                setShowCustomerSearch(false);
+              }
+            }}
+            placeholder={t('billing.searchCustomerPlaceholder')}
+            debounce={0}
+          />
+          {customerIndexLoading && (
+            <p className="p-2 text-sm text-gray-500">{t('common.loading')}</p>
+          )}
+          {customerSearchTerm.trim().length > 0 && !customerSearchReady && (
+            <p className="p-2 text-sm text-gray-500">{t('billing.customerSearchMinimum')}</p>
+          )}
+          {customerSearchReady && !customerIndexLoading && matchingCustomers.length === 0 && (
+            <p className="p-2 text-sm text-gray-500">{t('billing.noCustomersFound')}</p>
+          )}
+          {customerSearchReady && (
+            <IonList
+              id="counter-customer-results"
+              role="listbox"
+              className="max-h-52 overflow-auto"
+            >
+              {matchingCustomers.map((customer, index) => (
+                <IonItem
+                  key={customer.id}
+                  id={`counter-customer-${index}`}
+                  role="option"
+                  aria-selected={index === customerHighlight}
+                  button
+                  detail
+                  onClick={() => {
+                    setSelectedCustomer(customer);
+                    setPlaceOfSupplyCode('');
+                    setCustomerSearchTerm('');
+                    setShowCustomerSearch(false);
+                  }}
+                  style={{
+                    '--min-height': '52px',
+                    '--background':
+                      index === customerHighlight ? 'var(--ion-color-light)' : undefined,
+                  }}
+                >
+                  <IonLabel>
+                    <h3 className="font-semibold">{customer.name}</h3>
+                    <p>{customer.phone}</p>
+                  </IonLabel>
+                </IonItem>
+              ))}
+            </IonList>
+          )}
+          <button
+            type="button"
+            className="min-h-touch px-3"
+            disabled={!customerWrite}
+            aria-expanded={showQuickCustomer}
+            onClick={(event) => {
+              if (showQuickCustomer) {
+                setShowQuickCustomer(false);
+                return;
+              }
+              quickPartyFocus.remember(event.currentTarget);
+              setShowQuickCustomer(true);
+            }}
+          >
+            {t('customers.addCustomer')}
+          </button>
+          {showQuickCustomer && customerWrite && (
+            <QuickPartyCreate
+              kind="customer"
+              focusName={quickPartyFocus.enter}
+              onClose={() => {
+                setShowQuickCustomer(false);
+                quickPartyFocus.restore();
+              }}
+              onCreated={(customer) => {
+                if (
+                  !billingMountedRef.current ||
+                  renderBillGeneration !== billGenerationRef.current
+                )
+                  return;
+                setSelectedCustomer(customer);
+                setPlaceOfSupplyCode('');
+                setShowCustomerSearch(false);
+                setShowQuickCustomer(false);
+                quickPartyFocus.restore();
+              }}
+            />
+          )}
+          {customerId && (
+            <IonButton
+              fill="clear"
+              color="danger"
+              onClick={() => {
+                setSelectedCustomer(null);
+                setPlaceOfSupplyCode('');
+                setShowCustomerSearch(false);
+              }}
+            >
+              {t('billing.useWalkInInstead')}
+            </IonButton>
+          )}
+        </div>
+      )}
+    </section>
+  );
+
+  const renderProductEntry = () => (
+    <section className="min-w-0">
+      <div className="counter-product-tools rounded-2xl border border-gray-200 bg-white p-2 shadow-sm sm:p-3">
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <SearchBar
+              value={searchTerm}
+              controls="counter-product-results"
+              activeDescendant={
+                matchingVariants[productHighlight]
+                  ? `counter-product-${productHighlight}`
+                  : undefined
+              }
+              expanded={Boolean(searchTerm)}
+              onChange={(value) => {
+                setSearchTerm(value);
+                setProductHighlight(0);
+              }}
+              debounce={0}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  if (!searchTerm) setSearchTerm(' ');
+                  setProductHighlight((index) =>
+                    Math.max(
+                      0,
+                      Math.min(
+                        matchingVariants.length - 1,
+                        index + (event.key === 'ArrowDown' ? 1 : -1)
+                      )
+                    )
+                  );
+                }
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  const item = matchingVariants[productHighlight];
+                  if (item && (item.saleable_quantity ?? item.available_quantity) > 0)
+                    addToCart(item);
+                }
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  setSearchTerm('');
+                }
+              }}
+              placeholder={t('billing.searchProductPlaceholder')}
+            />
+          </div>
+          <IonButton
+            fill="outline"
+            aria-label={t('billing.scanBarcode')}
+            className="min-w-touch"
+            onClick={() => setShowBarcodeTools((value) => !value)}
+          >
+            <IonIcon icon={scan} slot="icon-only" />
+          </IonButton>
+        </div>
+        {showBarcodeTools && (
+          <div className="mt-2 rounded-xl border border-sky-100 bg-sky-50 p-3">
+            <p className="mb-2 text-sm font-semibold text-sky-900">
+              {t('billing.barcodeScannerHint')}
+            </p>
+            <BarcodeScannerComponent
+              onScan={addScannedBarcode}
+              onError={(message) => notificationService.error(message)}
+            />
+          </div>
+        )}
+        <form
+          className="counter-barcode-form mt-2 flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            addScannedBarcode(barcodeInput);
+          }}
+        >
+          <input
+            id="counter-barcode-input"
+            type="text"
+            inputMode="none"
+            autoComplete="off"
+            disabled={!counterScannerReady}
+            value={barcodeInput}
+            onChange={(event) => setBarcodeInput(event.target.value)}
+            onKeyDown={(event) => {
+              if ((event.key === 'Enter' || event.key === 'Tab') && barcodeInput.trim()) {
+                event.preventDefault();
+                addScannedBarcode(barcodeInput);
+              }
+            }}
+            aria-label={t('foundation.barcode.barcode')}
+            placeholder={t('billing.barcodeEntryPlaceholder')}
+            className="min-h-touch min-w-0 flex-1 rounded-xl border border-sky-200 bg-white px-3 text-base outline-none focus:border-sky-500"
+          />
+          <IonButton type="submit" disabled={!counterScannerReady || !barcodeInput.trim()}>
+            {barcodeLoading ? t('common.loading') : t('common.add')}
+          </IonButton>
+        </form>
+        <button
+          type="button"
+          className="counter-scan-toggle min-h-touch text-sm font-semibold text-sky-700"
+          onClick={() => setCounterScannerEnabled((value) => !value)}
+        >
+          {t(counterScannerEnabled ? 'billing.pauseScanner' : 'billing.resumeScanner')}
+        </button>
+        <p
+          className="counter-scan-status mt-1 text-xs text-gray-600"
+          role="status"
+          aria-live="polite"
+        >
+          {t(counterScannerReady ? 'billing.counterScanReady' : 'billing.counterScanPaused')}
+          {pendingBarcodeCount > 0 &&
+            ` · ${t('billing.scansPending', { count: pendingBarcodeCount })}`}
+          {lastScannedProduct && ` · ${t('billing.lastScanned', { product: lastScannedProduct })}`}
+        </p>
+        {canCreateBarcodeProduct && (
+          <button
+            type="button"
+            className="counter-quick-product min-h-touch px-3"
+            hidden={quickProduct}
+            aria-expanded={quickProduct}
+            onClick={(event) => {
+              quickProductFocus.remember(event.currentTarget);
+              setQuickProduct(true);
+            }}
+          >
+            {t('products.addProduct')}
+          </button>
+        )}
+        {quickProduct && (
+          <QuickProductCreate
+            initialName={searchTerm}
+            focusName={quickProductFocus.enter}
+            onClose={() => {
+              setQuickProduct(false);
+              quickProductFocus.restore();
+            }}
+            onCreated={(variant) => {
+              if (!billingMountedRef.current || renderBillGeneration !== billGenerationRef.current)
+                return;
+              addToCart(variant);
+              setSearchTerm('');
+            }}
+          />
+        )}
+        {searchLoading && (
+          <p className="p-3 text-center text-sm text-gray-500">{t('common.loading')}</p>
+        )}
+        {searchTerm && (
+          <IonList id="counter-product-results" role="listbox" className="max-h-64 overflow-auto">
+            {matchingVariants.map((variant, index) => {
+              const saleableQuantity = variant.saleable_quantity ?? variant.available_quantity;
+              const expiredStockBlocked =
+                variant.saleable_quantity !== undefined &&
+                variant.saleable_quantity < variant.available_quantity;
+              const outOfStock = saleableQuantity <= 0;
+              return (
+                <IonItem
+                  key={variant.id}
+                  id={`counter-product-${index}`}
+                  role="option"
+                  aria-selected={index === productHighlight}
+                  button
+                  disabled={outOfStock}
+                  onClick={() => addToCart(variant)}
+                  style={{
+                    '--min-height': '56px',
+                    '--background':
+                      index === productHighlight ? 'var(--ion-color-light)' : undefined,
+                  }}
+                >
+                  <IonLabel>
+                    <h3 className="font-semibold">{variant.product_name}</h3>
+                    <p>{variant.sku}</p>
+                    <p className={outOfStock ? 'font-semibold text-red-600' : undefined}>
+                      {outOfStock
+                        ? t('billing.outOfStock')
+                        : t('billing.availableStock', {
+                            count: saleableQuantity,
+                          })}
+                    </p>
+                    {expiredStockBlocked && (
+                      <p className="font-semibold text-amber-700">
+                        {t('billing.expiredStockBlocked', {
+                          count: variant.available_quantity - saleableQuantity,
+                        })}
+                      </p>
+                    )}
+                  </IonLabel>
+                  <strong className="mr-2">{formatCurrency(variant.price)}</strong>
+                  {!outOfStock && <IonIcon icon={add} slot="end" color="primary" />}
+                </IonItem>
+              );
+            })}
+          </IonList>
+        )}
+      </div>
+
+      <div className="mt-3 flex items-center justify-between">
+        <h2 className="text-base font-bold text-gray-900">
+          {t('billing.cartItems')} <span className="text-sky-600">({cartItems.length})</span>
+        </h2>
+        {cartItems.length > 0 && (
+          <button
+            type="button"
+            className="min-h-touch px-3 text-sm font-semibold text-red-600"
+            disabled={isBusy}
+            onClick={() => {
+              billGenerationRef.current += 1;
+              replaceCartItems([]);
+            }}
+          >
+            {t('billing.clearCart')}
+          </button>
+        )}
+      </div>
+
+      {cartItems.length === 0 ? (
+        <div className="mt-2 rounded-2xl border-2 border-dashed border-gray-200 bg-gray-50 px-4 py-12 text-center">
+          <IonIcon icon={scan} className="mb-2 text-4xl text-sky-500" />
+          <p className="font-semibold text-gray-800">{t('billing.emptyCart')}</p>
+          <p className="mt-1 text-sm text-gray-500">{t('billing.emptyCartHint')}</p>
+        </div>
+      ) : (
+        <CounterBillTable
+          items={cartItems}
+          stock={availableStockByVariant}
+          disabled={
+            checkoutPending ||
+            creating ||
+            updating ||
+            finalizing ||
+            paying ||
+            cancelling ||
+            Boolean(completionInvoiceId)
+          }
+          onQuantity={updateQuantity}
+          onPrice={updatePrice}
+        />
+      )}
+    </section>
+  );
+
+  const renderBillTotals = () => (
+    <div className="mt-3 space-y-3">
+      <div className="flex justify-between text-sm">
+        <span className="text-gray-600">{t('billing.subtotal')}</span>
+        <strong>{formatCurrency(displayedTotals.subtotal)}</strong>
+      </div>
+      <label className="flex items-center justify-between gap-3 text-sm">
+        <span className="text-gray-600">{t('billing.billDiscount')}</span>
+        <div className="flex min-h-touch w-36 items-center rounded-xl border border-gray-300 px-3">
+          <span className="mr-1">₹</span>
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={billDiscount}
+            disabled={isBusy}
+            className="w-full border-0 bg-transparent text-right font-semibold outline-none"
+            onChange={(event) => setBillDiscount(Number(event.target.value) || 0)}
+          />
+        </div>
+      </label>
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <span className="text-gray-600">{t('billing.gstAmount')}</span>
+        <strong>{formatCurrency(displayedTotals.gstAmount)}</strong>
+      </div>
+      {isGstMode && (
+        <label className="flex items-center justify-between gap-3 text-sm">
+          <span className="text-gray-600">{t('billing.placeOfSupplyCode')}</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]{2}"
+            maxLength={2}
+            value={resolvedPlaceOfSupply}
+            aria-label={t('billing.placeOfSupplyCode')}
+            className="min-h-touch w-20 rounded-xl border border-gray-300 px-3 text-center font-semibold outline-none"
+            onChange={(event) =>
+              setPlaceOfSupplyCode(event.target.value.replace(/\D/g, '').slice(0, 2))
+            }
+          />
+        </label>
+      )}
+      {quoteError && (
+        <p role="alert" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
+          {quoteError}
+        </p>
+      )}
+      {marginPreview && (
+        <details
+          className="group rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2"
+          aria-label={t('billing.marginPreview.title')}
+        >
+          <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-3">
+            <span className="text-xs font-bold uppercase tracking-wide text-emerald-800">
+              {t('billing.marginPreview.title')}
+              {marginPreviewUpdating ? (
+                <span className="ml-2 font-medium normal-case text-emerald-600">
+                  {t('billing.marginPreview.updating')}
+                </span>
+              ) : null}
+            </span>
+            {marginPreview.available ? (
+              <strong
+                className={`text-base ${Number(marginPreview.estimatedProfit) < 0 ? 'text-red-700' : 'text-emerald-800'}`}
+              >
+                {formatCurrency(Number(marginPreview.estimatedProfit))}
+              </strong>
+            ) : (
+              <span className="text-xs font-semibold text-amber-800">
+                {t('billing.marginPreview.costNeeded')}
+              </span>
+            )}
+          </summary>
+          <div className="mt-2 border-t border-emerald-200 pt-2 text-xs text-emerald-800">
+            <p>{t('billing.marginPreview.privateHint')}</p>
+            <p>{t('billing.marginPreview.discountHint')}</p>
+            {marginPreview.available ? (
+              <>
+                <p className="mt-1">
+                  {t('billing.marginPreview.detail', {
+                    cost: formatCurrency(Number(marginPreview.estimatedCost)),
+                    margin: marginPreview.marginPercent.toFixed(1),
+                  })}
+                </p>
+                {(marginPreview.partial || Number(marginPreview.missingCostItems ?? 0) > 0) && (
+                  <p className="mt-1 text-amber-800">
+                    {t('billing.marginPreview.partial', {
+                      covered: marginPreview.coveredCostItems ?? 0,
+                      total:
+                        marginPreview.totalItems ??
+                        Number(marginPreview.coveredCostItems ?? 0) +
+                          Number(marginPreview.missingCostItems ?? 0),
+                      count: marginPreview.missingCostItems ?? 0,
+                    })}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="mt-1 text-amber-800">
+                {t('billing.marginPreview.missingCost', {
+                  count: marginPreview.missingCostItems,
+                })}
+              </p>
+            )}
+            {canEstimateDiscountRoom && (
+              <div className="mt-2 grid gap-1">
+                <label className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{t('billing.marginPreview.targetProfit')}</span>
+                  <input
+                    className="w-28 rounded border border-emerald-200 bg-transparent px-2 py-1"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={targetProfit}
+                    onChange={(event) => setTargetProfit(event.target.value)}
+                  />
+                </label>
+                {discountRoom !== null && (
+                  <p>
+                    {t('billing.marginPreview.discountRoom', {
+                      amount: formatCurrency(discountRoom),
+                    })}
+                  </p>
+                )}
+              </div>
+            )}
+            {Number(marginPreview.missingCostItems ?? 0) > 0 || !marginPreview.available ? (
+              <IonButton size="small" fill="clear" routerLink="/products">
+                {t('billing.marginPreview.manageCosts')}
+              </IonButton>
+            ) : null}
+          </div>
+        </details>
+      )}
+      <div className="border-t border-gray-200 pt-3">
+        {customerId && (
+          <div className="mb-3 space-y-2 rounded-xl bg-sky-50 p-3">
+            <div className="flex justify-between text-sm text-gray-700">
+              <span>{customerBalanceLabel}</span>
+              <strong>{customerBalanceDisplay}</strong>
+            </div>
+            <div className="flex justify-between text-sm text-gray-700">
+              <span>{t('billing.todaysBill')}</span>
+              <strong>{formatCurrency(displayedTotals.total)}</strong>
+            </div>
+            {previousCustomerBalance >= 0 && (
+              <div className="flex justify-between border-t border-sky-200 pt-2 font-bold text-gray-900">
+                <span>{t('billing.totalCustomerDue')}</span>
+                <strong className="text-lg text-sky-700">
+                  {customerBalanceLoading || customerBalanceError
+                    ? customerBalanceDisplay
+                    : formatCurrency(totalCustomerDue)}
+                </strong>
+              </div>
+            )}
+            {previousCustomerBalance < 0 && (
+              <p className="border-t border-sky-200 pt-2 text-xs text-gray-600">
+                {t('billing.advanceNotApplied')}
+              </p>
+            )}
+          </div>
+        )}
+        <div className="flex items-end justify-between">
+          <span className="font-bold text-gray-900">{t('billing.amountToCollect')}</span>
+          <strong className="text-2xl text-sky-700">{formatCurrency(displayedTotals.total)}</strong>
+        </div>
+        {customerId && (
+          <p className="mt-2 text-xs text-gray-600">{t('billing.currentBillPaymentOnly')}</p>
+        )}
+        {!customerId && (
+          <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
+            {t('billing.walkInFullPaymentOnly')}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderPaymentActions = () => (
+    <div className="billing-payment-actions mt-4 grid grid-cols-2 gap-2">
+      <IonButton
+        color="success"
+        className="min-h-touch"
+        disabled={
+          !deviceWrite || !cartItems.length || isBusy || !checkoutQuoteReady || stockConflict
+        }
+        onClick={() => handleCheckout('CASH')}
+      >
+        <IonIcon icon={cash} slot="start" />
+        {t('billing.payCash')}
+      </IonButton>
+      <IonButton
+        color="primary"
+        className="min-h-touch"
+        disabled={
+          !deviceWrite || !cartItems.length || isBusy || !checkoutQuoteReady || stockConflict
+        }
+        onClick={() => handleCheckout('UPI')}
+      >
+        {t('payment.upi')}
+      </IonButton>
+      <IonButton
+        fill="outline"
+        className="min-h-touch"
+        disabled={
+          !deviceWrite || !cartItems.length || isBusy || !checkoutQuoteReady || stockConflict
+        }
+        onClick={(event) => handleCheckout(undefined, event.currentTarget)}
+      >
+        <IonIcon icon={card} slot="start" />
+        {t('billing.otherPayment')}
+      </IonButton>
+      <IonButton
+        fill="clear"
+        className="min-h-touch"
+        disabled={!deviceWrite || !cartItems.length || isBusy || stockConflict}
+        onClick={handleSaveAsDraft}
+      >
+        <IonIcon icon={bookmark} slot="start" />
+        {editInvoiceId ? t('billing.update') : t('billing.holdBill')}
+      </IonButton>
+      {renderKhataAction(false)}
+    </div>
+  );
+
+  const renderMobileCheckout = () => (
+    <div className="fixed inset-x-0 bottom-14 z-20 border-t border-gray-200 bg-white/95 px-3 py-2 shadow-2xl backdrop-blur lg:hidden">
+      <div className="mx-auto flex max-w-2xl items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-gray-500">{t('billing.amountToCollect')}</p>
+          <p className="truncate text-xl font-black text-sky-700">
+            {formatCurrency(displayedTotals.total)}
+          </p>
+        </div>
+        <IonButton
+          color="success"
+          disabled={!deviceWrite || isBusy || !checkoutQuoteReady || stockConflict}
+          onClick={() => handleCheckout('CASH')}
+        >
+          {t('billing.cash')}
+        </IonButton>
+        <IonButton
+          disabled={!deviceWrite || isBusy || !checkoutQuoteReady || stockConflict}
+          onClick={() => handleCheckout('UPI')}
+        >
+          {t('payment.upi')}
+        </IonButton>
+        <IonButton
+          fill="outline"
+          disabled={!deviceWrite || isBusy || !checkoutQuoteReady || stockConflict}
+          onClick={(event) => handleCheckout(undefined, event.currentTarget)}
+        >
+          <IonIcon icon={card} slot="icon-only" />
+        </IonButton>
+        {renderKhataAction(true)}
+      </div>
+    </div>
+  );
+
+  const renderHoldCounterDialog = () => (
+    <IonModal
+      isOpen={showCounterDialog}
+      backdropDismiss={false}
+      onDidDismiss={() => closeCounterDialog(null)}
+    >
+      <div className="mx-auto flex min-h-full w-full max-w-lg items-center px-4 py-8">
+        <section
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="counter-dialog-title"
+          className="dialog-surface w-full rounded-2xl p-5 shadow-xl"
+        >
+          <h2 id="counter-dialog-title" className="text-xl font-bold text-gray-900">
+            {t('billing.heldBills.counterTitle')}
+          </h2>
+          <p className="mt-1 text-sm text-gray-600">{t('billing.heldBills.counterHint')}</p>
+          <label className="mt-4 block text-sm font-semibold text-gray-700">
+            {t('billing.heldBills.counterPrompt')}
+            <input
+              autoFocus
+              aria-label={t('billing.heldBills.counterPrompt')}
+              className="mt-2 min-h-touch w-full rounded-xl border border-gray-300 px-3 text-base outline-none focus:border-sky-500"
+              maxLength={32}
+              value={counterLabelDraft}
+              onChange={(event) => setCounterLabelDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') saveCounterLabel();
+              }}
+            />
+          </label>
+          <div className="mt-5 flex justify-end gap-2">
+            <IonButton fill="clear" onClick={() => closeCounterDialog(null)}>
+              {t('common.cancel')}
+            </IonButton>
+            <IonButton onClick={saveCounterLabel}>{t('common.save')}</IonButton>
+          </div>
+        </section>
+      </div>
+    </IonModal>
+  );
+
+  const renderUnknownBarcode = () => (
+    <IonModal
+      isOpen={Boolean(unknownBarcode)}
+      className="counter-resolution-modal"
+      aria-labelledby="unknown-barcode-title"
+      onDidPresent={(event) =>
+        event.target.querySelector<HTMLElement>('#unknown-barcode-title')?.focus()
+      }
+      onDidDismiss={() => {
+        setUnknownBarcode(null);
+        if (window.location.pathname === ROUTES.BILLING) {
+          document.getElementById('counter-barcode-input')?.focus({ preventScroll: true });
+        }
+        resumeBarcodeQueue();
+      }}
+    >
+      <IonContent className="counter-resolution-content">
+        {unknownBarcode && (
+          <UnknownBarcodeResolution
+            key={unknownBarcode}
+            barcode={unknownBarcode}
+            canCreate={canCreateBarcodeProduct}
+            isCreating={creatingBarcodeProduct}
+            error={barcodeCreateError}
+            onCreate={createUnknownBarcodeProduct}
+            onDismiss={dismissUnknownBarcode}
+          />
+        )}
+      </IonContent>
+    </IonModal>
+  );
+
+  const renderHeldBills = () => (
+    <IonModal
+      isOpen={showHeldBills}
+      className="held-bills-modal"
+      onDidDismiss={() => {
+        closeHeldBills();
+        heldBillsTriggerRef.current?.focus();
+      }}
+    >
+      {currentUser && (
+        <HeldBillsPanel
+          currentUser={currentUser}
+          counterLabel={counterLabel}
+          onRequestCounterLabel={requestCounterLabel}
+          onBeforeResume={canResumeHeldBill}
+          onResume={resumeHeldBill}
+          onReleased={handleReleasedHeldBill}
+          onClose={closeHeldBills}
+          focusBillId={focusedHeldBillId}
+          editingInvoiceId={editInvoiceId}
+          editingHasChanges={hasLocalHeldChanges}
+        />
+      )}
+    </IonModal>
+  );
+
+  const renderBillingProgress = () => (
+    <Loading
+      overlay
+      isOpen={
+        !completionInvoiceId &&
+        (invoiceLoading ||
+          (!invoiceError &&
+            (creating || updating || finalizing || paying || cancelling || creatingBarcodeProduct)))
+      }
+      message={invoiceLoading ? t('billing.loadingInvoice') : t('billing.processingBill')}
+    />
+  );
+
+  const renderActiveBill = () => (
+    <main className="mx-auto max-w-7xl px-3 pb-44 pt-3 sm:px-5 lg:pb-8">
+      {!editInvoiceId && !onlineBill && renderBillTabs()}
+      {onlineBill && <p role="status">{t('offlineCounter.onlineOnlyHelp')}</p>}
+      {(storageError || draftSaveFailed) && !onlineBill && navigator.onLine && (
+        <button onClick={() => history.push(ROUTES.BILLING + '?onlineBill=' + crypto.randomUUID())}>
+          {t('offlineCounter.onlineOnly')}
+        </button>
+      )}
+      {draftSaveFailed && <p role="alert">{t('counterWork.storageFailed')}</p>}
+      <p className="mb-2 text-sm">{t('counterWork.shortcuts')}</p>
+
+      {invoiceUnavailable && invoiceError && (
+        <div role="alert" className="mb-3 rounded-xl border border-red-200 p-3">
+          <p>{t('invoiceDetail.invoiceNotFound')}</p>
+          <IonButton fill="outline" onClick={() => void refetchInvoice()}>
+            {t('common.retry')}
+          </IonButton>
+        </div>
+      )}
+      <div className="counter-billing-heading mb-3 flex items-center justify-between gap-3">
+        <h1 className="text-xl font-black text-gray-900 sm:text-2xl">
+          {editInvoiceId ? t('billing.editDraftInvoice') : t('billing.fastBilling')}
+        </h1>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            className="min-h-touch rounded-xl border border-emerald-200 bg-white px-3 text-sm font-bold text-emerald-700 shadow-sm"
+            onClick={() => setShowWhatsAppPaste(true)}
+          >
+            <IonIcon icon={logoWhatsapp} className="mr-1 align-middle" />
+            {t('billing.whatsapp.open')}
+          </button>
+          <button
+            ref={heldBillsTriggerRef}
+            type="button"
+            className="min-h-touch rounded-xl border border-sky-200 bg-white px-3 text-sm font-bold text-sky-700 shadow-sm"
+            onClick={() => setShowHeldBills(true)}
+          >
+            {t('billing.heldBills.title')} ({heldBillsData?.data?.length || 0})
+          </button>
+        </div>
+      </div>
+
+      {heldConflict && (
+        <div
+          role="alert"
+          className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+        >
+          <span>{t('billing.heldBills.conflict')}</span>
+          <button
+            type="button"
+            className="min-h-touch font-bold underline"
+            onClick={() => void reloadHeldBill()}
+          >
+            {t('billing.heldBills.reload')}
+          </button>
+        </div>
+      )}
+
+      {renderCustomerPicker()}
+
+      <div className="counter-billing-layout grid gap-4">
+        {renderProductEntry()}
+
+        <aside className="lg:sticky lg:top-3 lg:self-start">
+          <IonCard className="m-0 rounded-2xl shadow-md">
+            <IonCardContent className="p-4">
+              <h2 className="text-lg font-bold text-gray-900">{t('billing.billSummary')}</h2>
+              {renderBillTotals()}
+
+              {renderPaymentActions()}
+            </IonCardContent>
+          </IonCard>
+        </aside>
+      </div>
+    </main>
+  );
+
   return (
     <>
-      <Navbar
-        title={
-          completionInvoiceId
-            ? t('billing.completion.title')
-            : editInvoiceId
-              ? t('billing.editDraftInvoice')
-              : t('billing.fastBilling')
-        }
-      />
+      <Navbar title={checkoutStatusText()} />
       <IonContent
         scrollEvents={showCustomerSearch && !isNativeMobile()}
         onIonScroll={() => {
@@ -1761,84 +2848,9 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
             {t('offlineCounter.records')}
           </button>
         )}
-        {partialCash !== null && (
-          <IonModal isOpen onDidDismiss={() => setPartialCash(null)}>
-            <section className="offline-counter">
-              <h2>{t('offlineCounter.mixed')}</h2>
-              <label>
-                {t('offlineCounter.cashReceived')}{' '}
-                <input
-                  autoFocus
-                  inputMode="decimal"
-                  value={partialCash}
-                  onChange={(e) => setPartialCash(e.target.value)}
-                />
-              </label>
-              <button
-                disabled={
-                  checkoutPending ||
-                  !/^\d+(\.\d{1,2})?$/.test(partialCash) ||
-                  Number(partialCash) > displayedTotals.total
-                }
-                onClick={async () => {
-                  if (checkoutInFlight.current) return;
-                  checkoutInFlight.current = true;
-                  setCheckoutPending(true);
-                  try {
-                    await saveCounterSale(false, Math.round(Number(partialCash) * 100));
-                  } catch (error) {
-                    notificationService.error(
-                      apiErrorMessage(error, t('billing.paymentFailed'), true)
-                    );
-                  } finally {
-                    checkoutInFlight.current = false;
-                    setCheckoutPending(false);
-                  }
-                }}
-              >
-                {t('offlineCounter.issue')}
-              </button>
-              <button onClick={() => setPartialCash(null)}>{t('common.cancel')}</button>
-            </section>
-          </IonModal>
-        )}
-        {localReceipt && (
-          <section className="offline-counter" aria-live="polite">
-            <CounterReceipt s={localReceipt.s} e={localReceipt.e} />
-            {recoveredConflict && (
-              <button
-                onClick={() => {
-                  invoiceIdempotencyKey.current = generateIdempotencyKey();
-                  paymentIdempotencyKey.current = generateIdempotencyKey();
-                  setWorkspaces((previous) => ({ ...previous }));
-                  setRecoveredConflict(false);
-                  setLocalReceipt(null);
-                }}
-              >
-                {t('offlineCounter.newIntent')}
-              </button>
-            )}
-            <button onClick={() => printReceipt(localReceipt.s, localReceipt.e)}>
-              {t('offlineCounter.print')}
-            </button>
-            <button onClick={() => setLocalReceipt(null)}>{t('offlineCounter.close')}</button>
-          </section>
-        )}
-        <Loading
-          overlay
-          isOpen={
-            !completionInvoiceId &&
-            (invoiceLoading ||
-              (!invoiceError &&
-                (creating ||
-                  updating ||
-                  finalizing ||
-                  paying ||
-                  cancelling ||
-                  creatingBarcodeProduct)))
-          }
-          message={invoiceLoading ? t('billing.loadingInvoice') : t('billing.processingBill')}
-        />
+        {renderPartialCashDialog()}
+        {localReceipt && renderOfflineReceipt()}
+        {renderBillingProgress()}
 
         {completionInvoiceId ? (
           <SaleCompletionSheet
@@ -1856,842 +2868,10 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
             onOutput={(action) => void handleReceiptOutput(action)}
           />
         ) : (
-          <main className="mx-auto max-w-7xl px-3 pb-44 pt-3 sm:px-5 lg:pb-8">
-            {!editInvoiceId && !onlineBill && (
-              <div
-                className="mb-3 flex flex-wrap items-center gap-2"
-                role="group"
-                aria-label={t('counterWork.bills')}
-              >
-                {workspaces.bills.map((bill, index) => (
-                  <button
-                    type="button"
-                    key={bill.id}
-                    aria-pressed={bill.id === workspaces.active}
-                    disabled={
-                      isBusy ||
-                      showPaymentModal ||
-                      Boolean(pendingInvoiceId) ||
-                      Boolean(unknownBarcode)
-                    }
-                    className="min-h-touch rounded-lg border px-4"
-                    style={
-                      bill.id === workspaces.active
-                        ? {
-                            background: 'var(--ion-color-primary)',
-                            color: 'var(--ion-color-primary-contrast)',
-                          }
-                        : {}
-                    }
-                    onClick={() => switchWorkspace(bill.id)}
-                  >
-                    {t('counterWork.bill', { number: index + 1 })}
-                  </button>
-                ))}
-                {workspaces.bills.length < 3 ? (
-                  <button
-                    type="button"
-                    className="min-h-touch rounded-lg border px-3 disabled:opacity-40 disabled:cursor-not-allowed"
-                    disabled={
-                      workspaces.bills.length >= 3 ||
-                      isBusy ||
-                      showPaymentModal ||
-                      Boolean(pendingInvoiceId) ||
-                      Boolean(unknownBarcode)
-                    }
-                    onClick={() => switchWorkspace()}
-                  >
-                    {t('counterWork.newBill')}
-                  </button>
-                ) : (
-                  <span role="status" className="px-3 text-sm">
-                    3/3 {t('counterWork.bills')}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  className="min-h-touch px-3"
-                  disabled={
-                    isBusy ||
-                    showPaymentModal ||
-                    Boolean(pendingInvoiceId) ||
-                    Boolean(unknownBarcode)
-                  }
-                  onClick={() => switchWorkspace(undefined, true)}
-                >
-                  {t('counterWork.closeBill')}
-                </button>
-              </div>
-            )}
-            {onlineBill && <p role="status">{t('offlineCounter.onlineOnlyHelp')}</p>}
-            {(storageError || draftSaveFailed) && !onlineBill && navigator.onLine && (
-              <button
-                onClick={() => history.push(ROUTES.BILLING + '?onlineBill=' + crypto.randomUUID())}
-              >
-                {t('offlineCounter.onlineOnly')}
-              </button>
-            )}
-            {draftSaveFailed && <p role="alert">{t('counterWork.storageFailed')}</p>}
-            <p className="mb-2 text-sm">{t('counterWork.shortcuts')}</p>
-
-            {invoiceUnavailable && invoiceError && (
-              <div role="alert" className="mb-3 rounded-xl border border-red-200 p-3">
-                <p>{t('invoiceDetail.invoiceNotFound')}</p>
-                <IonButton fill="outline" onClick={() => void refetchInvoice()}>
-                  {t('common.retry')}
-                </IonButton>
-              </div>
-            )}
-            <div className="counter-billing-heading mb-3 flex items-center justify-between gap-3">
-              <h1 className="text-xl font-black text-gray-900 sm:text-2xl">
-                {editInvoiceId ? t('billing.editDraftInvoice') : t('billing.fastBilling')}
-              </h1>
-              <div className="flex flex-wrap justify-end gap-2">
-                <button
-                  type="button"
-                  className="min-h-touch rounded-xl border border-emerald-200 bg-white px-3 text-sm font-bold text-emerald-700 shadow-sm"
-                  onClick={() => setShowWhatsAppPaste(true)}
-                >
-                  <IonIcon icon={logoWhatsapp} className="mr-1 align-middle" />
-                  {t('billing.whatsapp.open')}
-                </button>
-                <button
-                  ref={heldBillsTriggerRef}
-                  type="button"
-                  className="min-h-touch rounded-xl border border-sky-200 bg-white px-3 text-sm font-bold text-sky-700 shadow-sm"
-                  onClick={() => setShowHeldBills(true)}
-                >
-                  {t('billing.heldBills.title')} ({heldBillsData?.data?.length || 0})
-                </button>
-              </div>
-            </div>
-
-            {heldConflict && (
-              <div
-                role="alert"
-                className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
-              >
-                <span>{t('billing.heldBills.conflict')}</span>
-                <button
-                  type="button"
-                  className="min-h-touch font-bold underline"
-                  onClick={() => void reloadHeldBill()}
-                >
-                  {t('billing.heldBills.reload')}
-                </button>
-              </div>
-            )}
-
-            <section
-              ref={customerBanner}
-              tabIndex={-1}
-              className="billing-customer-banner mb-3 rounded-2xl border border-sky-100 p-3 shadow-sm sm:p-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-sky-700">
-                    {t('billing.saleFor')}
-                  </p>
-                  <h1 className="text-lg font-bold text-gray-900 sm:text-xl">
-                    {selectedCustomer
-                      ? `${selectedCustomer.name} (${selectedCustomer.phone})`
-                      : t('billing.walkInCustomer')}
-                  </h1>
-                  <p className="text-xs text-gray-600">{customerBannerText}</p>
-                  {customerId && customerBalanceError && !usingLocal && (
-                    <button
-                      type="button"
-                      className="mt-1 text-xs font-bold text-sky-700 underline"
-                      onClick={() => void refetchCustomerBalance()}
-                    >
-                      {t('common.retry')}
-                    </button>
-                  )}
-                </div>
-                <IonButton
-                  fill={customerId ? 'outline' : 'solid'}
-                  onClick={() => setShowCustomerSearch((value) => !value)}
-                  className="min-h-touch"
-                  aria-expanded={showCustomerSearch}
-                >
-                  <IonIcon icon={personAdd} slot="start" />
-                  {customerId ? t('billing.changeCustomer') : t('billing.attachCustomer')}
-                </IonButton>
-              </div>
-
-              {showCustomerSearch && (
-                <div className="billing-customer-picker rounded-xl p-2 shadow-sm">
-                  <SearchBar
-                    value={customerSearchTerm}
-                    controls="counter-customer-results"
-                    activeDescendant={
-                      matchingCustomers[customerHighlight]
-                        ? `counter-customer-${customerHighlight}`
-                        : undefined
-                    }
-                    expanded={showCustomerSearch}
-                    onChange={(value) => {
-                      setCustomerSearchTerm(value);
-                      setCustomerHighlight(0);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing) return;
-                      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                        event.preventDefault();
-                        if (!customerSearchTerm) setCustomerSearchTerm(' ');
-                        setCustomerHighlight((index) =>
-                          Math.max(
-                            0,
-                            Math.min(
-                              matchingCustomers.length - 1,
-                              index + (event.key === 'ArrowDown' ? 1 : -1)
-                            )
-                          )
-                        );
-                      }
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        const customer = matchingCustomers[customerHighlight];
-                        if (customer && !customerIndexLoading) {
-                          setSelectedCustomer(customer);
-                          setPlaceOfSupplyCode('');
-                          setCustomerSearchTerm('');
-                          setShowCustomerSearch(false);
-                        }
-                      }
-                      if (event.key === 'Escape') {
-                        event.preventDefault();
-                        setShowCustomerSearch(false);
-                      }
-                    }}
-                    placeholder={t('billing.searchCustomerPlaceholder')}
-                    debounce={0}
-                  />
-                  {customerIndexLoading && (
-                    <p className="p-2 text-sm text-gray-500">{t('common.loading')}</p>
-                  )}
-                  {customerSearchTerm.trim().length > 0 && !customerSearchReady && (
-                    <p className="p-2 text-sm text-gray-500">
-                      {t('billing.customerSearchMinimum')}
-                    </p>
-                  )}
-                  {customerSearchReady &&
-                    !customerIndexLoading &&
-                    matchingCustomers.length === 0 && (
-                      <p className="p-2 text-sm text-gray-500">{t('billing.noCustomersFound')}</p>
-                    )}
-                  {customerSearchReady && (
-                    <IonList
-                      id="counter-customer-results"
-                      role="listbox"
-                      className="max-h-52 overflow-auto"
-                    >
-                      {matchingCustomers.map((customer, index) => (
-                        <IonItem
-                          key={customer.id}
-                          id={`counter-customer-${index}`}
-                          role="option"
-                          aria-selected={index === customerHighlight}
-                          button
-                          detail
-                          onClick={() => {
-                            setSelectedCustomer(customer);
-                            setPlaceOfSupplyCode('');
-                            setCustomerSearchTerm('');
-                            setShowCustomerSearch(false);
-                          }}
-                          style={{
-                            '--min-height': '52px',
-                            '--background':
-                              index === customerHighlight ? 'var(--ion-color-light)' : undefined,
-                          }}
-                        >
-                          <IonLabel>
-                            <h3 className="font-semibold">{customer.name}</h3>
-                            <p>{customer.phone}</p>
-                          </IonLabel>
-                        </IonItem>
-                      ))}
-                    </IonList>
-                  )}
-                  <button
-                    type="button"
-                    className="min-h-touch px-3"
-                    disabled={!customerWrite}
-                    onClick={() => setShowQuickCustomer(true)}
-                  >
-                    {t('customers.addCustomer')}
-                  </button>
-                  {showQuickCustomer && customerWrite && (
-                    <QuickPartyCreate
-                      kind="customer"
-                      onCreated={(customer) => {
-                        if (
-                          !billingMountedRef.current ||
-                          renderBillGeneration !== billGenerationRef.current
-                        )
-                          return;
-                        setSelectedCustomer(customer);
-                        setPlaceOfSupplyCode('');
-                        setShowCustomerSearch(false);
-                        setShowQuickCustomer(false);
-                      }}
-                    />
-                  )}
-                  {customerId && (
-                    <IonButton
-                      fill="clear"
-                      color="danger"
-                      onClick={() => {
-                        setSelectedCustomer(null);
-                        setPlaceOfSupplyCode('');
-                        setShowCustomerSearch(false);
-                      }}
-                    >
-                      {t('billing.useWalkInInstead')}
-                    </IonButton>
-                  )}
-                </div>
-              )}
-            </section>
-
-            <div className="counter-billing-layout grid gap-4">
-              <section className="min-w-0">
-                <div className="counter-product-tools rounded-2xl border border-gray-200 bg-white p-2 shadow-sm sm:p-3">
-                  <div className="flex items-center gap-2">
-                    <div className="min-w-0 flex-1">
-                      <SearchBar
-                        value={searchTerm}
-                        controls="counter-product-results"
-                        activeDescendant={
-                          matchingVariants[productHighlight]
-                            ? `counter-product-${productHighlight}`
-                            : undefined
-                        }
-                        expanded={Boolean(searchTerm)}
-                        onChange={(value) => {
-                          setSearchTerm(value);
-                          setProductHighlight(0);
-                        }}
-                        debounce={0}
-                        onKeyDown={(event) => {
-                          if (event.nativeEvent.isComposing) return;
-                          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                            event.preventDefault();
-                            if (!searchTerm) setSearchTerm(' ');
-                            setProductHighlight((index) =>
-                              Math.max(
-                                0,
-                                Math.min(
-                                  matchingVariants.length - 1,
-                                  index + (event.key === 'ArrowDown' ? 1 : -1)
-                                )
-                              )
-                            );
-                          }
-                          if (event.key === 'Enter') {
-                            event.preventDefault();
-                            const item = matchingVariants[productHighlight];
-                            if (item && (item.saleable_quantity ?? item.available_quantity) > 0)
-                              addToCart(item);
-                          }
-                          if (event.key === 'Escape') {
-                            event.preventDefault();
-                            setSearchTerm('');
-                          }
-                        }}
-                        placeholder={t('billing.searchProductPlaceholder')}
-                      />
-                    </div>
-                    <IonButton
-                      fill="outline"
-                      aria-label={t('billing.scanBarcode')}
-                      className="min-w-touch"
-                      onClick={() => setShowBarcodeTools((value) => !value)}
-                    >
-                      <IonIcon icon={scan} slot="icon-only" />
-                    </IonButton>
-                  </div>
-                  {showBarcodeTools && (
-                    <div className="mt-2 rounded-xl border border-sky-100 bg-sky-50 p-3">
-                      <p className="mb-2 text-sm font-semibold text-sky-900">
-                        {t('billing.barcodeScannerHint')}
-                      </p>
-                      <BarcodeScannerComponent
-                        onScan={(barcode) => void addScannedBarcode(barcode)}
-                        onError={(message) => notificationService.error(message)}
-                      />
-                    </div>
-                  )}
-                  <form
-                    className="counter-barcode-form mt-2 flex gap-2"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void addScannedBarcode(barcodeInput);
-                    }}
-                  >
-                    <input
-                      id="counter-barcode-input"
-                      type="text"
-                      inputMode="none"
-                      autoComplete="off"
-                      disabled={!counterScannerReady}
-                      value={barcodeInput}
-                      onChange={(event) => setBarcodeInput(event.target.value)}
-                      onKeyDown={(event) => {
-                        if ((event.key === 'Enter' || event.key === 'Tab') && barcodeInput.trim()) {
-                          event.preventDefault();
-                          addScannedBarcode(barcodeInput);
-                        }
-                      }}
-                      aria-label={t('foundation.barcode.barcode')}
-                      placeholder={t('billing.barcodeEntryPlaceholder')}
-                      className="min-h-touch min-w-0 flex-1 rounded-xl border border-sky-200 bg-white px-3 text-base outline-none focus:border-sky-500"
-                    />
-                    <IonButton
-                      type="submit"
-                      disabled={!counterScannerReady || !barcodeInput.trim()}
-                    >
-                      {barcodeLoading ? t('common.loading') : t('common.add')}
-                    </IonButton>
-                  </form>
-                  <button
-                    type="button"
-                    className="counter-scan-toggle min-h-touch text-sm font-semibold text-sky-700"
-                    onClick={() => setCounterScannerEnabled((value) => !value)}
-                  >
-                    {t(counterScannerEnabled ? 'billing.pauseScanner' : 'billing.resumeScanner')}
-                  </button>
-                  <p
-                    className="counter-scan-status mt-1 text-xs text-gray-600"
-                    role="status"
-                    aria-live="polite"
-                  >
-                    {t(
-                      counterScannerReady ? 'billing.counterScanReady' : 'billing.counterScanPaused'
-                    )}
-                    {pendingBarcodeCount > 0 &&
-                      ` · ${t('billing.scansPending', { count: pendingBarcodeCount })}`}
-                    {lastScannedProduct &&
-                      ` · ${t('billing.lastScanned', { product: lastScannedProduct })}`}
-                  </p>
-                  {canCreateBarcodeProduct && !quickProduct && (
-                    <button
-                      type="button"
-                      className="counter-quick-product min-h-touch px-3"
-                      onClick={() => setQuickProduct(true)}
-                    >
-                      {t('products.addProduct')}
-                    </button>
-                  )}
-                  {quickProduct && (
-                    <QuickProductCreate
-                      initialName={searchTerm}
-                      onClose={() => setQuickProduct(false)}
-                      onCreated={(variant) => {
-                        if (
-                          !billingMountedRef.current ||
-                          renderBillGeneration !== billGenerationRef.current
-                        )
-                          return;
-                        addToCart(variant);
-                        setSearchTerm('');
-                      }}
-                    />
-                  )}
-                  {searchLoading && (
-                    <p className="p-3 text-center text-sm text-gray-500">{t('common.loading')}</p>
-                  )}
-                  {searchTerm && (
-                    <IonList
-                      id="counter-product-results"
-                      role="listbox"
-                      className="max-h-64 overflow-auto"
-                    >
-                      {matchingVariants.map((variant, index) => {
-                        const saleableQuantity =
-                          variant.saleable_quantity ?? variant.available_quantity;
-                        const expiredStockBlocked =
-                          variant.saleable_quantity !== undefined &&
-                          variant.saleable_quantity < variant.available_quantity;
-                        const outOfStock = saleableQuantity <= 0;
-                        return (
-                          <IonItem
-                            key={variant.id}
-                            id={`counter-product-${index}`}
-                            role="option"
-                            aria-selected={index === productHighlight}
-                            button
-                            disabled={outOfStock}
-                            onClick={() => addToCart(variant)}
-                            style={{
-                              '--min-height': '56px',
-                              '--background':
-                                index === productHighlight ? 'var(--ion-color-light)' : undefined,
-                            }}
-                          >
-                            <IonLabel>
-                              <h3 className="font-semibold">{variant.product_name}</h3>
-                              <p>{variant.sku}</p>
-                              <p className={outOfStock ? 'font-semibold text-red-600' : undefined}>
-                                {outOfStock
-                                  ? t('billing.outOfStock')
-                                  : t('billing.availableStock', {
-                                      count: saleableQuantity,
-                                    })}
-                              </p>
-                              {expiredStockBlocked && (
-                                <p className="font-semibold text-amber-700">
-                                  {t('billing.expiredStockBlocked', {
-                                    count: variant.available_quantity - saleableQuantity,
-                                  })}
-                                </p>
-                              )}
-                            </IonLabel>
-                            <strong className="mr-2">{formatCurrency(variant.price)}</strong>
-                            {!outOfStock && <IonIcon icon={add} slot="end" color="primary" />}
-                          </IonItem>
-                        );
-                      })}
-                    </IonList>
-                  )}
-                </div>
-
-                <div className="mt-3 flex items-center justify-between">
-                  <h2 className="text-base font-bold text-gray-900">
-                    {t('billing.cartItems')}{' '}
-                    <span className="text-sky-600">({cartItems.length})</span>
-                  </h2>
-                  {cartItems.length > 0 && (
-                    <button
-                      type="button"
-                      className="min-h-touch px-3 text-sm font-semibold text-red-600"
-                      disabled={isBusy}
-                      onClick={() => {
-                        billGenerationRef.current += 1;
-                        replaceCartItems([]);
-                      }}
-                    >
-                      {t('billing.clearCart')}
-                    </button>
-                  )}
-                </div>
-
-                {cartItems.length === 0 ? (
-                  <div className="mt-2 rounded-2xl border-2 border-dashed border-gray-200 bg-gray-50 px-4 py-12 text-center">
-                    <IonIcon icon={scan} className="mb-2 text-4xl text-sky-500" />
-                    <p className="font-semibold text-gray-800">{t('billing.emptyCart')}</p>
-                    <p className="mt-1 text-sm text-gray-500">{t('billing.emptyCartHint')}</p>
-                  </div>
-                ) : (
-                  <CounterBillTable
-                    items={cartItems}
-                    stock={availableStockByVariant}
-                    disabled={
-                      checkoutPending ||
-                      creating ||
-                      updating ||
-                      finalizing ||
-                      paying ||
-                      cancelling ||
-                      Boolean(completionInvoiceId)
-                    }
-                    onQuantity={updateQuantity}
-                    onPrice={updatePrice}
-                  />
-                )}
-              </section>
-
-              <aside className="lg:sticky lg:top-3 lg:self-start">
-                <IonCard className="m-0 rounded-2xl shadow-md">
-                  <IonCardContent className="p-4">
-                    <h2 className="text-lg font-bold text-gray-900">{t('billing.billSummary')}</h2>
-                    <div className="mt-3 space-y-3">
-                      <div className="flex justify-between text-sm">
-                        <span className="text-gray-600">{t('billing.subtotal')}</span>
-                        <strong>{formatCurrency(displayedTotals.subtotal)}</strong>
-                      </div>
-                      <label className="flex items-center justify-between gap-3 text-sm">
-                        <span className="text-gray-600">{t('billing.billDiscount')}</span>
-                        <div className="flex min-h-touch w-36 items-center rounded-xl border border-gray-300 px-3">
-                          <span className="mr-1">₹</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={billDiscount}
-                            disabled={isBusy}
-                            className="w-full border-0 bg-transparent text-right font-semibold outline-none"
-                            onChange={(event) => setBillDiscount(Number(event.target.value) || 0)}
-                          />
-                        </div>
-                      </label>
-                      <div className="flex items-center justify-between gap-3 text-sm">
-                        <span className="text-gray-600">{t('billing.gstAmount')}</span>
-                        <strong>{formatCurrency(displayedTotals.gstAmount)}</strong>
-                      </div>
-                      {isGstMode && (
-                        <label className="flex items-center justify-between gap-3 text-sm">
-                          <span className="text-gray-600">{t('billing.placeOfSupplyCode')}</span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            pattern="[0-9]{2}"
-                            maxLength={2}
-                            value={resolvedPlaceOfSupply}
-                            aria-label={t('billing.placeOfSupplyCode')}
-                            className="min-h-touch w-20 rounded-xl border border-gray-300 px-3 text-center font-semibold outline-none"
-                            onChange={(event) =>
-                              setPlaceOfSupplyCode(
-                                event.target.value.replace(/\D/g, '').slice(0, 2)
-                              )
-                            }
-                          />
-                        </label>
-                      )}
-                      {quoteError && (
-                        <p
-                          role="alert"
-                          className="rounded-lg bg-amber-50 p-2 text-xs text-amber-800"
-                        >
-                          {quoteError}
-                        </p>
-                      )}
-                      {marginPreview && (
-                        <details
-                          className="group rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2"
-                          aria-label={t('billing.marginPreview.title')}
-                        >
-                          <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-3">
-                            <span className="text-xs font-bold uppercase tracking-wide text-emerald-800">
-                              {t('billing.marginPreview.title')}
-                              {marginPreviewUpdating ? (
-                                <span className="ml-2 font-medium normal-case text-emerald-600">
-                                  {t('billing.marginPreview.updating')}
-                                </span>
-                              ) : null}
-                            </span>
-                            {marginPreview.available ? (
-                              <strong
-                                className={`text-base ${Number(marginPreview.estimatedProfit) < 0 ? 'text-red-700' : 'text-emerald-800'}`}
-                              >
-                                {formatCurrency(Number(marginPreview.estimatedProfit))}
-                              </strong>
-                            ) : (
-                              <span className="text-xs font-semibold text-amber-800">
-                                {t('billing.marginPreview.costNeeded')}
-                              </span>
-                            )}
-                          </summary>
-                          <div className="mt-2 border-t border-emerald-200 pt-2 text-xs text-emerald-800">
-                            <p>{t('billing.marginPreview.privateHint')}</p>
-                            <p>{t('billing.marginPreview.discountHint')}</p>
-                            {marginPreview.available ? (
-                              <>
-                                <p className="mt-1">
-                                  {t('billing.marginPreview.detail', {
-                                    cost: formatCurrency(Number(marginPreview.estimatedCost)),
-                                    margin: marginPreview.marginPercent.toFixed(1),
-                                  })}
-                                </p>
-                                {(marginPreview.partial ||
-                                  Number(marginPreview.missingCostItems ?? 0) > 0) && (
-                                  <p className="mt-1 text-amber-800">
-                                    {t('billing.marginPreview.partial', {
-                                      covered: marginPreview.coveredCostItems ?? 0,
-                                      total:
-                                        marginPreview.totalItems ??
-                                        Number(marginPreview.coveredCostItems ?? 0) +
-                                          Number(marginPreview.missingCostItems ?? 0),
-                                      count: marginPreview.missingCostItems ?? 0,
-                                    })}
-                                  </p>
-                                )}
-                              </>
-                            ) : (
-                              <p className="mt-1 text-amber-800">
-                                {t('billing.marginPreview.missingCost', {
-                                  count: marginPreview.missingCostItems,
-                                })}
-                              </p>
-                            )}
-                            {canEstimateDiscountRoom && (
-                              <div className="mt-2 grid gap-1">
-                                <label className="flex flex-wrap items-center justify-between gap-2">
-                                  <span>{t('billing.marginPreview.targetProfit')}</span>
-                                  <input
-                                    className="w-28 rounded border border-emerald-200 bg-transparent px-2 py-1"
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
-                                    inputMode="decimal"
-                                    value={targetProfit}
-                                    onChange={(event) => setTargetProfit(event.target.value)}
-                                  />
-                                </label>
-                                {discountRoom !== null && (
-                                  <p>
-                                    {t('billing.marginPreview.discountRoom', {
-                                      amount: formatCurrency(discountRoom),
-                                    })}
-                                  </p>
-                                )}
-                              </div>
-                            )}
-                            {Number(marginPreview.missingCostItems ?? 0) > 0 ||
-                            !marginPreview.available ? (
-                              <IonButton size="small" fill="clear" routerLink="/products">
-                                {t('billing.marginPreview.manageCosts')}
-                              </IonButton>
-                            ) : null}
-                          </div>
-                        </details>
-                      )}
-                      <div className="border-t border-gray-200 pt-3">
-                        {customerId && (
-                          <div className="mb-3 space-y-2 rounded-xl bg-sky-50 p-3">
-                            <div className="flex justify-between text-sm text-gray-700">
-                              <span>{customerBalanceLabel}</span>
-                              <strong>{customerBalanceDisplay}</strong>
-                            </div>
-                            <div className="flex justify-between text-sm text-gray-700">
-                              <span>{t('billing.todaysBill')}</span>
-                              <strong>{formatCurrency(displayedTotals.total)}</strong>
-                            </div>
-                            {previousCustomerBalance >= 0 && (
-                              <div className="flex justify-between border-t border-sky-200 pt-2 font-bold text-gray-900">
-                                <span>{t('billing.totalCustomerDue')}</span>
-                                <strong className="text-lg text-sky-700">
-                                  {customerBalanceLoading || customerBalanceError
-                                    ? customerBalanceDisplay
-                                    : formatCurrency(totalCustomerDue)}
-                                </strong>
-                              </div>
-                            )}
-                            {previousCustomerBalance < 0 && (
-                              <p className="border-t border-sky-200 pt-2 text-xs text-gray-600">
-                                {t('billing.advanceNotApplied')}
-                              </p>
-                            )}
-                          </div>
-                        )}
-                        <div className="flex items-end justify-between">
-                          <span className="font-bold text-gray-900">
-                            {t('billing.amountToCollect')}
-                          </span>
-                          <strong className="text-2xl text-sky-700">
-                            {formatCurrency(displayedTotals.total)}
-                          </strong>
-                        </div>
-                        {customerId && (
-                          <p className="mt-2 text-xs text-gray-600">
-                            {t('billing.currentBillPaymentOnly')}
-                          </p>
-                        )}
-                        {!customerId && (
-                          <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
-                            {t('billing.walkInFullPaymentOnly')}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="billing-payment-actions mt-4 grid grid-cols-2 gap-2">
-                      <IonButton
-                        color="success"
-                        className="min-h-touch"
-                        disabled={
-                          !deviceWrite ||
-                          !cartItems.length ||
-                          isBusy ||
-                          !checkoutQuoteReady ||
-                          stockConflict
-                        }
-                        onClick={() => handleCheckout('CASH')}
-                      >
-                        <IonIcon icon={cash} slot="start" />
-                        {t('billing.payCash')}
-                      </IonButton>
-                      <IonButton
-                        color="primary"
-                        className="min-h-touch"
-                        disabled={
-                          !deviceWrite ||
-                          !cartItems.length ||
-                          isBusy ||
-                          !checkoutQuoteReady ||
-                          stockConflict
-                        }
-                        onClick={() => handleCheckout('UPI')}
-                      >
-                        {t('payment.upi')}
-                      </IonButton>
-                      <IonButton
-                        fill="outline"
-                        className="min-h-touch"
-                        disabled={
-                          !deviceWrite ||
-                          !cartItems.length ||
-                          isBusy ||
-                          !checkoutQuoteReady ||
-                          stockConflict
-                        }
-                        onClick={() => handleCheckout()}
-                      >
-                        <IonIcon icon={card} slot="start" />
-                        {t('billing.otherPayment')}
-                      </IonButton>
-                      <IonButton
-                        fill="clear"
-                        className="min-h-touch"
-                        disabled={!deviceWrite || !cartItems.length || isBusy || stockConflict}
-                        onClick={handleSaveAsDraft}
-                      >
-                        <IonIcon icon={bookmark} slot="start" />
-                        {editInvoiceId ? t('billing.update') : t('billing.holdBill')}
-                      </IonButton>
-                      {renderKhataAction(false)}
-                    </div>
-                  </IonCardContent>
-                </IonCard>
-              </aside>
-            </div>
-          </main>
+          renderActiveBill()
         )}
 
-        {!completionInvoiceId && cartItems.length > 0 && (
-          <div className="fixed inset-x-0 bottom-14 z-20 border-t border-gray-200 bg-white/95 px-3 py-2 shadow-2xl backdrop-blur lg:hidden">
-            <div className="mx-auto flex max-w-2xl items-center gap-2">
-              <div className="min-w-0 flex-1">
-                <p className="text-xs text-gray-500">{t('billing.amountToCollect')}</p>
-                <p className="truncate text-xl font-black text-sky-700">
-                  {formatCurrency(displayedTotals.total)}
-                </p>
-              </div>
-              <IonButton
-                color="success"
-                disabled={!deviceWrite || isBusy || !checkoutQuoteReady || stockConflict}
-                onClick={() => handleCheckout('CASH')}
-              >
-                {t('billing.cash')}
-              </IonButton>
-              <IonButton
-                disabled={!deviceWrite || isBusy || !checkoutQuoteReady || stockConflict}
-                onClick={() => handleCheckout('UPI')}
-              >
-                {t('payment.upi')}
-              </IonButton>
-              <IonButton
-                fill="outline"
-                disabled={!deviceWrite || isBusy || !checkoutQuoteReady || stockConflict}
-                onClick={() => handleCheckout()}
-              >
-                <IonIcon icon={card} slot="icon-only" />
-              </IonButton>
-              {renderKhataAction(true)}
-            </div>
-          </div>
-        )}
+        {!completionInvoiceId && cartItems.length > 0 && renderMobileCheckout()}
 
         {pendingInvoiceId && (
           <PaymentModal
@@ -2718,93 +2898,11 @@ const BillingWorkspacePage: React.FC<{ onlineBill?: string }> = ({ onlineBill })
           />
         </IonModal>
 
-        <IonModal
-          isOpen={showCounterDialog}
-          backdropDismiss={false}
-          onDidDismiss={() => closeCounterDialog(null)}
-        >
-          <div className="mx-auto flex min-h-full w-full max-w-lg items-center px-4 py-8">
-            <section
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="counter-dialog-title"
-              className="dialog-surface w-full rounded-2xl p-5 shadow-xl"
-            >
-              <h2 id="counter-dialog-title" className="text-xl font-bold text-gray-900">
-                {t('billing.heldBills.counterTitle')}
-              </h2>
-              <p className="mt-1 text-sm text-gray-600">{t('billing.heldBills.counterHint')}</p>
-              <label className="mt-4 block text-sm font-semibold text-gray-700">
-                {t('billing.heldBills.counterPrompt')}
-                <input
-                  autoFocus
-                  aria-label={t('billing.heldBills.counterPrompt')}
-                  className="mt-2 min-h-touch w-full rounded-xl border border-gray-300 px-3 text-base outline-none focus:border-sky-500"
-                  maxLength={32}
-                  value={counterLabelDraft}
-                  onChange={(event) => setCounterLabelDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') saveCounterLabel();
-                  }}
-                />
-              </label>
-              <div className="mt-5 flex justify-end gap-2">
-                <IonButton fill="clear" onClick={() => closeCounterDialog(null)}>
-                  {t('common.cancel')}
-                </IonButton>
-                <IonButton onClick={saveCounterLabel}>{t('common.save')}</IonButton>
-              </div>
-            </section>
-          </div>
-        </IonModal>
+        {renderHoldCounterDialog()}
 
-        <IonModal
-          isOpen={Boolean(unknownBarcode)}
-          className="counter-resolution-modal"
-          aria-labelledby="unknown-barcode-title"
-          onDidDismiss={() => {
-            setUnknownBarcode(null);
-            resumeBarcodeQueue();
-          }}
-        >
-          <IonContent className="counter-resolution-content">
-            {unknownBarcode && (
-              <UnknownBarcodeResolution
-                key={unknownBarcode}
-                barcode={unknownBarcode}
-                canCreate={canCreateBarcodeProduct}
-                isCreating={creatingBarcodeProduct}
-                error={barcodeCreateError}
-                onCreate={createUnknownBarcodeProduct}
-                onDismiss={dismissUnknownBarcode}
-              />
-            )}
-          </IonContent>
-        </IonModal>
+        {renderUnknownBarcode()}
 
-        <IonModal
-          isOpen={showHeldBills}
-          className="held-bills-modal"
-          onDidDismiss={() => {
-            closeHeldBills();
-            heldBillsTriggerRef.current?.focus();
-          }}
-        >
-          {currentUser && (
-            <HeldBillsPanel
-              currentUser={currentUser}
-              counterLabel={counterLabel}
-              onRequestCounterLabel={requestCounterLabel}
-              onBeforeResume={canResumeHeldBill}
-              onResume={resumeHeldBill}
-              onReleased={handleReleasedHeldBill}
-              onClose={closeHeldBills}
-              focusBillId={focusedHeldBillId}
-              editingInvoiceId={editInvoiceId}
-              editingHasChanges={hasLocalHeldChanges}
-            />
-          )}
-        </IonModal>
+        {renderHeldBills()}
       </IonContent>
     </>
   );
@@ -2820,12 +2918,14 @@ export const BillingPage: React.FC = () => {
   if (location.pathname === ROUTES.BILLING)
     editId.current = new URLSearchParams(location.search).get('edit') || 'local';
   const vault = useBillingVault();
+  const sessionVersion = useAppSelector((state) => state.auth.sessionVersion);
+  const owner = `${user?.tenant?.id}:${user?.id}:${sessionVersion}`;
   const history = useHistory();
   const fallbackKey = new URLSearchParams(location.search).get('onlineBill');
   const onlineBill = fallbackKey && /^[0-9a-f-]{36}$/.test(fallbackKey) ? fallbackKey : undefined;
-  return (
-    <IonPage className="counter-billing-page">
-      {vault.scope && !vault.ready && !onlineBill ? (
+  const renderBillingWorkspace = () => {
+    if (vault.scope && !vault.ready && !onlineBill) {
+      return (
         <IonContent>
           <section className="offline-counter" role="status">
             {vault.error || t('offlineCounter.unlocking')}
@@ -2839,15 +2939,20 @@ export const BillingPage: React.FC = () => {
             {vault.error && <button onClick={vault.retry}>{t('common.retry')}</button>}
           </section>
         </IonContent>
-      ) : onlineBill ? (
-        <OnlineBillRecovery key={onlineBill} billKey={onlineBill}>
-          <BillingWorkspacePage key={onlineBill} onlineBill={onlineBill} />
+      );
+    }
+    if (onlineBill) {
+      return (
+        <OnlineBillRecovery key={owner + ':' + onlineBill} owner={owner} billKey={onlineBill}>
+          <BillingWorkspacePage onlineBill={onlineBill} />
         </OnlineBillRecovery>
-      ) : (
-        <BillingWorkspacePage
-          key={`${user?.tenant?.id}:${user?.id}:${editId.current}:${onlineBill ?? ''}`}
-        />
-      )}
-    </IonPage>
-  );
+      );
+    }
+    return (
+      <BillingWorkspacePage
+        key={`${user?.tenant?.id}:${user?.id}:${editId.current}:${onlineBill ?? ''}`}
+      />
+    );
+  };
+  return <IonPage className="counter-billing-page">{renderBillingWorkspace()}</IonPage>;
 };

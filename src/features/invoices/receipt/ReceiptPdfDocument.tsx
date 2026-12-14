@@ -167,13 +167,250 @@ export const ReceiptPdfDocument: React.FC<{
   registerReceiptFonts();
   const gst = receipt.mode === 'GST_TAX_INVOICE';
   const thermal = paperWidth !== undefined;
-  const pageSize =
-    paperWidth === '58mm'
-      ? { width: (58 / 25.4) * 72, height: 842 }
-      : paperWidth === '80mm'
-        ? { width: (80 / 25.4) * 72, height: 842 }
-        : 'A4';
+  let pageSize: 'A4' | { width: number; height: number };
+  if (paperWidth === '58mm') {
+    pageSize = { width: (58 / 25.4) * 72, height: 842 };
+  } else if (paperWidth === '80mm') {
+    pageSize = { width: (80 / 25.4) * 72, height: 842 };
+  } else {
+    pageSize = 'A4';
+  }
   const labels = { ...defaultReceiptLabels, ...receipt.labels };
+
+  const renderLetterhead = () => (
+    <View
+      style={[
+        styles.header,
+        thermal ? styles.thermalHeader : {},
+        receipt.branding.template === 'BRAND_CENTRE'
+          ? { flexDirection: 'column', alignItems: 'center' }
+          : {},
+      ]}
+    >
+      <View
+        style={[
+          styles.storeBlock,
+          thermal ? styles.thermalStoreBlock : {},
+          receipt.branding.template === 'BRAND_CENTRE'
+            ? { width: '100%', textAlign: 'center', alignItems: 'center' }
+            : {},
+          receipt.branding.template === 'LOGO_LEFT' && !thermal && receipt.branding.logoUrl
+            ? { paddingLeft: 62, minHeight: 60 }
+            : {},
+        ]}
+      >
+        {receipt.branding.logoUrl && (
+          <Image
+            src={receipt.branding.logoUrl}
+            style={[
+              styles.logo,
+              receipt.branding.template === 'LOGO_LEFT' && !thermal
+                ? { position: 'absolute', left: 0, top: 0, width: 50, height: 50 }
+                : {},
+            ]}
+          />
+        )}
+        <Text
+          style={[
+            styles.store,
+            receipt.branding.template === 'MODERN' ? { color: receipt.branding.brandColor } : {},
+            thermal ? styles.thermalStore : {},
+          ]}
+        >
+          {receipt.supplier.name}
+        </Text>
+        {receipt.supplier.address && <Text>{receipt.supplier.address}</Text>}
+        {receipt.supplier.phone && <Text>{receipt.supplier.phone}</Text>}
+        {gst && receipt.supplier.gstin && (
+          <Text>
+            {labels.gstin}: {receipt.supplier.gstin}
+          </Text>
+        )}
+      </View>
+      <View
+        style={[
+          styles.right,
+          thermal ? styles.thermalMetadata : {},
+          receipt.branding.template === 'BRAND_CENTRE'
+            ? { textAlign: 'center', alignItems: 'center' }
+            : {},
+        ]}
+      >
+        <Text style={[styles.title, thermal ? styles.thermalTitle : {}]}>{receipt.title}</Text>
+        <Text style={styles.metadata}>
+          {labels.invoice}: {receipt.invoiceNumber}
+        </Text>
+        <Text style={styles.metadata}>
+          {labels.date}: {displayDate(receipt.issuedAt)}
+        </Text>
+        {receipt.isLegacy && <Text>{labels.legacy}</Text>}
+      </View>
+    </View>
+  );
+
+  const renderCustomerDetails = () => (
+    <View style={[styles.party, thermal ? styles.thermalParty : {}]}>
+      <Text style={styles.sectionLabel}>{labels.customer}</Text>
+      {receipt.customer.kind === 'walk-in' ? (
+        <Text>{receipt.customer.label}</Text>
+      ) : (
+        <>
+          <Text>{receipt.customer.name}</Text>
+          {receipt.customer.address && <Text>{receipt.customer.address}</Text>}
+          {receipt.customer.phone && <Text>{receipt.customer.phone}</Text>}
+          {gst && receipt.customer.gstin && (
+            <Text>
+              {labels.gstin}: {receipt.customer.gstin}
+            </Text>
+          )}
+        </>
+      )}
+      {gst && receipt.placeOfSupply && (
+        <Text>
+          {labels.placeOfSupply}: {receipt.placeOfSupply.name ?? ''}
+          {receipt.placeOfSupply.stateCode ? ` (${receipt.placeOfSupply.stateCode})` : ''}
+        </Text>
+      )}
+    </View>
+  );
+
+  const renderThermalLines = () => (
+    <View>
+      <View style={[styles.row, styles.head, styles.thermalRow]}>
+        <Text style={{ width: '65%' }}>{labels.item}</Text>
+        <Text style={{ width: '35%', textAlign: 'right' }}>{labels.amount}</Text>
+      </View>
+      {receipt.items.map((item) => (
+        <View
+          key={item.key}
+          wrap={false}
+          style={[
+            styles.row,
+            styles.thermalRow,
+            { flexDirection: 'column' },
+            receipt.branding.template === 'DETAILED'
+              ? { borderBottomColor: '#94a3b8', backgroundColor: '#f8fafc' }
+              : {},
+          ]}
+        >
+          <Text style={{ fontWeight: 700, marginBottom: 2 }}>{item.name}</Text>
+          {item.sku && <Text style={styles.sku}>{item.sku}</Text>}
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 }}>
+            <Text style={{ width: '65%' }}>
+              {item.quantity}
+              {item.unitLabel || item.uqcCode ? ` ${item.unitLabel || item.uqcCode}` : ''} ×{' '}
+              {money(item.unitPrice)}
+            </Text>
+            <Text style={{ width: '35%', textAlign: 'right' }}>{money(item.lineTotal)}</Text>
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+
+  const renderInvoiceLines = () => (
+    <View>
+      <View style={[styles.row, styles.head, thermal ? styles.thermalRow : {}]}>
+        <Text style={[styles.item, thermal ? styles.thermalItem : {}]}>{labels.item}</Text>
+        {!thermal && gst && <Text style={[styles.cell, styles.hsn]}>{labels.hsn}</Text>}
+        <Text style={[styles.cell, thermal ? styles.thermalCell : {}]}>{labels.qty}</Text>
+        <Text style={[styles.cell, thermal ? styles.thermalCell : {}]}>{labels.rate}</Text>
+        {!thermal && gst && <Text style={styles.cell}>{labels.tax}</Text>}
+        <Text style={[styles.cell, thermal ? styles.thermalCell : {}]}>{labels.amount}</Text>
+      </View>
+      {receipt.items.map((item) => (
+        <View
+          style={[
+            styles.row,
+            thermal ? styles.thermalRow : {},
+            receipt.branding.template === 'DETAILED'
+              ? {
+                  borderBottomWidth: 1,
+                  borderBottomColor: '#94a3b8',
+                  backgroundColor: '#f8fafc',
+                }
+              : {},
+          ]}
+          key={item.key}
+          wrap={false}
+        >
+          <View style={[styles.item, thermal ? styles.thermalItem : {}]}>
+            <Text style={styles.itemName}>{item.name}</Text>
+            {item.sku && <Text style={styles.sku}>{item.sku}</Text>}
+          </View>
+          {!thermal && gst && <Text style={[styles.cell, styles.hsn]}>{item.hsnCode ?? '—'}</Text>}
+          <Text style={[styles.cell, thermal ? styles.thermalCell : {}]}>
+            {item.quantity}
+            {item.unitLabel || item.uqcCode ? ` ${item.unitLabel || item.uqcCode}` : ''}
+          </Text>
+          <Text style={[styles.cell, thermal ? styles.thermalCell : {}]}>
+            {money(item.unitPrice)}
+          </Text>
+          {!thermal && gst && <Text style={styles.cell}>{item.gstRate ?? '0.00'}%</Text>}
+          <Text style={[styles.cell, thermal ? styles.thermalCell : {}]}>
+            {money(item.lineTotal)}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+
+  const renderTotals = () => (
+    <View style={[styles.totals, thermal ? styles.thermalTotals : {}]} wrap={false}>
+      <View style={styles.totalRow}>
+        <Text>{labels.subtotal}</Text>
+        <Text>{money(receipt.totals.subtotal)}</Text>
+      </View>
+      {Number(receipt.totals.discount) > 0 && (
+        <View style={styles.totalRow}>
+          <Text>{labels.discount}</Text>
+          <Text>−{money(receipt.totals.discount)}</Text>
+        </View>
+      )}
+      {gst && (
+        <View style={styles.totalRow}>
+          <Text>{labels.gst}</Text>
+          <Text>{money(receipt.totals.gst)}</Text>
+        </View>
+      )}
+      <View style={[styles.totalRow, styles.grandTotal]}>
+        <Text>{labels.total}</Text>
+        <Text>{money(receipt.totals.total)}</Text>
+      </View>
+      {
+        <View style={[styles.totalRow, styles.savings]}>
+          <Text>
+            {labels.savings}
+            {receipt.totals.mrpSavings == null ? ` (${labels.savingsUnavailable})` : ''}
+          </Text>
+          <Text>{receipt.totals.mrpSavings == null ? '—' : money(receipt.totals.mrpSavings)}</Text>
+        </View>
+      }
+    </View>
+  );
+
+  const renderPaymentDetails = () => (
+    <View style={[styles.payment, thermal ? styles.thermalPayment : {}]} wrap={false}>
+      <Text style={styles.paymentStatus}>{receipt.payment.statusLabel}</Text>
+      <View style={styles.paymentRow}>
+        <Text>{labels.paid}</Text>
+        <Text>{money(receipt.payment.paid)}</Text>
+      </View>
+      <View style={styles.paymentRow}>
+        <Text>{labels.remaining}</Text>
+        <Text>{money(receipt.payment.remaining)}</Text>
+      </View>
+      {receipt.payment.modes.length > 0 && (
+        <View style={styles.paymentRow}>
+          <Text>{labels.paymentMode}</Text>
+          <Text>{receipt.payment.modes.join(', ')}</Text>
+        </View>
+      )}
+      <Text style={styles.paymentMuted}>
+        {labels.paymentAsOf}: {displayDate(receipt.payment.asOf)}
+      </Text>
+    </View>
+  );
 
   return (
     <Document title={`${receipt.title} ${receipt.invoiceNumber}`} author={receipt.supplier.name}>
@@ -203,239 +440,15 @@ export const ReceiptPdfDocument: React.FC<{
         {receipt.cancellationMarker && (
           <Text style={styles.cancellation}>{receipt.cancellationMarker}</Text>
         )}
-        <View
-          style={[
-            styles.header,
-            thermal ? styles.thermalHeader : {},
-            receipt.branding.template === 'BRAND_CENTRE'
-              ? { flexDirection: 'column', alignItems: 'center' }
-              : {},
-          ]}
-        >
-          <View
-            style={[
-              styles.storeBlock,
-              thermal ? styles.thermalStoreBlock : {},
-              receipt.branding.template === 'BRAND_CENTRE'
-                ? { width: '100%', textAlign: 'center', alignItems: 'center' }
-                : {},
-              receipt.branding.template === 'LOGO_LEFT' && !thermal && receipt.branding.logoUrl
-                ? { paddingLeft: 62, minHeight: 60 }
-                : {},
-            ]}
-          >
-            {receipt.branding.logoUrl && (
-              <Image
-                src={receipt.branding.logoUrl}
-                style={[
-                  styles.logo,
-                  receipt.branding.template === 'LOGO_LEFT' && !thermal
-                    ? { position: 'absolute', left: 0, top: 0, width: 50, height: 50 }
-                    : {},
-                ]}
-              />
-            )}
-            <Text
-              style={[
-                styles.store,
-                receipt.branding.template === 'MODERN'
-                  ? { color: receipt.branding.brandColor }
-                  : {},
-                thermal ? styles.thermalStore : {},
-              ]}
-            >
-              {receipt.supplier.name}
-            </Text>
-            {receipt.supplier.address && <Text>{receipt.supplier.address}</Text>}
-            {receipt.supplier.phone && <Text>{receipt.supplier.phone}</Text>}
-            {gst && receipt.supplier.gstin && (
-              <Text>
-                {labels.gstin}: {receipt.supplier.gstin}
-              </Text>
-            )}
-          </View>
-          <View
-            style={[
-              styles.right,
-              thermal ? styles.thermalMetadata : {},
-              receipt.branding.template === 'BRAND_CENTRE'
-                ? { textAlign: 'center', alignItems: 'center' }
-                : {},
-            ]}
-          >
-            <Text style={[styles.title, thermal ? styles.thermalTitle : {}]}>{receipt.title}</Text>
-            <Text style={styles.metadata}>
-              {labels.invoice}: {receipt.invoiceNumber}
-            </Text>
-            <Text style={styles.metadata}>
-              {labels.date}: {displayDate(receipt.issuedAt)}
-            </Text>
-            {receipt.isLegacy && <Text>{labels.legacy}</Text>}
-          </View>
-        </View>
+        {renderLetterhead()}
 
-        <View style={[styles.party, thermal ? styles.thermalParty : {}]}>
-          <Text style={styles.sectionLabel}>{labels.customer}</Text>
-          {receipt.customer.kind === 'walk-in' ? (
-            <Text>{receipt.customer.label}</Text>
-          ) : (
-            <>
-              <Text>{receipt.customer.name}</Text>
-              {receipt.customer.address && <Text>{receipt.customer.address}</Text>}
-              {receipt.customer.phone && <Text>{receipt.customer.phone}</Text>}
-              {gst && receipt.customer.gstin && (
-                <Text>
-                  {labels.gstin}: {receipt.customer.gstin}
-                </Text>
-              )}
-            </>
-          )}
-          {gst && receipt.placeOfSupply && (
-            <Text>
-              {labels.placeOfSupply}: {receipt.placeOfSupply.name ?? ''}
-              {receipt.placeOfSupply.stateCode ? ` (${receipt.placeOfSupply.stateCode})` : ''}
-            </Text>
-          )}
-        </View>
+        {renderCustomerDetails()}
 
-        {paperWidth === '58mm' ? (
-          <View>
-            <View style={[styles.row, styles.head, styles.thermalRow]}>
-              <Text style={{ width: '65%' }}>{labels.item}</Text>
-              <Text style={{ width: '35%', textAlign: 'right' }}>{labels.amount}</Text>
-            </View>
-            {receipt.items.map((item) => (
-              <View
-                key={item.key}
-                wrap={false}
-                style={[
-                  styles.row,
-                  styles.thermalRow,
-                  { flexDirection: 'column' },
-                  receipt.branding.template === 'DETAILED'
-                    ? { borderBottomColor: '#94a3b8', backgroundColor: '#f8fafc' }
-                    : {},
-                ]}
-              >
-                <Text style={{ fontWeight: 700, marginBottom: 2 }}>{item.name}</Text>
-                {item.sku && <Text style={styles.sku}>{item.sku}</Text>}
-                <View
-                  style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 }}
-                >
-                  <Text style={{ width: '65%' }}>
-                    {item.quantity}
-                    {item.unitLabel || item.uqcCode
-                      ? ` ${item.unitLabel || item.uqcCode}`
-                      : ''} × {money(item.unitPrice)}
-                  </Text>
-                  <Text style={{ width: '35%', textAlign: 'right' }}>{money(item.lineTotal)}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        ) : (
-          <View>
-            <View style={[styles.row, styles.head, thermal ? styles.thermalRow : {}]}>
-              <Text style={[styles.item, thermal ? styles.thermalItem : {}]}>{labels.item}</Text>
-              {!thermal && gst && <Text style={[styles.cell, styles.hsn]}>{labels.hsn}</Text>}
-              <Text style={[styles.cell, thermal ? styles.thermalCell : {}]}>{labels.qty}</Text>
-              <Text style={[styles.cell, thermal ? styles.thermalCell : {}]}>{labels.rate}</Text>
-              {!thermal && gst && <Text style={styles.cell}>{labels.tax}</Text>}
-              <Text style={[styles.cell, thermal ? styles.thermalCell : {}]}>{labels.amount}</Text>
-            </View>
-            {receipt.items.map((item) => (
-              <View
-                style={[
-                  styles.row,
-                  thermal ? styles.thermalRow : {},
-                  receipt.branding.template === 'DETAILED'
-                    ? {
-                        borderBottomWidth: 1,
-                        borderBottomColor: '#94a3b8',
-                        backgroundColor: '#f8fafc',
-                      }
-                    : {},
-                ]}
-                key={item.key}
-                wrap={false}
-              >
-                <View style={[styles.item, thermal ? styles.thermalItem : {}]}>
-                  <Text style={styles.itemName}>{item.name}</Text>
-                  {item.sku && <Text style={styles.sku}>{item.sku}</Text>}
-                </View>
-                {!thermal && gst && (
-                  <Text style={[styles.cell, styles.hsn]}>{item.hsnCode ?? '—'}</Text>
-                )}
-                <Text style={[styles.cell, thermal ? styles.thermalCell : {}]}>
-                  {item.quantity}
-                  {item.unitLabel || item.uqcCode ? ` ${item.unitLabel || item.uqcCode}` : ''}
-                </Text>
-                <Text style={[styles.cell, thermal ? styles.thermalCell : {}]}>
-                  {money(item.unitPrice)}
-                </Text>
-                {!thermal && gst && <Text style={styles.cell}>{item.gstRate ?? '0.00'}%</Text>}
-                <Text style={[styles.cell, thermal ? styles.thermalCell : {}]}>
-                  {money(item.lineTotal)}
-                </Text>
-              </View>
-            ))}
-          </View>
-        )}
+        {paperWidth === '58mm' ? renderThermalLines() : renderInvoiceLines()}
 
-        <View style={[styles.totals, thermal ? styles.thermalTotals : {}]} wrap={false}>
-          <View style={styles.totalRow}>
-            <Text>{labels.subtotal}</Text>
-            <Text>{money(receipt.totals.subtotal)}</Text>
-          </View>
-          {Number(receipt.totals.discount) > 0 && (
-            <View style={styles.totalRow}>
-              <Text>{labels.discount}</Text>
-              <Text>−{money(receipt.totals.discount)}</Text>
-            </View>
-          )}
-          {gst && (
-            <View style={styles.totalRow}>
-              <Text>{labels.gst}</Text>
-              <Text>{money(receipt.totals.gst)}</Text>
-            </View>
-          )}
-          <View style={[styles.totalRow, styles.grandTotal]}>
-            <Text>{labels.total}</Text>
-            <Text>{money(receipt.totals.total)}</Text>
-          </View>
-          {
-            <View style={[styles.totalRow, styles.savings]}>
-              <Text>
-                {labels.savings}
-                {receipt.totals.mrpSavings == null ? ` (${labels.savingsUnavailable})` : ''}
-              </Text>
-              <Text>
-                {receipt.totals.mrpSavings == null ? '—' : money(receipt.totals.mrpSavings)}
-              </Text>
-            </View>
-          }
-        </View>
+        {renderTotals()}
 
-        <View style={[styles.payment, thermal ? styles.thermalPayment : {}]} wrap={false}>
-          <Text style={styles.paymentStatus}>{receipt.payment.statusLabel}</Text>
-          <View style={styles.paymentRow}>
-            <Text>{labels.paid}</Text>
-            <Text>{money(receipt.payment.paid)}</Text>
-          </View>
-          <View style={styles.paymentRow}>
-            <Text>{labels.remaining}</Text>
-            <Text>{money(receipt.payment.remaining)}</Text>
-          </View>
-          {receipt.payment.modes.length > 0 && (
-            <View style={styles.paymentRow}>
-              <Text>{labels.paymentMode}</Text>
-              <Text>{receipt.payment.modes.join(', ')}</Text>
-            </View>
-          )}
-          <Text style={styles.paymentMuted}>
-            {labels.paymentAsOf}: {displayDate(receipt.payment.asOf)}
-          </Text>
-        </View>
+        {renderPaymentDetails()}
 
         {(receipt.footer || (gst && receipt.supplier.signatory)) && (
           <View style={[styles.footer, thermal ? styles.thermalFooter : {}]} fixed>

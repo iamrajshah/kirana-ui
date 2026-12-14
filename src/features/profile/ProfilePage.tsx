@@ -212,15 +212,16 @@ export const ProfilePage: React.FC<{ shopSettings?: boolean }> = ({ shopSettings
                     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
                     event.preventDefault();
                     const index = settingsSections.findIndex((item) => item.id === section.id);
-                    const next =
-                      event.key === 'Home'
-                        ? 0
-                        : event.key === 'End'
-                          ? settingsSections.length - 1
-                          : (index +
-                              (event.key === 'ArrowRight' ? 1 : -1) +
-                              settingsSections.length) %
-                            settingsSections.length;
+                    let next: number;
+                    if (event.key === 'Home') {
+                      next = 0;
+                    } else if (event.key === 'End') {
+                      next = settingsSections.length - 1;
+                    } else {
+                      next =
+                        (index + (event.key === 'ArrowRight' ? 1 : -1) + settingsSections.length) %
+                        settingsSections.length;
+                    }
                     setSettingsSection(settingsSections[next].id);
                     document.getElementById(`settings-tab-${settingsSections[next].id}`)?.focus();
                   }}

@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { billingStorage, lockCounterVault, seal, unlockCounterVault, unseal } from './counterVault';
+import {
+  billingStorage,
+  lockCounterVault,
+  vaultReady,
+  seal,
+  unlockCounterVault,
+  unseal,
+} from './counterVault';
 
 const scope = '12/7/browser';
 async function unlock(id = scope) {
@@ -59,4 +66,53 @@ describe('shared web counter encryption', () => {
     lockCounterVault();
     expect(() => unseal(scope, 'journal', a)).toThrow();
   });
+});
+
+it.each([
+  [{ ok: false }, 'Connect and sign in'],
+  [{ ok: true, json: async () => ({ scope: 'other', key: 'AAAA' }) }, 'Invalid billing key'],
+  [{ ok: true, json: async () => ({ scope, key: 'AAAA' }) }, 'Billing session changed'],
+])('preserves unmodified drafts after an unsuccessful vault unlock', async (response, message) => {
+  const draft = 'kirana:bill-workspaces:v1:12:7';
+  localStorage.setItem(draft, 'draft contents');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => response)
+  );
+  await expect(unlockCounterVault(scope, 'qa')).rejects.toThrow(String(message));
+  expect(vaultReady(scope)).toBe(false);
+  expect(localStorage.getItem(draft)).toBe('draft contents');
+});
+it('coalesces simultaneous unlocks for the same cashier and keeps a different cashier’s pending payment intact', async () => {
+  const pending = 'kirana_billing_pending_checkout';
+  const foreign = JSON.stringify({ tenantId: '12', userId: '8', payable: 1500 });
+  localStorage.setItem(pending, foreign);
+  const key = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))));
+  const network = vi.fn(async () => ({ ok: true, json: async () => ({ scope, key }) }));
+  vi.stubGlobal('fetch', network);
+  await Promise.all([unlockCounterVault(scope, 'qa'), unlockCounterVault(scope, 'qa')]);
+  await unlockCounterVault(scope, 'qa');
+  expect(network).toHaveBeenCalledTimes(1);
+  expect(vaultReady(scope)).toBe(true);
+  expect(localStorage.getItem(pending)).toBe(foreign);
+  expect(billingStorage.getItem(pending)).toBeNull();
+  billingStorage.setItem('working', 'kept');
+  expect(billingStorage.getItem('working')).toBe('kept');
+  billingStorage.removeItem('working');
+  expect(billingStorage.getItem('working')).toBeNull();
+});
+it('retains both versions when a legacy draft conflicts with the secure workspace', async () => {
+  const draft = 'kirana:bill-workspaces:v1:12:7';
+  await unlock();
+  billingStorage.setItem(draft, 'sealed draft');
+  localStorage.setItem(draft, 'different draft');
+  lockCounterVault();
+  // Reuse the mocked server key for this cashier.
+  await expect(unlockCounterVault(scope, 'qa')).rejects.toThrow(
+    'Two saved bills need reconciliation'
+  );
+  expect(localStorage.getItem(draft)).toBe('different draft');
+  localStorage.removeItem(draft);
+  await unlockCounterVault(scope, 'qa');
+  expect(billingStorage.getItem(draft)).toBe('sealed draft');
 });

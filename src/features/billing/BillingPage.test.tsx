@@ -1,10 +1,50 @@
-vi.mock('../offline/CounterReceipt', () => ({ CounterReceipt: () => null }));
-vi.mock('../offline/printReceipt', () => ({ printReceipt: vi.fn() }));
-vi.mock('../offline/counterSync', () => ({ useBillingVault: () => ({ scope: '' }), useCounterKey: () => '' }));
-vi.mock('../offline/useOfflineBilling', () => ({ useOfflineBilling: () => ({ owner:'', active:false }) }));
+import type { Entry, Journal, Snapshot } from '../offline/counterJournal';
+import { ChangedReceipt } from '../offline/useOfflineBilling';
+const counter = vi.hoisted(() => ({
+  vault: { scope: '', ready: true, error: '', retry: vi.fn() },
+  journal: undefined as Journal | undefined,
+  active: false,
+  disconnected: false,
+  issue: vi.fn(),
+  print: vi.fn(),
+  read: vi.fn(),
+  begin: vi.fn(),
+  end: vi.fn(),
+}));
+// This page suite starts after the outcome lookup confirms a fresh online bill.
+// OnlineBillRecovery.test.tsx covers the HTTP lookup, retry and issued-invoice cases.
+vi.mock('./OnlineBillRecovery', () => ({
+  OnlineBillRecovery: ({ children }: React.PropsWithChildren) => children,
+}));
+vi.mock('../offline/CounterReceipt', () => ({
+  CounterReceipt: ({ s, e }: { s: Snapshot; e: Entry }) => <p>{s.numbers[e.seq - 1]}</p>,
+}));
+vi.mock('../offline/printReceipt', () => ({
+  printReceipt: (...args: unknown[]) => counter.print(...args),
+}));
+vi.mock('../offline/counterSync', () => ({
+  useBillingVault: () => counter.vault,
+  useCounterKey: () => '',
+  beginOnlineHandoff: (...args: unknown[]) => counter.begin(...args),
+  endOnlineHandoff: (...args: unknown[]) => counter.end(...args),
+}));
+vi.mock('../offline/counterJournal', async (original) => ({
+  ...(await original<typeof import('../offline/counterJournal')>()),
+  readJournal: (...args: unknown[]) => counter.read(...args),
+}));
+vi.mock('../offline/useOfflineBilling', async (original) => ({
+  ...(await original<typeof import('../offline/useOfflineBilling')>()),
+  useOfflineBilling: () => ({
+    owner: counter.journal?.id ?? '',
+    active: counter.active,
+    disconnected: counter.disconnected,
+    j: counter.journal,
+  }),
+  issueDraft: (...args: unknown[]) => counter.issue(...args),
+}));
 vi.mock('../offline/counterVault', () => ({ billingStorage: localStorage }));
 import React, { type ButtonHTMLAttributes, type PropsWithChildren, type ReactNode } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BillingPage } from './BillingPage';
 
@@ -320,8 +360,13 @@ vi.mock('@ionic/react', () => {
     IonItem,
     IonIcon: () => null,
     IonPage: Container,
+    IonTitle: Container,
+    IonHeader: Container,
+    IonToolbar: Container,
     IonContent: ({ children, onIonScroll }: PropsWithChildren<{ onIonScroll?: () => void }>) => (
-      <div data-testid="billing-scroll" onScroll={onIonScroll}>{children}</div>
+      <div data-testid="billing-scroll" onScroll={onIonScroll}>
+        {children}
+      </div>
     ),
     IonCard: Container,
     IonCardContent: Container,
@@ -343,6 +388,10 @@ vi.mock('@ionic/react', () => {
 });
 
 beforeEach(() => {
+  counter.vault = { scope: '', ready: true, error: '', retry: vi.fn() };
+  counter.journal = undefined;
+  counter.active = false;
+  counter.disconnected = false;
   vi.clearAllMocks();
   mocks.quoteTrigger.mockImplementation((payload: unknown) => ({
     unwrap: () => mocks.quoteInvoice(payload),
@@ -790,7 +839,7 @@ describe('BillingPage', () => {
 
     it('asks for the counter inside the app before holding a new bill', async () => {
       mocks.search = '';
-      let resolveHold: (value: { data: { id: string; version: number } }) => void = () => undefined;
+      let resolveHold!: (value: { data: { id: string; version: number } }) => void;
       mocks.createInvoice.mockReturnValueOnce(
         new Promise((resolve) => {
           resolveHold = resolve;
@@ -885,7 +934,10 @@ describe('BillingPage', () => {
 
       expect(await screen.findByRole('alert')).toBeTruthy();
       expect(screen.getByText('Rice')).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'billing.heldBills.reload' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'billing.heldBills.reload' }));
+      await waitFor(() => expect(mocks.refetchInvoice).toHaveBeenCalled());
+      expect(mocks.finalizeInvoice).not.toHaveBeenCalled();
+      expect(mocks.createPayment).not.toHaveBeenCalled();
     });
 
     it('keeps an updated held bill open so its active lease is not abandoned', async () => {
@@ -907,7 +959,7 @@ describe('BillingPage', () => {
     });
 
     it('ignores a stale heartbeat conflict after the local save advances the bill version', async () => {
-      let rejectRenewal: (reason: unknown) => void = () => undefined;
+      let rejectRenewal!: (reason: unknown) => void;
       mocks.renewHeldBill.mockReturnValueOnce(
         new Promise((_resolve, reject) => {
           rejectRenewal = reject;
@@ -1016,6 +1068,51 @@ describe('BillingPage', () => {
       expect(price.getAttribute('aria-invalid')).toBe('true');
     });
 
+    it('keeps an unknown scan editable after a catalogue failure and never sells stock that was not received', async () => {
+      mocks.user = { id: '7', name: 'Rajesh', roles: ['OWNER'], tenant: { id: '1' } };
+      mocks.scanBarcode.mockResolvedValueOnce({ success: true, found: false });
+      mocks.createProductFromBarcode
+        .mockResolvedValueOnce({ data: { variant: {}, product: {} } })
+        .mockResolvedValueOnce({
+          data: {
+            product: { name: 'Spice' },
+            variant: { id: 'spice' },
+            inventory: { quantity: 0 },
+          },
+        });
+      render(<BillingPage />);
+      await screen.findByText('Rice');
+      fireEvent.click(screen.getByRole('button', { name: 'billing.scanBarcode' }));
+      fireEvent.click(screen.getByRole('button', { name: 'camera scan' }));
+      const name = await screen.findByLabelText('billing.unknownBarcode.productName');
+      fireEvent.change(name, { target: { value: ' Spice ' } });
+      fireEvent.change(screen.getByLabelText('billing.unknownBarcode.sellingPrice'), {
+        target: { value: '21.25' },
+      });
+      const cost = screen.getByLabelText('products.purchaseCostLabel');
+      const mrp = screen.getByLabelText('products.mrpPriceLabel');
+      const save = screen.getByRole('button', { name: 'billing.unknownBarcode.createAndAdd' });
+      fireEvent.change(cost, { target: { value: '-1' } });
+      fireEvent.change(mrp, { target: { value: '20' } });
+      fireEvent.submit(save.closest('form')!);
+      expect(cost.getAttribute('aria-invalid')).toBe('true');
+      expect(mrp.getAttribute('aria-invalid')).toBe('true');
+      expect(mocks.createProductFromBarcode).not.toHaveBeenCalled();
+      fireEvent.change(cost, { target: { value: '15.25' } });
+      fireEvent.change(mrp, { target: { value: '24' } });
+      fireEvent.click(save);
+      await waitFor(() => expect(mocks.notifyError).toHaveBeenCalled());
+      expect((name as HTMLInputElement).value.trim()).toBe('Spice');
+      fireEvent.click(save);
+      await waitFor(() =>
+        expect(mocks.notifySuccess).toHaveBeenCalledWith('billing.unknownBarcode.createdOutOfStock')
+      );
+      expect(mocks.createProductFromBarcode).toHaveBeenCalledTimes(2);
+      expect(screen.queryByLabelText('billing.unknownBarcode.productName')).toBeNull();
+      expect(screen.getByText('Rice')).toBeTruthy();
+      expect(screen.queryByText('Spice')).toBeNull();
+    });
+
     it('lets an owner save an unknown product and adds it to the current bill', async () => {
       mocks.user = { id: '7', name: 'Rajesh', roles: ['OWNER'], tenant: { id: '1' } };
       mocks.scanBarcode.mockResolvedValueOnce({ success: true, found: false });
@@ -1083,7 +1180,7 @@ describe('BillingPage', () => {
     });
 
     it('pauses for an unknown code without discarding the remaining queued product', async () => {
-      let resolveFirst: (value: { success: boolean; found: boolean }) => void = () => undefined;
+      let resolveFirst!: (value: { success: boolean; found: boolean }) => void;
       mocks.scanBarcode.mockReturnValueOnce(
         new Promise((resolve) => {
           resolveFirst = resolve;
@@ -1144,7 +1241,7 @@ describe('BillingPage', () => {
     });
 
     it('queues rapid scans and prevents checkout until all lookups finish', async () => {
-      let resolveFirstLookup: (value: typeof matchedBarcode) => void = () => undefined;
+      let resolveFirstLookup!: (value: typeof matchedBarcode) => void;
       const firstLookup = new Promise<typeof matchedBarcode>((resolve) => {
         resolveFirstLookup = resolve;
       });
@@ -1190,7 +1287,7 @@ describe('BillingPage', () => {
     });
 
     it('continues with the next queued scan when the first lookup fails', async () => {
-      let rejectFirstLookup: (reason?: unknown) => void = () => undefined;
+      let rejectFirstLookup!: (reason?: unknown) => void;
       const firstLookup = new Promise<never>((_resolve, reject) => {
         rejectFirstLookup = reject;
       });
@@ -1406,6 +1503,28 @@ describe('BillingPage', () => {
       expect(mocks.createPayment).not.toHaveBeenCalled();
     });
 
+    it('opens the previous bill and starts a clean counter sale without issuing another invoice', async () => {
+      localStorage.setItem(
+        'kirana_billing_completion_invoice',
+        JSON.stringify({
+          version: 1,
+          invoiceId: '42',
+          userId: '7',
+          tenantId: '1',
+        })
+      );
+      mocks.search = '';
+      render(<BillingPage />);
+      fireEvent.click(screen.getByRole('button', { name: 'billing.completion.viewBill' }));
+      expect(mocks.historyPush).toHaveBeenCalledWith('/invoices/42');
+      fireEvent.click(screen.getByRole('button', { name: 'billing.completion.newSale' }));
+      await waitFor(() => expect(screen.queryByText('billing.completion.title')).toBeNull());
+      expect(localStorage.getItem('kirana_billing_completion_invoice')).toBeNull();
+      expect(mocks.historyReplace).toHaveBeenCalledWith('/billing');
+      expect(mocks.createInvoice).not.toHaveBeenCalled();
+      expect(mocks.createPayment).not.toHaveBeenCalled();
+    });
+
     it.each(['PAID', 'CANCELLED'])(
       'discards a recovered checkout confirmed %s without another financial write',
       async (status) => {
@@ -1570,6 +1689,50 @@ describe('BillingPage', () => {
         expect(saved.splitTenders).toEqual(splitTenders);
         expect(mocks.getInvoiceForSplitRecovery).not.toHaveBeenCalled();
         expect(screen.getByLabelText('payment-recovery')).toBeTruthy();
+      }
+    );
+
+    it.each([503, 404])(
+      'handles a second HTTP %s while reconciling a declined split',
+      async (refreshStatus) => {
+        mocks.search = '';
+        const splitTenders = [
+          { payment_mode: 'CASH', amount: 75 },
+          { payment_mode: 'UPI', amount: 25 },
+        ];
+        const storage = 'kirana_billing_pending_checkout';
+        localStorage.setItem(
+          storage,
+          JSON.stringify({
+            version: 1,
+            invoiceId: '42',
+            payable: 100,
+            previousBalance: 0,
+            customerId: null,
+            paymentIdempotencyKey: 'original-recovery-key',
+            splitTenders,
+            userId: '7',
+            tenantId: '1',
+          })
+        );
+        mocks.createSplitPayment.mockRejectedValueOnce({ status: 409 });
+        mocks.getInvoiceForSplitRecovery.mockRejectedValueOnce({ status: refreshStatus });
+        render(<BillingPage />);
+        fireEvent.click(screen.getByRole('button', { name: 'retry split payment' }));
+        await waitFor(() => expect(mocks.notifyError).toHaveBeenCalled());
+        const saved = JSON.parse(localStorage.getItem(storage) || '{}');
+        if (refreshStatus === 503) {
+          expect(saved).toMatchObject({
+            paymentIdempotencyKey: 'original-recovery-key',
+            splitTenders,
+          });
+        } else {
+          expect(saved.paymentIdempotencyKey).not.toBe('original-recovery-key');
+          expect(saved.splitTenders).toBeUndefined();
+        }
+        expect(mocks.createSplitPayment).toHaveBeenCalledOnce();
+        expect(mocks.createPayment).not.toHaveBeenCalled();
+        expect(mocks.createInvoice).not.toHaveBeenCalled();
       }
     );
 
@@ -1798,5 +1961,495 @@ it('opens a bounded product list with Space and selects the highlighted product 
   fireEvent.keyDown(search, { key: 'Enter' });
   expect(await screen.findByRole('spinbutton', { name: 'billing.quantityFor Milk' })).toBeTruthy();
   expect(screen.queryByRole('spinbutton', { name: 'billing.quantityFor Sugar' })).toBeNull();
+  expect(mocks.createInvoice).not.toHaveBeenCalled();
+});
+
+function openPreparedRegister(disconnected = true) {
+  mocks.search = '';
+  const snapshot: Snapshot = {
+    id: 'allowance-1',
+    prepared: Date.now(),
+    expires: Date.now() + 600000,
+    seller: { supplier_name: 'Local store' },
+    mode: 'SIMPLE_RECEIPT',
+    numbers: ['OFF-101', 'OFF-102'],
+    products: [
+      {
+        id: '101',
+        name: 'Offline lentils',
+        sku: 'LENTIL-1',
+        barcodes: ['8907777777777'],
+        price: 2500,
+        mrp: 3000,
+        gst: 0,
+        hsn: null,
+        unit: null,
+        quantity: 2,
+      },
+    ],
+    customers: [
+      {
+        id: '9',
+        name: 'Fixture customer',
+        phone: '9000000000',
+        balance: 1000,
+        state_code: null,
+        gstin: null,
+      },
+    ],
+    debts: [],
+  };
+  const entry: Entry = {
+    seq: 1,
+    at: Date.now(),
+    intent: 'fixture',
+    customer: null,
+    lines: [{ id: '101', quantity: 1 }],
+    total: 2500,
+    cash: 2500,
+    collectInvoice: null,
+  };
+  counter.journal = { id: 'owner/fixture', acknowledged: 0, entries: [], snapshot };
+  counter.active = true;
+  counter.disconnected = disconnected;
+  counter.issue.mockResolvedValue({ s: snapshot, e: entry });
+  counter.read.mockResolvedValue(counter.journal);
+  render(<BillingPage />);
+  return { s: snapshot, e: entry };
+}
+function scanRegisterCode(value = '8907777777777') {
+  const field = screen.getByRole('textbox', { name: 'foundation.barcode.barcode' });
+  fireEvent.change(field, { target: { value } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+}
+it('scans against reserved stock, blocks electronic checkout and prints an offline receipt without contacting payments', async () => {
+  const receipt = openPreparedRegister();
+  scanRegisterCode();
+  expect(await screen.findByText('Offline lentils')).toBeTruthy();
+  expect(mocks.scanBarcode).not.toHaveBeenCalled();
+  fireEvent.click(
+    within(screen.getByRole('complementary')).getByRole('button', { name: 'payment.upi' })
+  );
+  await waitFor(() =>
+    expect(mocks.notifyError).toHaveBeenCalledWith('billing.failedToCreateInvoice')
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'billing.payCash' }));
+  expect(await screen.findByText('OFF-101')).toBeTruthy();
+  expect(counter.issue).toHaveBeenCalledWith(
+    'owner/fixture',
+    'allowance-1',
+    expect.any(String),
+    expect.objectContaining({
+      customer: null,
+      tender: 'cash',
+      items: [expect.objectContaining({ variant_id: '101', quantity: 1 })],
+    })
+  );
+  fireEvent.click(screen.getByText('offlineCounter.print'));
+  expect(counter.print).toHaveBeenCalledWith(receipt.s, receipt.e);
+  fireEvent.click(screen.getByText('offlineCounter.close'));
+  expect(screen.queryByText('OFF-101')).toBeNull();
+  expect(mocks.createInvoice).not.toHaveBeenCalled();
+  expect(mocks.createPayment).not.toHaveBeenCalled();
+});
+it('rejects an unknown local barcode and never sells above the device allowance', async () => {
+  openPreparedRegister();
+  scanRegisterCode('9001234561234');
+  await waitFor(() =>
+    expect(mocks.notifyError).toHaveBeenCalledWith('billing.barcodeLookupFailed')
+  );
+  scanRegisterCode();
+  scanRegisterCode();
+  scanRegisterCode();
+  await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledWith('offlineCounter.stockLimit'));
+  expect(screen.getByDisplayValue('2')).toBeTruthy();
+  expect(mocks.scanBarcode).not.toHaveBeenCalled();
+});
+it('keeps a changed offline bill and requires an explicit new intent after presenting its earlier receipt', async () => {
+  const receipt = openPreparedRegister();
+  scanRegisterCode();
+  await screen.findByText('Offline lentils');
+  counter.issue.mockRejectedValueOnce(new ChangedReceipt(receipt));
+  fireEvent.click(screen.getByRole('button', { name: 'billing.payCash' }));
+  expect(await screen.findByText('OFF-101')).toBeTruthy();
+  const firstKey = counter.issue.mock.calls[0][2];
+  fireEvent.click(screen.getByRole('button', { name: 'offlineCounter.newIntent' }));
+  expect(screen.queryByText('OFF-101')).toBeNull();
+  expect(screen.getByText('Offline lentils')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'billing.payCash' }));
+  await screen.findByText('OFF-101');
+  expect(counter.issue.mock.calls[1][2]).not.toBe(firstKey);
+  expect(mocks.createInvoice).not.toHaveBeenCalled();
+});
+
+async function attachPreparedCustomer() {
+  fireEvent.click(screen.getByRole('button', { name: 'billing.attachCustomer' }));
+  const search = screen.getByRole('textbox', { name: 'billing.searchCustomerPlaceholder' });
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  await screen.findByText('Fixture customer');
+  fireEvent.keyDown(search, { key: 'Enter' });
+  await screen.findByRole('heading', { name: /Fixture customer/ });
+}
+it('records a named offline Khata bill against the prepared customer without a cash allocation', async () => {
+  openPreparedRegister();
+  scanRegisterCode();
+  await screen.findByText('Offline lentils');
+  await attachPreparedCustomer();
+  fireEvent.click(screen.getByRole('button', { name: 'billing.payLater' }));
+  expect(await screen.findByText('OFF-101')).toBeTruthy();
+  expect(counter.issue).toHaveBeenCalledWith(
+    'owner/fixture',
+    'allowance-1',
+    expect.any(String),
+    expect.objectContaining({ customer: '9', tender: 'credit' })
+  );
+  expect(mocks.searchCustomers).not.toHaveBeenCalled();
+  expect(mocks.createPayment).not.toHaveBeenCalled();
+  expect(mocks.createInvoice).not.toHaveBeenCalled();
+});
+it('keeps an offline split bill open on journal failure and retries the original amount under the same key', async () => {
+  openPreparedRegister();
+  scanRegisterCode();
+  await screen.findByText('Offline lentils');
+  await attachPreparedCustomer();
+  const trigger = screen.getByRole('button', { name: 'billing.otherPayment' });
+  fireEvent.click(trigger);
+  fireEvent.click(await screen.findByRole('button', { name: 'common.cancel' }));
+  await waitFor(() => expect(screen.queryByLabelText('offlineCounter.cashReceived')).toBeNull());
+  fireEvent.click(trigger);
+  const amount = await screen.findByLabelText('offlineCounter.cashReceived');
+  const issue = screen.getByRole('button', { name: 'offlineCounter.issue' }) as HTMLButtonElement;
+  for (const value of ['', '-1', '25.01', '2.501']) {
+    fireEvent.change(amount, { target: { value } });
+    expect(issue.disabled).toBe(true);
+  }
+  fireEvent.change(amount, { target: { value: '12.34' } });
+  counter.issue.mockRejectedValueOnce(Error('journal unavailable'));
+  fireEvent.click(issue);
+  await waitFor(() => expect(mocks.notifyError).toHaveBeenCalled());
+  expect((amount as HTMLInputElement).value).toBe('12.34');
+  const expected = counter.issue.mock.calls[0];
+  expect(expected[3]).toMatchObject({ customer: '9', tender: 1234 });
+  fireEvent.click(issue);
+  await screen.findByText('OFF-101');
+  expect(counter.issue.mock.calls[1]).toEqual(expected);
+  expect(mocks.createInvoice).not.toHaveBeenCalled();
+  expect(mocks.createPayment).not.toHaveBeenCalled();
+});
+it('requires a readable journal before an online electronic payment can create an invoice', async () => {
+  openPreparedRegister(false);
+  scanRegisterCode();
+  await screen.findByText('Offline lentils');
+  counter.read.mockRejectedValueOnce(Error('journal unavailable'));
+  fireEvent.click(
+    within(screen.getByRole('complementary')).getByRole('button', { name: 'payment.upi' })
+  );
+  await waitFor(() => expect(counter.read).toHaveBeenCalledWith('owner/fixture'));
+  await waitFor(() => expect(mocks.notifyError).toHaveBeenCalled());
+  expect(mocks.createPayment).not.toHaveBeenCalled();
+  expect(mocks.createInvoice).not.toHaveBeenCalled();
+  expect(screen.getByText('Offline lentils')).toBeTruthy();
+});
+it('keeps an electronic sale on the counter when its online intent cannot be saved', async () => {
+  openPreparedRegister(false);
+  scanRegisterCode();
+  await screen.findByText('Offline lentils');
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Storage is full', 'QuotaExceededError');
+  });
+  try {
+    fireEvent.click(
+      within(screen.getByRole('complementary')).getByRole('button', { name: 'payment.upi' })
+    );
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalled());
+    expect(write).toHaveBeenCalled();
+    expect(screen.getByText('Offline lentils')).toBeTruthy();
+    expect(counter.begin).not.toHaveBeenCalled();
+    expect(mocks.createInvoice).not.toHaveBeenCalled();
+    expect(mocks.createPayment).not.toHaveBeenCalled();
+  } finally {
+    write.mockRestore();
+  }
+});
+
+it('returns a successful stock handoff when invoice creation fails and preserves the bill for retry', async () => {
+  mocks.catalog = [
+    {
+      id: '101',
+      product_id: '501',
+      product_name: 'Offline lentils',
+      sku: 'LENTIL-1',
+      price: 25,
+      available_quantity: 0,
+    },
+  ];
+  openPreparedRegister(false);
+  scanRegisterCode();
+  await screen.findByText('Offline lentils');
+  counter.begin.mockResolvedValue({ id: 'stock-handoff', grant: 'allowance-1' });
+  mocks.createInvoice.mockResolvedValue({ data: {} });
+  fireEvent.click(
+    within(screen.getByRole('complementary')).getByRole('button', { name: 'payment.upi' })
+  );
+  await waitFor(() => expect(counter.end).toHaveBeenCalledWith('stock-handoff'));
+  expect(mocks.createInvoice).toHaveBeenCalledTimes(1);
+  expect(mocks.createPayment).not.toHaveBeenCalled();
+  expect(counter.issue).not.toHaveBeenCalled();
+  expect(screen.getByText('Offline lentils')).toBeTruthy();
+});
+
+it('hands reserved stock back to an online electronic invoice and releases the handoff after posting', async () => {
+  mocks.catalog = [
+    {
+      id: '101',
+      product_id: '501',
+      product_name: 'Offline lentils',
+      sku: 'LENTIL-1',
+      price: 25,
+      saleable_quantity: 0,
+      available_quantity: 0,
+    },
+  ];
+  openPreparedRegister(false);
+  scanRegisterCode();
+  await screen.findByText('Offline lentils');
+  counter.begin.mockResolvedValue({ id: 'handoff-1', grant: 'allowance-1' });
+  mocks.createInvoice.mockResolvedValue({ data: { id: 'online-1' } });
+  mocks.createPayment.mockResolvedValue({ data: { id: 'p1' } });
+  fireEvent.click(
+    within(screen.getByRole('complementary')).getByRole('button', { name: 'payment.upi' })
+  );
+  await waitFor(() =>
+    expect(counter.begin).toHaveBeenCalledWith(
+      'owner/fixture',
+      'allowance-1',
+      expect.stringMatching(/^online:/)
+    )
+  );
+  await waitFor(() =>
+    expect(mocks.createInvoice).toHaveBeenCalledWith(
+      expect.objectContaining({ offline_handoff: expect.objectContaining({ id: 'handoff-1' }) })
+    )
+  );
+  await waitFor(() => expect(counter.end).toHaveBeenCalledWith('handoff-1'));
+  expect(counter.issue).not.toHaveBeenCalled();
+});
+
+const pastedCatalog = [
+  {
+    id: 'rice-1',
+    product_id: 'r1',
+    product_name: 'Basmati rice',
+    sku: 'R-1',
+    price: 22,
+    available_quantity: 2,
+    low_stock_threshold: 0,
+  },
+  {
+    id: 'tea-1',
+    product_id: 't1',
+    product_name: 'Assam tea',
+    sku: 'T-1',
+    price: 15,
+    available_quantity: 5,
+    low_stock_threshold: 0,
+  },
+  {
+    id: 'tea-2',
+    product_id: 't2',
+    product_name: 'Green tea',
+    sku: 'T-2',
+    price: 20,
+    available_quantity: 5,
+    low_stock_threshold: 0,
+  },
+];
+async function reviewCustomerList(text: string) {
+  mocks.search = '';
+  mocks.catalog = pastedCatalog;
+  const view = render(<BillingPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'billing.whatsapp.open' }));
+  const input = await screen.findByLabelText('billing.whatsapp.listLabel');
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.click(screen.getByRole('button', { name: 'billing.whatsapp.review' }));
+  return { input, view };
+}
+it('requires fresh review when the pasted order changes or a reviewed product leaves the catalog', async () => {
+  const { input, view } = await reviewCustomerList('Basmati rice');
+  const add = () =>
+    screen.getByRole('button', { name: 'billing.whatsapp.addToBill' }) as HTMLButtonElement;
+  expect(add().disabled).toBe(false);
+  mocks.catalog = [pastedCatalog[1]];
+  view.rerender(<BillingPage />);
+  expect(add().disabled).toBe(true);
+  fireEvent.change(input, { target: { value: 'Assam tea' } });
+  expect(screen.queryByRole('button', { name: 'billing.whatsapp.addToBill' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'billing.whatsapp.review' }));
+  fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }));
+  expect(screen.queryByRole('spinbutton', { name: /billing.quantityFor/ })).toBeNull();
+});
+it('requires whole units and a product choice, then stages only the available stock from the pasted order', async () => {
+  await reviewCustomerList('3 x Basmati rice\ntea\nunmatched widget');
+  const rows = screen.getAllByRole('article');
+  const qty = within(rows[0]).getByRole('spinbutton');
+  fireEvent.change(qty, { target: { value: '1.5' } });
+  expect(qty.getAttribute('aria-invalid')).toBe('true');
+  expect(
+    (screen.getByRole('button', { name: 'billing.whatsapp.addToBill' }) as HTMLButtonElement)
+      .disabled
+  ).toBe(true);
+  fireEvent.change(qty, { target: { value: '3' } });
+  const selector = within(rows[1]).getByRole('combobox');
+  fireEvent.focus(selector);
+  fireEvent.click(await screen.findByRole('button', { name: 'Green tea' }));
+  fireEvent.click(screen.getByRole('button', { name: 'billing.whatsapp.addToBill' }));
+  expect(
+    (
+      (await screen.findByRole('spinbutton', {
+        name: 'billing.quantityFor Basmati rice',
+      })) as HTMLInputElement
+    ).value
+  ).toBe('2');
+  expect(
+    (screen.getByRole('spinbutton', { name: 'billing.quantityFor Green tea' }) as HTMLInputElement)
+      .value
+  ).toBe('1');
+  expect(screen.queryByRole('spinbutton', { name: 'billing.quantityFor Assam tea' })).toBeNull();
+  expect(mocks.createInvoice).not.toHaveBeenCalled();
+  expect(mocks.createPayment).not.toHaveBeenCalled();
+});
+
+it('keeps sales locked while the offline vault opens and offers a separate online checkout only when the browser has connectivity', () => {
+  mocks.search = '';
+  counter.vault = { scope: 'tenant/cashier', ready: false, error: '', retry: vi.fn() };
+  const browserOnline = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const view = render(<BillingPage />);
+  expect(screen.getByRole('status').textContent).toContain('offlineCounter.unlocking');
+  expect(screen.queryByRole('button', { name: 'offlineCounter.onlineOnly' })).toBeNull();
+  counter.vault.error = 'Counter journal unavailable';
+  view.rerender(<BillingPage />);
+  expect(screen.getByRole('status').textContent).toContain('Counter journal unavailable');
+  fireEvent.click(screen.getByRole('button', { name: 'common.retry' }));
+  expect(counter.vault.retry).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: 'offlineCounter.onlineOnly' })).toBeNull();
+  browserOnline.mockReturnValue(true);
+  view.rerender(<BillingPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'offlineCounter.onlineOnly' }));
+  expect(mocks.historyPush).toHaveBeenCalledWith(
+    expect.stringMatching(/^\/billing\?onlineBill=[0-9a-f-]{36}$/)
+  );
+  expect(mocks.createInvoice).not.toHaveBeenCalled();
+  browserOnline.mockRestore();
+});
+
+it('uses independent invoice and payment keys for an online-only sale and preserves the locked bill', async () => {
+  const id = '9fffa509-a508-481a-ae69-baad3da52d60';
+  mocks.search = '?onlineBill=' + id;
+  counter.vault = { scope: 'tenant/cashier', ready: false, error: 'Locked', retry: vi.fn() };
+  const pendingKey = 'kirana_billing_pending_checkout';
+  const completionKey = 'kirana_billing_completion_invoice';
+  const earlier = JSON.stringify({ invoiceId: 'prior', paymentIdempotencyKey: 'protected' });
+  localStorage.setItem(pendingKey, earlier);
+  localStorage.setItem(completionKey, 'prior-completion');
+  mocks.catalog = [
+    {
+      id: 'loose-tea',
+      product_id: '2',
+      product_name: 'Loose tea',
+      sku: 'TEA',
+      available_quantity: 2,
+      price: 100,
+    },
+  ];
+  mocks.createInvoice.mockResolvedValue({ data: { id: 'online-invoice' } });
+  mocks.createPayment.mockResolvedValue({ data: { id: 'online-payment' } });
+  render(<BillingPage />);
+  expect(screen.getByText('offlineCounter.onlineOnlyHelp')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'counterWork.newBill' })).toBeNull();
+  const search = screen.getByLabelText('billing.searchProductPlaceholder');
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(await screen.findByLabelText('billing.quantityFor Loose tea')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'billing.payCash' }));
+  await waitFor(() =>
+    expect(mocks.createPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        invoice_id: 'online-invoice',
+        idempotency_key: 'pay-' + id,
+      })
+    )
+  );
+  expect(mocks.createInvoice).toHaveBeenCalledWith(
+    expect.objectContaining({ idempotency_key: id })
+  );
+  await waitFor(() => expect(mocks.historyReplace).toHaveBeenCalledWith('/billing'));
+  expect(localStorage.getItem(pendingKey)).toBe(earlier);
+  expect(localStorage.getItem(completionKey)).toBe('prior-completion');
+  expect(counter.issue).not.toHaveBeenCalled();
+});
+
+it('keeps expired stock out of a keyboard bill and ignores Enter while the input method is composing', async () => {
+  mocks.search = '';
+  mocks.catalog = [
+    {
+      id: 'oil',
+      product_id: '1',
+      product_name: 'Oil',
+      price: 20,
+      sku: 'OIL',
+      available_quantity: 5,
+      saleable_quantity: 0,
+    },
+    {
+      id: 'rice',
+      product_id: '2',
+      product_name: 'Rice',
+      price: 42,
+      sku: 'RICE',
+      available_quantity: 2,
+    },
+  ];
+  render(<BillingPage />);
+  const search = screen.getByLabelText('billing.searchProductPlaceholder');
+  fireEvent.keyDown(search, { key: 'ArrowUp' });
+  expect(screen.getByText('billing.expiredStockBlocked')).toBeTruthy();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(screen.queryByLabelText('billing.quantityFor Oil')).toBeNull();
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  fireEvent.keyDown(search, { key: 'Enter', isComposing: true });
+  expect(screen.queryByLabelText('billing.quantityFor Rice')).toBeNull();
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(await screen.findByLabelText('billing.quantityFor Rice')).toBeTruthy();
+  fireEvent.keyDown(search, { key: 'ArrowUp' });
+  fireEvent.keyDown(search, { key: 'Escape' });
+  expect((search as HTMLInputElement).value).toBe('');
+  expect(mocks.createInvoice).not.toHaveBeenCalled();
+});
+
+it('lets a cashier cancel customer selection and attach a highlighted customer using only keys', async () => {
+  mocks.search = '';
+  mocks.customerSearchData = {
+    data: [
+      { id: '51', name: 'Asha', phone: '9000000051', credit_balance: 0 },
+      { id: '52', name: 'Bina', phone: '9000000052', credit_balance: 0 },
+    ],
+  };
+  render(<BillingPage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'billing.attachCustomer' }));
+  let field = screen.getByLabelText('billing.searchCustomerPlaceholder');
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect(screen.queryByLabelText('billing.searchCustomerPlaceholder')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'billing.attachCustomer' }));
+  field = screen.getByLabelText('billing.searchCustomerPlaceholder');
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(screen.getByLabelText('billing.searchCustomerPlaceholder')).toBeTruthy();
+  fireEvent.keyDown(field, { key: 'ArrowDown' });
+  fireEvent.keyDown(field, { key: 'ArrowUp' });
+  fireEvent.keyDown(field, { key: 'ArrowDown' });
+  fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+  expect(screen.getByLabelText('billing.searchCustomerPlaceholder')).toBeTruthy();
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(screen.queryByLabelText('billing.searchCustomerPlaceholder')).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Bina (9000000052)' })).toBeTruthy();
   expect(mocks.createInvoice).not.toHaveBeenCalled();
 });

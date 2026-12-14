@@ -126,6 +126,69 @@ export const UsersPage: React.FC = () => {
     return 'primary';
   };
 
+  const renderStaff = () => {
+    if (isLoading) {
+      return (
+        <div className="loading-container">
+          <p>{t('common.loading')}</p>
+        </div>
+      );
+    }
+    if (isError) {
+      return (
+        <div className="workspace-state">
+          <p>{t('users.loadFailed')}</p>
+          <IonButton onClick={() => refetch()}>{t('common.retry')}</IonButton>
+        </div>
+      );
+    }
+    return (
+      <>
+        <div className="workspace-grid users-grid" role="list">
+          {users.map((user) => (
+            <IonCard key={user.id} className="workspace-record user-card" role="listitem">
+              <div className="user-card__content">
+                <div className="user-card__identity">
+                  <span className="user-card__avatar" aria-hidden="true">
+                    <IonIcon icon={person} />
+                  </span>
+                  <div className="user-card__details">
+                    <h2>{user.name}</h2>
+                    <p>{user.phone}</p>
+                    {user.email && <p>{user.email}</p>}
+                  </div>
+                </div>
+                <div className="user-card__actions">
+                  <IonBadge color={getRoleBadgeColor(user.roles)}>
+                    <IonIcon icon={shield} style={{ marginRight: '4px' }} />
+                    {user.roles[0] || t('common.defaultUserRole')}
+                  </IonBadge>
+                  <IonBadge color={user.is_active ? 'success' : 'medium'}>
+                    {user.is_active ? t('common.active') : t('common.inactive')}
+                  </IonBadge>
+                  <IonToggle
+                    disabled={!deviceWrite}
+                    checked={user.is_active}
+                    aria-label={`${user.name}: ${
+                      user.is_active ? t('common.active') : t('common.inactive')
+                    }`}
+                    onIonChange={() => handleToggleStatus(user.id, user.is_active)}
+                  />
+                </div>
+              </div>
+            </IonCard>
+          ))}
+        </div>
+
+        {users.length === 0 && (
+          <div className="empty-state">
+            <IonIcon icon={person} style={{ fontSize: '64px', opacity: 0.3 }} />
+            <p>{t('users.noUsers')}</p>
+          </div>
+        )}
+      </>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('users.title')} />
@@ -149,61 +212,7 @@ export const UsersPage: React.FC = () => {
               </IonButton>
             </div>
           </div>
-          {isLoading ? (
-            <div className="loading-container">
-              <p>{t('common.loading')}</p>
-            </div>
-          ) : isError ? (
-            <div className="workspace-state">
-              <p>{t('users.loadFailed')}</p>
-              <IonButton onClick={() => refetch()}>{t('common.retry')}</IonButton>
-            </div>
-          ) : (
-            <>
-              <div className="workspace-grid users-grid" role="list">
-                {users.map((user) => (
-                  <IonCard key={user.id} className="workspace-record user-card" role="listitem">
-                    <div className="user-card__content">
-                      <div className="user-card__identity">
-                        <span className="user-card__avatar" aria-hidden="true">
-                          <IonIcon icon={person} />
-                        </span>
-                        <div className="user-card__details">
-                          <h2>{user.name}</h2>
-                          <p>{user.phone}</p>
-                          {user.email && <p>{user.email}</p>}
-                        </div>
-                      </div>
-                      <div className="user-card__actions">
-                        <IonBadge color={getRoleBadgeColor(user.roles)}>
-                          <IonIcon icon={shield} style={{ marginRight: '4px' }} />
-                          {user.roles[0] || t('common.defaultUserRole')}
-                        </IonBadge>
-                        <IonBadge color={user.is_active ? 'success' : 'medium'}>
-                          {user.is_active ? t('common.active') : t('common.inactive')}
-                        </IonBadge>
-                        <IonToggle
-                          disabled={!deviceWrite}
-                          checked={user.is_active}
-                          aria-label={`${user.name}: ${
-                            user.is_active ? t('common.active') : t('common.inactive')
-                          }`}
-                          onIonChange={() => handleToggleStatus(user.id, user.is_active)}
-                        />
-                      </div>
-                    </div>
-                  </IonCard>
-                ))}
-              </div>
-
-              {users.length === 0 && (
-                <div className="empty-state">
-                  <IonIcon icon={person} style={{ fontSize: '64px', opacity: 0.3 }} />
-                  <p>{t('users.noUsers')}</p>
-                </div>
-              )}
-            </>
-          )}
+          {renderStaff()}
 
           <IonModal
             onDidPresent={(event) => focusFirstEditable(event.target as HTMLElement)}

@@ -58,6 +58,54 @@ describe('WebGoogleIdentityProvider', () => {
     expect(secondError).not.toHaveBeenCalled();
   });
 
+  it('shares one pending script and ignores Google returning to a view after sign-out or unmount', async () => {
+    const { WebGoogleIdentityProvider } = await import('./googleIdentityProvider');
+    const script = document.createElement('script');
+    script.dataset.kiranaGoogleIdentity = 'true';
+    document.head.append(script);
+    const callbacks = () => ({ onCredential: vi.fn(), onCancel: vi.fn(), onError: vi.fn() });
+    const first = callbacks();
+    const second = callbacks();
+    const provider = new WebGoogleIdentityProvider('client-id');
+    const closeFirst = provider.render(document.createElement('div'), first);
+    const closeSecond = provider.render(document.createElement('div'), second);
+    closeFirst();
+    const google = accounts();
+    window.google = { accounts: google };
+    script.dispatchEvent(new Event('load'));
+    await vi.waitFor(() => expect(google.id.initialize).toHaveBeenCalledTimes(1));
+    const options = google.id.initialize.mock.calls[0][0];
+    options.callback({});
+    expect(second.onError).toHaveBeenCalledWith('Google did not return a credential');
+    options.callback({ credential: 'synthetic' });
+    expect(second.onCredential).toHaveBeenCalledExactlyOnceWith({
+      credential: 'synthetic',
+      source: 'web',
+    });
+    window.dispatchEvent(new Event('resize'));
+    expect(google.id.renderButton).toHaveBeenCalledTimes(1);
+    closeSecond();
+    options.callback({ credential: 'obsolete' });
+    expect(second.onCredential).toHaveBeenCalledTimes(1);
+    expect(first.onCredential).not.toHaveBeenCalled();
+  });
+
+  it('cleans up a script that loads without the expected provider and leaves an unmounted screen alone', async () => {
+    const { WebGoogleIdentityProvider } = await import('./googleIdentityProvider');
+    const callbacks = { onCredential: vi.fn(), onCancel: vi.fn(), onError: vi.fn() };
+    const close = new WebGoogleIdentityProvider('client-id').render(
+      document.createElement('div'),
+      callbacks
+    );
+    const script = document.querySelector<HTMLScriptElement>('script[data-kirana-google-identity]');
+    close();
+    script?.dispatchEvent(new Event('load'));
+    await vi.waitFor(() =>
+      expect(document.querySelector('script[data-kirana-google-identity]')).toBeNull()
+    );
+    expect(callbacks.onError).not.toHaveBeenCalled();
+  });
+
   it('bounds a script load that never settles', async () => {
     vi.useFakeTimers();
     const { WebGoogleIdentityProvider } = await import('./googleIdentityProvider');

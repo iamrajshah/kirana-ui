@@ -4,6 +4,12 @@ The same Ionic UI serves web and Android, but publishing them requires separate
 evidence. Google entry is hidden unless `VITE_GOOGLE_ENTRY_ENABLED=true`; a
 configured client ID alone must never expose the launch surface.
 
+## Pull request checks
+
+The source quality workflow runs `npm run build:ci` on pull requests and pushes to `dev`. It checks the configured web client against a loopback readiness endpoint with a fixed public audience fingerprint, then builds the POS with the production API address. An authorized Google client rotation requires updating the fixture fingerprint from the API configuration.
+
+Use `npm run build` for Cloudflare and native release packaging. With Google enabled it probes the configured live API before preparing the deployable assets.
+
 ## Web release
 
 1. Keep `VITE_GOOGLE_ENTRY_ENABLED=false` while deploying the SaaS-capable

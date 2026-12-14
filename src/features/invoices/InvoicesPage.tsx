@@ -19,7 +19,8 @@ import { SearchBar, Loading, EmptyState, Button } from '@components';
 import { useGetInvoicesQuery } from '@core/api/invoiceApi';
 import { formatCurrency } from '@utils/helpers';
 import { documentText } from 'ionicons/icons';
-import type { InvoiceStatus } from '@core/types';
+import { useRequestSettledInfiniteScroll } from '@hooks/useRequestSettledInfiniteScroll';
+import type { Invoice, InvoiceStatus } from '@core/types';
 import './InvoicesPage.css';
 import { useTranslation } from 'react-i18next';
 import { invoiceMatchesSearch } from '@utils/formValidation';
@@ -29,13 +30,19 @@ export const InvoicesPage: React.FC = () => {
   const [skip, setSkip] = useState(0);
   const { t, i18n } = useTranslation();
 
-  const [allInvoices, setAllInvoices] = useState<unknown[]>([]);
+  const [allInvoices, setAllInvoices] = useState<Invoice[]>([]);
   const [statusFilter, setStatusFilter] = useState<InvoiceStatus | 'ALL'>('ALL');
   const take = 50;
   const history = useHistory();
 
   // Load all invoices without status filter - filter locally instead
-  const { data, isLoading, isFetching, isError, refetch } = useGetInvoicesQuery({
+  const {
+    currentData: data,
+    isLoading,
+    isFetching,
+    isError,
+    refetch,
+  } = useGetInvoicesQuery({
     skip,
     take,
   });
@@ -47,27 +54,28 @@ export const InvoicesPage: React.FC = () => {
         setAllInvoices(data.data);
       } else {
         setAllInvoices((prev) => {
-          const existingIds = new Set(prev.map((inv: unknown) => (inv as { id: string }).id));
-          const newInvoices = data.data.filter(
-            (inv: unknown) => !existingIds.has((inv as { id: string }).id)
-          );
+          const existingIds = new Set(prev.map((invoice) => invoice.id));
+          const newInvoices = data.data.filter((invoice) => !existingIds.has(invoice.id));
           return [...prev, ...newInvoices];
         });
       }
     }
   }, [data, skip]);
 
-  const total = data?.pagination?.total || 0;
-  const currentBatchSize = data?.data?.length || 0;
-  const hasMore = allInvoices.length < total && currentBatchSize === take;
-
-  const loadMore = async (e: CustomEvent) => {
-    if (hasMore && !isFetching) {
-      setSkip((prev) => prev + take);
-    }
-    setTimeout(() => {
-      (e.target as HTMLIonInfiniteScrollElement).complete();
-    }, 100);
+  const hasMore =
+    data !== undefined && skip + data.data.length < data.pagination.total && data.data.length > 0;
+  const canLoadMore = hasMore && !isFetching && !isError;
+  const beginLoadMore = useRequestSettledInfiniteScroll({
+    currentData: data,
+    isError,
+    isFetching,
+    requestKey: String(skip),
+  });
+  const advancePage = () => {
+    if (canLoadMore) setSkip(skip + data.data.length);
+  };
+  const loadMore = (event: CustomEvent) => {
+    if (beginLoadMore(event, canLoadMore)) advancePage();
   };
 
   const getStatusColor = (status: string) => {
@@ -100,21 +108,149 @@ export const InvoicesPage: React.FC = () => {
 
   // Filter invoices based on search and status locally
   const filteredInvoices = allInvoices.filter((invoice) => {
-    const inv = invoice as {
-      status: string;
-      invoice_number: string;
-      customer?: { name?: string; phone?: string };
-    };
-
     // Status filter
-    if (statusFilter !== 'ALL' && inv.status !== statusFilter) {
+    if (statusFilter !== 'ALL' && invoice.status !== statusFilter) {
       return false;
     }
 
     // Search filter
-    return invoiceMatchesSearch(inv, search);
+    return invoiceMatchesSearch(invoice, search);
   });
 
+  const renderInvoices = () => {
+    if (isLoading && allInvoices.length === 0) {
+      return <Loading isOpen={isLoading} />;
+    }
+    if (isError && allInvoices.length === 0) {
+      return (
+        <div className="workspace-state">
+          <p>{t('invoices.loadError')}</p>
+          <Button onClick={() => refetch()} variant="outline">
+            {t('common.retry')}
+          </Button>
+        </div>
+      );
+    }
+    if (filteredInvoices.length === 0) {
+      return (
+        <>
+          <EmptyState
+            message={
+              search || statusFilter !== 'ALL'
+                ? t('invoices.noInvoicesSearch')
+                : t('invoices.noInvoicesFound')
+            }
+          />
+          {canLoadMore && <Button onClick={advancePage}>{t('common.next')}</Button>}
+        </>
+      );
+    }
+    return (
+      <>
+        <IonList className="ion-no-padding workspace-grid invoice-grid">
+          <>
+            {filteredInvoices.reduce((acc: React.ReactNode[], inv, index) => {
+              const currentDate = new Date(inv.created_at).toLocaleDateString(
+                i18n?.language || 'en-US',
+                {
+                  year: 'numeric',
+                  month: 'long',
+                  day: 'numeric',
+                }
+              );
+
+              const prevInv = index > 0 ? filteredInvoices[index - 1] : null;
+              const prevDate = prevInv
+                ? new Date(prevInv.created_at).toLocaleDateString(i18n?.language || 'en-US', {
+                    year: 'numeric',
+                    month: 'long',
+                    day: 'numeric',
+                  })
+                : null;
+
+              if (currentDate !== prevDate) {
+                acc.push(
+                  <div key={`divider-${currentDate}`} className="invoice-date-divider">
+                    {currentDate}
+                  </div>
+                );
+              }
+
+              const invoicePaymentLabel = () => {
+                if (
+                  inv.status !== 'DRAFT' &&
+                  inv.status !== 'CANCELLED' &&
+                  ((inv.balance_amount && inv.balance_amount > 0) ||
+                    (inv.total_amount || 0) - (inv.paid_amount || 0) > 0)
+                ) {
+                  return (
+                    <span className="invoice-record-due">
+                      {t('invoices.due')}:{' '}
+                      {formatCurrency((inv.total_amount || 0) - (inv.paid_amount || 0))}
+                    </span>
+                  );
+                }
+                if (inv.status === 'PAID') {
+                  return <span className="invoice-record-paid">{t('invoices.paidCheck')}</span>;
+                }
+                return null;
+              };
+              acc.push(
+                <IonCard
+                  key={inv.id}
+                  className="workspace-record invoice-record"
+                  button
+                  onClick={() => history.push(`/invoices/${inv.id}`)}
+                  aria-label={`${inv.invoice_number}, ${statusLabels[inv.status] || inv.status}`}
+                >
+                  <IonCardContent>
+                    {/* Header: Invoice # and Status */}
+                    <div className="invoice-record-header">
+                      <div className="invoice-record-identity">
+                        <IonIcon icon={documentText} color="primary" />
+                        <h3>{inv.invoice_number}</h3>
+                        <span className="invoice-record-time">
+                          {new Date(inv.created_at).toLocaleTimeString(i18n?.language || 'en-US', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                      </div>
+                      <IonBadge color={getStatusColor(inv.status)} mode="ios">
+                        {statusLabels[inv.status] || inv.status}
+                      </IonBadge>
+                    </div>
+
+                    {/* Customer Info - Single Line */}
+                    {inv.customer && (
+                      <div className="invoice-record-customer">
+                        {inv.customer.name} • {inv.customer.phone}
+                      </div>
+                    )}
+
+                    {/* Amount Summary - Compact */}
+                    <div className="invoice-record-amounts">
+                      <span className="invoice-record-total">
+                        {formatCurrency(inv.total_amount || 0)}
+                      </span>
+
+                      {invoicePaymentLabel()}
+                    </div>
+                  </IonCardContent>
+                </IonCard>
+              );
+
+              return acc;
+            }, [] as React.ReactNode[])}
+          </>
+        </IonList>
+
+        <IonInfiniteScroll threshold="50%" onIonInfinite={loadMore} disabled={!canLoadMore}>
+          <IonInfiniteScrollContent loadingText={t('invoices.loadingMore')} />
+        </IonInfiniteScroll>
+      </>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('invoices.title')} />
@@ -163,133 +299,15 @@ export const InvoicesPage: React.FC = () => {
             </IonSegment>
           </div>
 
-          {isLoading && allInvoices.length === 0 ? (
-            <Loading isOpen={isLoading} />
-          ) : isError && allInvoices.length === 0 ? (
-            <div className="workspace-state">
-              <p>{t('invoices.loadError')}</p>
+          {isError && allInvoices.length > 0 && (
+            <div role="status">
+              <p>{t('common.loadMoreError')}</p>
               <Button onClick={() => refetch()} variant="outline">
                 {t('common.retry')}
               </Button>
             </div>
-          ) : filteredInvoices.length === 0 ? (
-            <EmptyState
-              message={
-                search || statusFilter !== 'ALL'
-                  ? t('invoices.noInvoicesSearch')
-                  : t('invoices.noInvoicesFound')
-              }
-            />
-          ) : (
-            <>
-              <IonList className="ion-no-padding workspace-grid invoice-grid">
-                <>
-                  {filteredInvoices.reduce((acc: React.ReactNode[], invoice, index) => {
-                    const inv = invoice as {
-                      id: string;
-                      invoice_number: string;
-                      created_at: string;
-                      status: string;
-                      customer?: { name?: string; phone?: string };
-                      total_amount?: number;
-                      discount_amount?: number;
-                      paid_amount?: number;
-                      balance_amount?: number;
-                      finalized_at?: string;
-                      cancelled_at?: string;
-                    };
-
-                    const currentDate = new Date(inv.created_at).toLocaleDateString(
-                      i18n?.language || 'en-US',
-                      {
-                        year: 'numeric',
-                        month: 'long',
-                        day: 'numeric',
-                      }
-                    );
-
-                    const prevInv = index > 0 ? (filteredInvoices[index - 1] as typeof inv) : null;
-                    const prevDate = prevInv
-                      ? new Date(prevInv.created_at).toLocaleDateString(i18n?.language || 'en-US', {
-                          year: 'numeric',
-                          month: 'long',
-                          day: 'numeric',
-                        })
-                      : null;
-
-                    if (currentDate !== prevDate) {
-                      acc.push(
-                        <div key={`divider-${currentDate}`} className="invoice-date-divider">
-                          {currentDate}
-                        </div>
-                      );
-                    }
-
-                    acc.push(
-                      <IonCard
-                        key={inv.id}
-                        className="workspace-record invoice-record"
-                        button
-                        onClick={() => history.push(`/invoices/${inv.id}`)}
-                        aria-label={`${inv.invoice_number}, ${statusLabels[inv.status] || inv.status}`}
-                      >
-                        <IonCardContent>
-                          {/* Header: Invoice # and Status */}
-                          <div className="invoice-record-header">
-                            <div className="invoice-record-identity">
-                              <IonIcon icon={documentText} color="primary" />
-                              <h3>{inv.invoice_number}</h3>
-                              <span className="invoice-record-time">
-                                {new Date(inv.created_at).toLocaleTimeString(
-                                  i18n?.language || 'en-US',
-                                  { hour: '2-digit', minute: '2-digit' }
-                                )}
-                              </span>
-                            </div>
-                            <IonBadge color={getStatusColor(inv.status)} mode="ios">
-                              {statusLabels[inv.status] || inv.status}
-                            </IonBadge>
-                          </div>
-
-                          {/* Customer Info - Single Line */}
-                          {inv.customer && (
-                            <div className="invoice-record-customer">
-                              {inv.customer.name} • {inv.customer.phone}
-                            </div>
-                          )}
-
-                          {/* Amount Summary - Compact */}
-                          <div className="invoice-record-amounts">
-                            <span className="invoice-record-total">
-                              {formatCurrency(inv.total_amount || 0)}
-                            </span>
-
-                            {inv.status !== 'DRAFT' &&
-                            inv.status !== 'CANCELLED' &&
-                            ((inv.balance_amount && inv.balance_amount > 0) ||
-                              (inv.total_amount || 0) - (inv.paid_amount || 0) > 0) ? (
-                              <span className="invoice-record-due">
-                                {t('invoices.due')}:{' '}
-                                {formatCurrency((inv.total_amount || 0) - (inv.paid_amount || 0))}
-                              </span>
-                            ) : inv.status === 'PAID' ? (
-                              <span className="invoice-record-paid">{t('invoices.paidCheck')}</span>
-                            ) : null}
-                          </div>
-                        </IonCardContent>
-                      </IonCard>
-                    );
-
-                    return acc;
-                  }, [] as React.ReactNode[])}
-                </>
-              </IonList>
-
-              <IonInfiniteScroll threshold="50%" onIonInfinite={loadMore} disabled={!hasMore}>
-                <IonInfiniteScrollContent loadingText={t('invoices.loadingMore')} />
-              </IonInfiniteScroll>
-            </>
           )}
+          {renderInvoices()}
         </div>
       </IonContent>
     </IonPage>

@@ -127,6 +127,97 @@ const ExpiryAlertsPage: React.FC = () => {
     }
   };
 
+  const renderAlerts = () => {
+    if (isLoading && !alerts) {
+      return (
+        <div className="workspace-state" role="status">
+          {t('common.loading')}
+        </div>
+      );
+    }
+    if (isError && !alerts) {
+      return (
+        <div className="workspace-state" role="alert">
+          <p>{t('expiry.loadError')}</p>
+          <IonButton onClick={() => void refetch()}>{t('common.retry')}</IonButton>
+        </div>
+      );
+    }
+    if (batches.length === 0) {
+      return (
+        <div className="workspace-state expiry-clear-state">
+          <strong>{t('expiry.noAlerts')}</strong>
+          <p>{t('expiry.noAlertsHint', { count: windowDays })}</p>
+        </div>
+      );
+    }
+    return (
+      <section className="expiry-list" aria-busy={isFetching}>
+        {batches.map((batch) => {
+          const expiryStatus = () => {
+            if (batch.state === 'EXPIRED') {
+              if (batch.daysToExpiry === 0) {
+                return t('expiry.expiredToday');
+              }
+              return t('expiry.expiredDaysAgo', { count: Math.abs(batch.daysToExpiry) });
+            }
+            return t('expiry.daysRemaining', { count: batch.daysToExpiry });
+          };
+          return (
+            <article
+              key={batch.id}
+              className={`workspace-record expiry-batch expiry-batch--${batch.state.toLowerCase()}`}
+            >
+              <div className="expiry-batch__heading">
+                <div>
+                  <h2>{batch.productName}</h2>
+                  <p>{[batch.brand, batch.size, batch.sku].filter(Boolean).join(' · ')}</p>
+                </div>
+                <IonBadge color={batch.state === 'EXPIRED' ? 'danger' : 'warning'}>
+                  {expiryStatus()}
+                </IonBadge>
+              </div>
+              <dl className="expiry-batch__details">
+                <div>
+                  <dt>{t('expiry.batch')}</dt>
+                  <dd>{batch.batchNumber || t('expiry.notRecorded')}</dd>
+                </div>
+                <div>
+                  <dt>{t('expiry.expiryDate')}</dt>
+                  <dd>{date(batch.expiryDate)}</dd>
+                </div>
+                <div>
+                  <dt>{t('expiry.quantity')}</dt>
+                  <dd>{formatNumber(batch.quantity)}</dd>
+                </div>
+              </dl>
+              <div className="expiry-batch__actions">
+                <IonButton
+                  fill="outline"
+                  onClick={() => history.push(`/products/${batch.productId}`)}
+                >
+                  {t('expiry.reviewProduct')}
+                </IonButton>
+                {canPrepareOffer && batch.state === 'NEAR_EXPIRY' && batch.daysToExpiry > 0 && (
+                  <IonButton
+                    fill="outline"
+                    routerLink={`${ROUTES.STOREFRONT_ORDERS}?offerProduct=${encodeURIComponent(batch.productId)}`}
+                  >
+                    {t('expiry.prepareOffer')}
+                  </IonButton>
+                )}
+                {canAdjustExpiry && (
+                  <IonButton color="danger" fill="outline" onClick={() => openAdjustment(batch)}>
+                    {t('expiry.writeOff')}
+                  </IonButton>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </section>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('expiry.title')} backHref={ROUTES.INVENTORY} />
@@ -199,83 +290,7 @@ const ExpiryAlertsPage: React.FC = () => {
             </section>
           )}
 
-          {isLoading && !alerts ? (
-            <div className="workspace-state" role="status">
-              {t('common.loading')}
-            </div>
-          ) : isError && !alerts ? (
-            <div className="workspace-state" role="alert">
-              <p>{t('expiry.loadError')}</p>
-              <IonButton onClick={() => void refetch()}>{t('common.retry')}</IonButton>
-            </div>
-          ) : batches.length === 0 ? (
-            <div className="workspace-state expiry-clear-state">
-              <strong>{t('expiry.noAlerts')}</strong>
-              <p>{t('expiry.noAlertsHint', { count: windowDays })}</p>
-            </div>
-          ) : (
-            <section className="expiry-list" aria-busy={isFetching}>
-              {batches.map((batch) => (
-                <article
-                  key={batch.id}
-                  className={`workspace-record expiry-batch expiry-batch--${batch.state.toLowerCase()}`}
-                >
-                  <div className="expiry-batch__heading">
-                    <div>
-                      <h2>{batch.productName}</h2>
-                      <p>{[batch.brand, batch.size, batch.sku].filter(Boolean).join(' · ')}</p>
-                    </div>
-                    <IonBadge color={batch.state === 'EXPIRED' ? 'danger' : 'warning'}>
-                      {batch.state === 'EXPIRED'
-                        ? batch.daysToExpiry === 0
-                          ? t('expiry.expiredToday')
-                          : t('expiry.expiredDaysAgo', { count: Math.abs(batch.daysToExpiry) })
-                        : t('expiry.daysRemaining', { count: batch.daysToExpiry })}
-                    </IonBadge>
-                  </div>
-                  <dl className="expiry-batch__details">
-                    <div>
-                      <dt>{t('expiry.batch')}</dt>
-                      <dd>{batch.batchNumber || t('expiry.notRecorded')}</dd>
-                    </div>
-                    <div>
-                      <dt>{t('expiry.expiryDate')}</dt>
-                      <dd>{date(batch.expiryDate)}</dd>
-                    </div>
-                    <div>
-                      <dt>{t('expiry.quantity')}</dt>
-                      <dd>{formatNumber(batch.quantity)}</dd>
-                    </div>
-                  </dl>
-                  <div className="expiry-batch__actions">
-                    <IonButton
-                      fill="outline"
-                      onClick={() => history.push(`/products/${batch.productId}`)}
-                    >
-                      {t('expiry.reviewProduct')}
-                    </IonButton>
-                    {canPrepareOffer && batch.state === 'NEAR_EXPIRY' && batch.daysToExpiry > 0 && (
-                      <IonButton
-                        fill="outline"
-                        routerLink={`${ROUTES.STOREFRONT_ORDERS}?offerProduct=${encodeURIComponent(batch.productId)}`}
-                      >
-                        {t('expiry.prepareOffer')}
-                      </IonButton>
-                    )}
-                    {canAdjustExpiry && (
-                      <IonButton
-                        color="danger"
-                        fill="outline"
-                        onClick={() => openAdjustment(batch)}
-                      >
-                        {t('expiry.writeOff')}
-                      </IonButton>
-                    )}
-                  </div>
-                </article>
-              ))}
-            </section>
-          )}
+          {renderAlerts()}
 
           <IonModal isOpen={Boolean(selectedBatch)} onDidDismiss={closeAdjustment}>
             <div className="expiry-adjust-modal">

@@ -1,3 +1,4 @@
+import { useDisclosureFocus } from '@components/useDisclosureFocus';
 import { FieldFeedback } from '@components/FieldFeedback';
 import { fieldError } from '@core/services/fieldErrors';
 import { focusFirstEditable } from '@components/keyboardNavigation';
@@ -33,7 +34,7 @@ import { useTranslation } from 'react-i18next';
 import { useHistory } from 'react-router';
 import { Navbar } from '@components/Navbar';
 
-import { useGetSuppliersQuery } from '../../core/api/supplierApi';
+import { useGetSuppliersQuery, type Supplier } from '../../core/api/supplierApi';
 import { useCreatePurchaseMutation } from '../../core/api/purchaseApi';
 import { useGetFirmsQuery } from '../../core/api/firmApi';
 import {
@@ -103,7 +104,17 @@ const CreatePurchasePage: React.FC = () => {
   const [searchVariants, { currentData: variantsData, isFetching: typedSearchLoading }] =
     useLazySearchVariantsQuery();
   const [loadPurchaseCosts] = useLazyGetProductPurchaseCostsQuery();
-  const { data: suppliersData } = useGetSuppliersQuery({});
+  const [supplierSearch, setSupplierSearch] = useState('');
+  const supplierQuery = useDebouncedValue(supplierSearch.trim(), 200);
+  const {
+    currentData: suppliersData,
+    isError: supplierSearchFailed,
+    refetch: retrySuppliers,
+  } = useGetSuppliersQuery({
+    page: 1,
+    limit: 50,
+    search: supplierQuery || undefined,
+  });
   const { data: firmsData, isLoading: firmsLoading } = useGetFirmsQuery({ active: true });
   const [
     createPurchase,
@@ -131,7 +142,10 @@ const CreatePurchasePage: React.FC = () => {
   const [cart, setCart] = useState<CartItem[]>([]);
   const currentCart = useRef(cart);
   currentCart.current = cart;
-  const [selectedSupplierId, setSelectedSupplierId] = useState('');
+  const [chosenSupplier, setChosenSupplier] = useState<Supplier | null>(null);
+  const selectedSupplierId = chosenSupplier?.id ?? '';
+  const selectedSupplier =
+    suppliers.find((item) => item.id === selectedSupplierId) ?? chosenSupplier;
   const [selectedFirmId, setSelectedFirmId] = useState('');
   const [foodLicenceId, setFoodLicenceId] = useState('');
   useEffect(() => {
@@ -145,8 +159,8 @@ const CreatePurchasePage: React.FC = () => {
   const [pricesIncludeTax, setPricesIncludeTax] = useState(true);
   const [showSupplierModal, setShowSupplierModal] = useState(false);
   const [supplierHighlight, setSupplierHighlight] = useState(0);
+  const quickPartyFocus = useDisclosureFocus();
   const [quickSupplier, setQuickSupplier] = useState(false);
-  const [supplierSearch, setSupplierSearch] = useState('');
 
   useEffect(() => {
     const additions = pendingAdditions.current;
@@ -156,20 +170,19 @@ const CreatePurchasePage: React.FC = () => {
   }, [costScope]);
 
   useEffect(() => {
-    if (!selectedSupplierId || firms.length === 0) return;
-    const supplier = suppliers.find((item) => item.id === selectedSupplierId);
-    if (supplier) {
-      setSelectedFirmId((currentFirmId) =>
-        reconcilePurchaseFirmId(supplier, firms, currentFirmId, firmWasOverridden)
-      );
-    }
-  }, [firmWasOverridden, firms, selectedSupplierId, suppliers]);
+    if (!selectedSupplier || firms.length === 0) return;
+    setSelectedFirmId((currentFirmId) =>
+      reconcilePurchaseFirmId(selectedSupplier, firms, currentFirmId, firmWasOverridden)
+    );
+  }, [firmWasOverridden, firms, selectedSupplier]);
 
-  const filteredSuppliers = suppliers.filter((supplier) => {
-    const term = supplierSearch.trim().toLowerCase();
-    return !term || supplier.name.toLowerCase().includes(term) || supplier.phone?.includes(term);
-  });
-  const selectedSupplier = suppliers.find((supplier) => supplier.id === selectedSupplierId);
+  const filteredSuppliers = supplierQuery === supplierSearch.trim() ? suppliers : [];
+  function chooseSupplier(supplier: Supplier) {
+    setChosenSupplier(supplier);
+    setFirmWasOverridden(false);
+    setSelectedFirmId(resolvePurchaseFirmId(supplier, firms));
+    setShowSupplierModal(false);
+  }
 
   useEffect(() => {
     if (debouncedSearch.trim().length >= 2) {
@@ -270,31 +283,23 @@ const CreatePurchasePage: React.FC = () => {
     setCart(cart.map((item) => (item.variant_id === variantId ? { ...item, unit_price } : item)));
   };
 
-  const updateTaxField = (
+  const updateCartField = <
+    K extends keyof Pick<
+      CartItem,
+      | 'gst_rate'
+      | 'hsn_code'
+      | 'batch_number'
+      | 'manufacturing_date'
+      | 'expiry_date'
+      | 'purchase_unit_label'
+    >,
+  >(
     variantId: string,
-    field: 'gst_rate' | 'hsn_code',
-    value: number | string
+    field: K,
+    value: CartItem[K]
   ) => {
-    setCart(
-      cart.map((item) => (item.variant_id === variantId ? { ...item, [field]: value } : item))
-    );
-  };
-
-  const updateBatchField = (
-    variantId: string,
-    field: 'batch_number' | 'manufacturing_date' | 'expiry_date',
-    value: string
-  ) => {
-    setCart(
-      cart.map((item) => (item.variant_id === variantId ? { ...item, [field]: value } : item))
-    );
-  };
-
-  const updatePurchaseUnitLabel = (variantId: string, purchaseUnitLabel: string) => {
-    setCart(
-      cart.map((item) =>
-        item.variant_id === variantId ? { ...item, purchase_unit_label: purchaseUnitLabel } : item
-      )
+    setCart((current) =>
+      current.map((item) => (item.variant_id === variantId ? { ...item, [field]: value } : item))
     );
   };
 
@@ -450,7 +455,7 @@ const CreatePurchasePage: React.FC = () => {
 
       // Reset form
       setCart([]);
-      setSelectedSupplierId('');
+      setChosenSupplier(null);
       setSelectedFirmId('');
       setFirmWasOverridden(false);
       setInvoiceNumber('');
@@ -482,7 +487,7 @@ const CreatePurchasePage: React.FC = () => {
               <FieldFeedback error={purchaseError('supplier_id')}>
                 <Button onClick={() => setShowSupplierModal(true)} fullWidth>
                   {selectedSupplierId
-                    ? `${t('purchases.selectSupplierSelected')} ${suppliers.find((s) => s.id === selectedSupplierId)?.name}`
+                    ? `${t('purchases.selectSupplierSelected')} ${selectedSupplier?.name}`
                     : t('purchases.selectSupplierButton')}
                 </Button>
               </FieldFeedback>
@@ -551,13 +556,11 @@ const CreatePurchasePage: React.FC = () => {
                   </SelectionOption>
                 ))}
               </SelectionControl>
-              {selectedSupplierId &&
-                suppliers.find((supplier) => supplier.id === selectedSupplierId)
-                  ?.default_purchase_firm && (
-                  <IonText color="medium">
-                    <small>{t('purchases.supplierDefaultFirm')}</small>
-                  </IonText>
-                )}
+              {selectedSupplier?.default_purchase_firm && (
+                <IonText color="medium">
+                  <small>{t('purchases.supplierDefaultFirm')}</small>
+                </IonText>
+              )}
             </div>
 
             <FoodLicenceSelector
@@ -712,7 +715,11 @@ const CreatePurchasePage: React.FC = () => {
                                   value={item.purchase_unit_label}
                                   maxLength={30}
                                   onChange={(event) =>
-                                    updatePurchaseUnitLabel(item.variant_id, event.target.value)
+                                    updateCartField(
+                                      item.variant_id,
+                                      'purchase_unit_label',
+                                      event.target.value
+                                    )
                                   }
                                 />
                               </FieldFeedback>
@@ -768,7 +775,7 @@ const CreatePurchasePage: React.FC = () => {
                                 value={item.batch_number}
                                 maxLength={80}
                                 onChange={(event) =>
-                                  updateBatchField(
+                                  updateCartField(
                                     item.variant_id,
                                     'batch_number',
                                     event.target.value
@@ -788,7 +795,7 @@ const CreatePurchasePage: React.FC = () => {
                                 value={item.manufacturing_date}
                                 max={item.expiry_date || undefined}
                                 onChange={(event) =>
-                                  updateBatchField(
+                                  updateCartField(
                                     item.variant_id,
                                     'manufacturing_date',
                                     event.target.value
@@ -811,7 +818,7 @@ const CreatePurchasePage: React.FC = () => {
                                     : addCalendarDays(kolkataCalendarDate(), 1)
                                 }
                                 onChange={(event) =>
-                                  updateBatchField(
+                                  updateCartField(
                                     item.variant_id,
                                     'expiry_date',
                                     event.target.value
@@ -842,7 +849,7 @@ const CreatePurchasePage: React.FC = () => {
                               aria-label={`${item.product_name} ${t('purchases.gstRate')}`}
                               value={item.gst_rate}
                               onChange={(event) =>
-                                updateTaxField(
+                                updateCartField(
                                   item.variant_id,
                                   'gst_rate',
                                   Number(event.target.value)
@@ -865,7 +872,7 @@ const CreatePurchasePage: React.FC = () => {
                               inputMode="numeric"
                               maxLength={8}
                               onChange={(event) =>
-                                updateTaxField(
+                                updateCartField(
                                   item.variant_id,
                                   'hsn_code',
                                   event.target.value.replace(/\D/g, '').slice(0, 8)
@@ -1123,12 +1130,7 @@ const CreatePurchasePage: React.FC = () => {
                 if (event.key === 'Enter') {
                   event.preventDefault();
                   const supplier = filteredSuppliers[supplierHighlight];
-                  if (supplier) {
-                    setSelectedSupplierId(supplier.id);
-                    setFirmWasOverridden(false);
-                    setSelectedFirmId(resolvePurchaseFirmId(supplier, firms));
-                    setShowSupplierModal(false);
-                  }
+                  if (supplier) chooseSupplier(supplier);
                 }
               }}
               placeholder={t('suppliers.searchSuppliers')}
@@ -1138,34 +1140,45 @@ const CreatePurchasePage: React.FC = () => {
             type="button"
             className="min-h-touch px-4"
             disabled={!supplierWrite}
-            onClick={() => setQuickSupplier(true)}
+            aria-expanded={quickSupplier}
+            onClick={(event) => {
+              if (quickSupplier) {
+                setQuickSupplier(false);
+                return;
+              }
+              quickPartyFocus.remember(event.currentTarget);
+              setQuickSupplier(true);
+            }}
           >
             {t('suppliers.addSupplier')}
           </button>
           {quickSupplier && supplierWrite && (
             <QuickPartyCreate
               kind="supplier"
-              onCreated={(supplier) => {
-                setSelectedSupplierId(supplier.id);
-                setFirmWasOverridden(false);
-                setSelectedFirmId(resolvePurchaseFirmId(supplier, firms));
+              focusName={quickPartyFocus.enter}
+              onClose={() => {
                 setQuickSupplier(false);
-                setShowSupplierModal(false);
+                quickPartyFocus.restore();
+              }}
+              onCreated={(supplier) => {
+                chooseSupplier(supplier);
+                setQuickSupplier(false);
+                quickPartyFocus.restore();
               }}
             />
+          )}
+          {supplierSearchFailed && (
+            <div role="alert">
+              <p>{t('suppliers.loadError')}</p>
+              <button onClick={() => void retrySuppliers()}>{t('common.retry')}</button>
+            </div>
           )}
           <IonList>
             {filteredSuppliers.map((supplier, index) => (
               <IonItem
                 key={supplier.id}
                 button
-                onClick={() => {
-                  setSelectedSupplierId(supplier.id);
-                  setFirmWasOverridden(false);
-                  const defaultFirmId = resolvePurchaseFirmId(supplier, firms);
-                  setSelectedFirmId(defaultFirmId);
-                  setShowSupplierModal(false);
-                }}
+                onClick={() => chooseSupplier(supplier)}
                 color={
                   selectedSupplierId === supplier.id || index === supplierHighlight
                     ? 'light'

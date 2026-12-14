@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { useProductBarcodeCapture } from './useProductBarcodeCapture';
-function Form({ enabled = true }: { enabled?: boolean }) {
+function Form({ enabled = true }: Readonly<{ enabled?: boolean }>) {
   const root = useRef<HTMLDivElement>(null);
   const [code, setCode] = useState('');
   useProductBarcodeCapture(enabled, setCode, root);
@@ -18,8 +18,8 @@ function Form({ enabled = true }: { enabled?: boolean }) {
 }
 
 afterEach(cleanup);
-function key(input: HTMLElement, key: string, time: number) {
-  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+function key(input: HTMLElement, key: string, time: number, options: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options });
   Object.defineProperty(event, 'timeStamp', { value: time });
   fireEvent(input, event);
   return event;
@@ -68,5 +68,42 @@ it('keeps ordinary typing/Enter and another form untouched', () => {
     time += 5;
   }
   expect(key(outside, 'Enter', time).defaultPrevented).toBe(false);
+  expect(screen.getByRole('status').textContent).toBe('');
+});
+
+it('restores the Ionic field model when the scanner sends a Tab terminator', () => {
+  render(<Form />);
+  const input = screen.getByLabelText('Name') as HTMLInputElement;
+  const ion = document.createElement('ion-input');
+  input.before(ion);
+  ion.appendChild(input);
+  const update = vi.fn();
+  ion.addEventListener('ionInput', update);
+  let time = 60;
+  for (const digit of '00321') {
+    key(input, digit, time);
+    input.value += digit;
+    time += 4;
+  }
+  expect(key(input, 'Tab', time).defaultPrevented).toBe(true);
+  expect(ion.value).toBe('Tea');
+  expect(update.mock.calls[0][0].detail.value).toBe('Tea');
+  expect(screen.getByRole('status').textContent).toBe('00321');
+});
+
+it('cancels an interrupted burst on window blur, repeated keys and composition', () => {
+  render(<Form />);
+  const input = screen.getByLabelText('Name');
+  const interrupts = [
+    () => fireEvent(window, new Event('blur')),
+    () => key(input, '1', 117, { repeat: true }),
+    () => key(input, '1', 117, { isComposing: true }),
+    () => key(input, 'Shift', 117),
+  ];
+  for (const interrupt of interrupts) {
+    Array.from('1234').forEach((digit, index) => key(input, digit, 100 + index * 4));
+    interrupt();
+    expect(key(input, 'Tab', 120).defaultPrevented).toBe(false);
+  }
   expect(screen.getByRole('status').textContent).toBe('');
 });

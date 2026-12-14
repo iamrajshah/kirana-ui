@@ -10,6 +10,7 @@ interface SelectProps {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  onSearch?: (query: string) => void;
   options: readonly Option[] | Option[];
   placeholder?: string;
   required?: boolean;
@@ -21,6 +22,7 @@ export const Select: React.FC<SelectProps> = ({
   label,
   value,
   onChange,
+  onSearch,
   options,
   placeholder,
   required = false,
@@ -32,6 +34,7 @@ export const Select: React.FC<SelectProps> = ({
       label={label}
       value={value}
       onChange={onChange}
+      onSearch={onSearch}
       options={options}
       placeholder={placeholder}
       required={required}

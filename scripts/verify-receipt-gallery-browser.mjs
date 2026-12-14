@@ -15,6 +15,7 @@ const browser = await chromium.launch({
   headless: true,
   ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
 });
+const paperWidths = { 58: 164.41, 80: 226.77, A4: 595.28 };
 const results = [];
 try {
   for (const template of ['CLASSIC', 'MODERN', 'COMPACT', 'LOGO_LEFT', 'BRAND_CENTRE', 'DETAILED'])
@@ -28,7 +29,10 @@ try {
       await page.goto(
         `${base}/tests/browser/receipt-gallery.html?template=${template}&paper=${paper}`
       );
-      await page.locator('.sale-receipt__logo').waitFor();
+      const imageLoaded = await page.locator('.sale-receipt__logo').evaluate(async (img) => {
+        await img.decode();
+        return img.naturalWidth > 0;
+      });
       await page.getByRole('checkbox', { name: 'Long bill sample' }).check();
       if (paper === 'A4') await page.getByRole('checkbox', { name: 'A4', exact: true }).check();
       await page.getByRole('button', { name: 'Preview PDF', exact: true }).click();
@@ -43,21 +47,21 @@ try {
       await fs.writeFile(`${out}/${template}-${paper}.pdf`, buffer);
       const media = buffer.toString('latin1').match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)/);
       const width = Number(media?.[1]);
-      const expected = paper === '58' ? 164.41 : paper === '80' ? 226.77 : 595.28;
-      const imageLoaded = await page
-        .locator('.sale-receipt__logo')
-        .evaluate((img) => img.complete && img.naturalWidth > 0);
+      const expected = paperWidths[paper];
+      const embeddedImage = buffer.includes(Buffer.from('/Subtype /Image'));
       results.push({
         template,
         paper,
         pdfBytes: buffer.length,
         width,
         imageLoaded,
+        embeddedImage,
         errors,
         pass:
           Math.abs(width - expected) < 0.1 &&
           buffer.length > 1000 &&
           imageLoaded &&
+          embeddedImage &&
           errors.length === 0,
       });
       console.log(JSON.stringify(results.at(-1)));

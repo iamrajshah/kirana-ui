@@ -107,6 +107,113 @@ export const HeldBillsPanel: React.FC<HeldBillsPanelProps> = ({
     }
   };
 
+  const renderHeldBills = () => {
+    if (isLoading) {
+      return (
+        <div className="held-bills-panel__state">
+          <IonSpinner />
+        </div>
+      );
+    }
+    if (isError) {
+      return (
+        <div className="held-bills-panel__state">
+          <p>{t('billing.heldBills.loadFailed')}</p>
+          <IonButton fill="outline" onClick={() => void refetch()}>
+            <IonIcon icon={refresh} slot="start" />
+            {t('common.retry')}
+          </IonButton>
+        </div>
+      );
+    }
+    if (bills.length === 0) {
+      return (
+        <div className="held-bills-panel__state">
+          <strong>{t('billing.heldBills.empty')}</strong>
+          <p>{t('billing.heldBills.emptyHint')}</p>
+        </div>
+      );
+    }
+    return (
+      <div className="held-bills-panel__list" aria-busy={isFetching}>
+        {bills.map((bill) => {
+          const isMine = bill.holder?.id === currentUser.id || bill.held_by === currentUser.id;
+          const activeOther = bill.lease_state === 'active' && !isMine;
+          const pending = pendingBillId === bill.id;
+          const renderLeaseActions = () => {
+            if (bill.lease_state === 'active' && isMine) {
+              return (
+                <>
+                  <IonButton
+                    disabled={pending}
+                    onClick={() => onBeforeResume(bill) && onResume(bill)}
+                  >
+                    {t('billing.heldBills.resume')}
+                  </IonButton>
+                  <IonButton
+                    fill="outline"
+                    color="medium"
+                    disabled={pending}
+                    onClick={() => void runRelease(bill)}
+                  >
+                    {t('billing.heldBills.release')}
+                  </IonButton>
+                </>
+              );
+            }
+            if (activeOther) {
+              return (
+                <>
+                  <span className="held-bill-card__readonly">
+                    {t('billing.heldBills.readOnly')}
+                  </span>
+                  {canTakeOver && (
+                    <IonButton
+                      fill="outline"
+                      disabled={pending}
+                      onClick={() => void runClaim(bill, true)}
+                    >
+                      {t('billing.heldBills.takeOver')}
+                    </IonButton>
+                  )}
+                </>
+              );
+            }
+            return (
+              <IonButton disabled={pending} onClick={() => void runClaim(bill)}>
+                {t('billing.heldBills.claim')}
+              </IonButton>
+            );
+          };
+          return (
+            <article
+              className="held-bill-card"
+              data-highlighted={bill.id === focusBillId || undefined}
+              key={bill.id}
+            >
+              <div className="held-bill-card__topline">
+                <strong>{formatCurrency(Number(bill.total_amount || 0))}</strong>
+                <span data-state={bill.lease_state}>
+                  {t(`billing.heldBills.lease.${bill.lease_state}`)}
+                </span>
+              </div>
+              <p className="held-bill-card__meta">
+                {bill.item_count} {t('billing.heldBills.items')} ·{' '}
+                {heldAge(bill.held_at, i18n.language)}
+              </p>
+              <p className="held-bill-card__holder">
+                {bill.holder
+                  ? [bill.holder.name, bill.held_counter].filter(Boolean).join(' · ')
+                  : t('billing.heldBills.availableAnyCounter')}
+              </p>
+
+              <div className="held-bill-card__actions">{renderLeaseActions()}</div>
+            </article>
+          );
+        })}
+      </div>
+    );
+  };
   return (
     <section className="held-bills-panel" aria-label={t('billing.heldBills.title')}>
       <header className="held-bills-panel__header">
@@ -132,97 +239,7 @@ export const HeldBillsPanel: React.FC<HeldBillsPanelProps> = ({
         </button>
       </header>
 
-      <div className="held-bills-panel__body">
-        {isLoading ? (
-          <div className="held-bills-panel__state">
-            <IonSpinner />
-          </div>
-        ) : isError ? (
-          <div className="held-bills-panel__state">
-            <p>{t('billing.heldBills.loadFailed')}</p>
-            <IonButton fill="outline" onClick={() => void refetch()}>
-              <IonIcon icon={refresh} slot="start" />
-              {t('common.retry')}
-            </IonButton>
-          </div>
-        ) : bills.length === 0 ? (
-          <div className="held-bills-panel__state">
-            <strong>{t('billing.heldBills.empty')}</strong>
-            <p>{t('billing.heldBills.emptyHint')}</p>
-          </div>
-        ) : (
-          <div className="held-bills-panel__list" aria-busy={isFetching}>
-            {bills.map((bill) => {
-              const isMine = bill.holder?.id === currentUser.id || bill.held_by === currentUser.id;
-              const activeOther = bill.lease_state === 'active' && !isMine;
-              const pending = pendingBillId === bill.id;
-              return (
-                <article
-                  className="held-bill-card"
-                  data-highlighted={bill.id === focusBillId || undefined}
-                  key={bill.id}
-                >
-                  <div className="held-bill-card__topline">
-                    <strong>{formatCurrency(Number(bill.total_amount || 0))}</strong>
-                    <span data-state={bill.lease_state}>
-                      {t(`billing.heldBills.lease.${bill.lease_state}`)}
-                    </span>
-                  </div>
-                  <p className="held-bill-card__meta">
-                    {bill.item_count} {t('billing.heldBills.items')} ·{' '}
-                    {heldAge(bill.held_at, i18n.language)}
-                  </p>
-                  <p className="held-bill-card__holder">
-                    {bill.holder
-                      ? `${bill.holder.name}${bill.held_counter ? ` · ${bill.held_counter}` : ''}`
-                      : t('billing.heldBills.availableAnyCounter')}
-                  </p>
-
-                  <div className="held-bill-card__actions">
-                    {bill.lease_state === 'active' && isMine ? (
-                      <>
-                        <IonButton
-                          disabled={pending}
-                          onClick={() => onBeforeResume(bill) && onResume(bill)}
-                        >
-                          {t('billing.heldBills.resume')}
-                        </IonButton>
-                        <IonButton
-                          fill="outline"
-                          color="medium"
-                          disabled={pending}
-                          onClick={() => void runRelease(bill)}
-                        >
-                          {t('billing.heldBills.release')}
-                        </IonButton>
-                      </>
-                    ) : activeOther ? (
-                      <>
-                        <span className="held-bill-card__readonly">
-                          {t('billing.heldBills.readOnly')}
-                        </span>
-                        {canTakeOver && (
-                          <IonButton
-                            fill="outline"
-                            disabled={pending}
-                            onClick={() => void runClaim(bill, true)}
-                          >
-                            {t('billing.heldBills.takeOver')}
-                          </IonButton>
-                        )}
-                      </>
-                    ) : (
-                      <IonButton disabled={pending} onClick={() => void runClaim(bill)}>
-                        {t('billing.heldBills.claim')}
-                      </IonButton>
-                    )}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      <div className="held-bills-panel__body">{renderHeldBills()}</div>
     </section>
   );
 };

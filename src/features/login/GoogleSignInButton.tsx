@@ -1,5 +1,8 @@
 import React, { useEffect, useRef } from 'react';
-import { NativeGoogleCredentialProvider, WebGoogleIdentityProvider } from './googleIdentityProvider';
+import {
+  NativeGoogleCredentialProvider,
+  WebGoogleIdentityProvider,
+} from './googleIdentityProvider';
 import { useTranslation } from 'react-i18next';
 import { isNativeAndroid, isNativeIOS } from '@core/auth/deviceIdentity';
 import { KiranaNativeAuth } from '@core/auth/nativeAuthPlugin';
@@ -17,15 +20,13 @@ export const GoogleSignInButton: React.FC<{
 
   useEffect(() => {
     if (!entryEnabled || !target.current || !clientId) return;
+    const nativeSource = isNativeIOS() ? 'ios' : 'android';
     const provider =
       isNativeAndroid() || isNativeIOS()
-        ? new NativeGoogleCredentialProvider(
-            async () => {
-              const result = await KiranaNativeAuth.signInWithGoogle({ serverClientId: clientId });
-              return result.credential;
-            },
-            isNativeIOS() ? 'ios' : 'android'
-          )
+        ? new NativeGoogleCredentialProvider(async () => {
+            const result = await KiranaNativeAuth.signInWithGoogle({ serverClientId: clientId });
+            return result.credential;
+          }, nativeSource)
         : new WebGoogleIdentityProvider(clientId);
     return provider.render(target.current, {
       onCredential: (identity) => onCredential(identity.credential, identity.source),

@@ -50,6 +50,17 @@ const validCount = (quantity: string) =>
 const physicalQuantity = (item: Inventory) => item.physical_quantity ?? item.quantity;
 const saleableQuantity = (item: Inventory) => item.saleable_quantity ?? item.quantity;
 
+function inventoryChanged(error: unknown) {
+  return typeof error === 'object' && error !== null && 'status' in error && error.status === 409;
+}
+
+function stockEditError(quantity: string, threshold: string) {
+  const invalid = (value: string) => !Number.isSafeInteger(Number(value)) || Number(value) < 0;
+  if (!quantity.trim() || invalid(quantity)) return 'inventory.validQuantityRequired';
+  if (threshold && invalid(threshold)) return 'inventory.validThresholdRequired';
+  return undefined;
+}
+
 export const InventoryPage: React.FC = () => {
   const { t } = useTranslation();
   const deviceWrite = useDeviceWriteAccess('INVENTORY');
@@ -171,17 +182,9 @@ export const InventoryPage: React.FC = () => {
     try {
       if (!selectedItem) return;
 
-      if (!quantity.trim() || !Number.isSafeInteger(Number(quantity)) || Number(quantity) < 0) {
-        setErrorMessage(t('inventory.validQuantityRequired'));
-        setShowError(true);
-        return;
-      }
-
-      if (
-        lowStockThreshold &&
-        (!Number.isSafeInteger(Number(lowStockThreshold)) || Number(lowStockThreshold) < 0)
-      ) {
-        setErrorMessage(t('inventory.validThresholdRequired'));
+      const inputError = stockEditError(quantity, lowStockThreshold);
+      if (inputError) {
+        setErrorMessage(t(inputError));
         setShowError(true);
         return;
       }
@@ -207,8 +210,7 @@ export const InventoryPage: React.FC = () => {
       setShowModal(false);
     } catch (error: unknown) {
       console.error('❌ Error updating inventory:', error);
-      const conflict =
-        typeof error === 'object' && error !== null && 'status' in error && error.status === 409;
+      const conflict = inventoryChanged(error);
       if (conflict) {
         setShowModal(false);
         if (skip === 0) void refetch();
@@ -270,6 +272,117 @@ export const InventoryPage: React.FC = () => {
     }
   };
 
+  const addToStocktake = (item: (typeof visibleInventory)[number]) => {
+    setStockCount((rows) => [...rows, { item, quantity: '' }]);
+  };
+  const renderInventory = () => {
+    if ((isLoading || isFetching) && allInventory.length === 0) {
+      return <Loading isOpen={true} />;
+    }
+    if (isError && allInventory.length === 0) {
+      return (
+        <div className="workspace-state" role="alert">
+          <p>{t('inventory.loadError')}</p>
+          <Button onClick={() => refetch()}>{t('common.retry')}</Button>
+        </div>
+      );
+    }
+    if (visibleInventory.length === 0) {
+      return <EmptyState message={t('inventory.noInventoryItems')} />;
+    }
+    return (
+      <>
+        <div>
+          {categoryNames.map((categoryName) => (
+            <section key={categoryName} className="stock-category">
+              <h2 className="stock-category-heading">
+                {categoryName}
+                <IonBadge color="primary">{groupedInventory[categoryName].length}</IonBadge>
+              </h2>
+              <div className="stock-card-grid">
+                {groupedInventory[categoryName].map((item) => (
+                  <article key={item.variant_id} className="workspace-record stock-card">
+                    <div className="stock-card-top">
+                      <div>
+                        <h2>{item.variant?.product?.name}</h2>
+                        <p>
+                          {t('products.sku')}: {item.variant?.sku}
+                        </p>
+                      </div>
+                      <div className="stock-card-quantities">
+                        <div>
+                          <p>{t('inventory.physicalOnHand')}</p>
+                          <IonBadge
+                            color={item.is_low_stock ? 'danger' : 'success'}
+                            className="text-lg"
+                          >
+                            {formatNumber(physicalQuantity(item))}
+                          </IonBadge>
+                        </div>
+                        {saleableQuantity(item) !== physicalQuantity(item) && (
+                          <div>
+                            <p>{t('inventory.saleableStock')}</p>
+                            <IonBadge color="warning" className="text-lg">
+                              {formatNumber(saleableQuantity(item))}
+                            </IonBadge>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="stock-card-bottom">
+                      <div>
+                        <p>
+                          {t('inventory.lowStockThreshold')}: {item.low_stock_threshold}
+                        </p>
+                        {item.is_low_stock && (
+                          <p className="stock-warning">{t('inventory.lowStockWarning')}</p>
+                        )}
+                      </div>
+                      {counting && canCount ? (
+                        <IonButton
+                          fill="outline"
+                          disabled={
+                            item.version === undefined ||
+                            reconciling ||
+                            stockCount.length >= STOCK_COUNT_LIMIT ||
+                            stockCount.some((row) => row.item.variant_id === item.variant_id)
+                          }
+                          onClick={() => addToStocktake(item)}
+                        >
+                          {t('inventory.addToStocktake')}
+                        </IonButton>
+                      ) : (
+                        <IonButton
+                          disabled={!deviceWrite}
+                          onClick={() => handleEditClick(item)}
+                          fill="outline"
+                          aria-label={t('common.edit')}
+                        >
+                          <IonIcon slot="start" icon={create} />
+                          {t('common.edit')}
+                        </IonButton>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+        {isError && allInventory.length > 0 && (
+          <div className="workspace-state" role="alert">
+            <p>{t('common.loadMoreError')}</p>
+            <Button onClick={() => refetch()} variant="outline">
+              {t('common.retry')}
+            </Button>
+          </div>
+        )}
+        <IonInfiniteScroll threshold="50%" onIonInfinite={loadMore} disabled={!hasMore || isError}>
+          <IonInfiniteScrollContent loadingText={t('inventory.loadingMore')} />
+        </IonInfiniteScroll>
+      </>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('inventory.title')} />
@@ -380,113 +493,7 @@ export const InventoryPage: React.FC = () => {
             </section>
           )}
 
-          {(isLoading || isFetching) && allInventory.length === 0 ? (
-            <Loading isOpen={true} />
-          ) : isError && allInventory.length === 0 ? (
-            <div className="workspace-state" role="alert">
-              <p>{t('inventory.loadError')}</p>
-              <Button onClick={() => refetch()}>{t('common.retry')}</Button>
-            </div>
-          ) : visibleInventory.length === 0 ? (
-            <EmptyState message={t('inventory.noInventoryItems')} />
-          ) : (
-            <>
-              <div>
-                {categoryNames.map((categoryName) => (
-                  <section key={categoryName} className="stock-category">
-                    <h2 className="stock-category-heading">
-                      {categoryName}
-                      <IonBadge color="primary">{groupedInventory[categoryName].length}</IonBadge>
-                    </h2>
-                    <div className="stock-card-grid">
-                      {groupedInventory[categoryName].map((item) => (
-                        <article key={item.variant_id} className="workspace-record stock-card">
-                          <div className="stock-card-top">
-                            <div>
-                              <h2>{item.variant?.product?.name}</h2>
-                              <p>
-                                {t('products.sku')}: {item.variant?.sku}
-                              </p>
-                            </div>
-                            <div className="stock-card-quantities">
-                              <div>
-                                <p>{t('inventory.physicalOnHand')}</p>
-                                <IonBadge
-                                  color={item.is_low_stock ? 'danger' : 'success'}
-                                  className="text-lg"
-                                >
-                                  {formatNumber(physicalQuantity(item))}
-                                </IonBadge>
-                              </div>
-                              {saleableQuantity(item) !== physicalQuantity(item) && (
-                                <div>
-                                  <p>{t('inventory.saleableStock')}</p>
-                                  <IonBadge color="warning" className="text-lg">
-                                    {formatNumber(saleableQuantity(item))}
-                                  </IonBadge>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                          <div className="stock-card-bottom">
-                            <div>
-                              <p>
-                                {t('inventory.lowStockThreshold')}: {item.low_stock_threshold}
-                              </p>
-                              {item.is_low_stock && (
-                                <p className="stock-warning">{t('inventory.lowStockWarning')}</p>
-                              )}
-                            </div>
-                            {counting && canCount ? (
-                              <IonButton
-                                fill="outline"
-                                disabled={
-                                  item.version === undefined ||
-                                  reconciling ||
-                                  stockCount.length >= STOCK_COUNT_LIMIT ||
-                                  stockCount.some((row) => row.item.variant_id === item.variant_id)
-                                }
-                                onClick={() =>
-                                  setStockCount((rows) => [...rows, { item, quantity: '' }])
-                                }
-                              >
-                                {t('inventory.addToStocktake')}
-                              </IonButton>
-                            ) : (
-                              <IonButton
-                                disabled={!deviceWrite}
-                                onClick={() => handleEditClick(item)}
-                                fill="outline"
-                                aria-label={t('common.edit')}
-                              >
-                                <IonIcon slot="start" icon={create} />
-                                {t('common.edit')}
-                              </IonButton>
-                            )}
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  </section>
-                ))}
-              </div>
-              {isError && allInventory.length > 0 && (
-                <div className="workspace-state" role="alert">
-                  <p>{t('common.loadMoreError')}</p>
-                  <Button onClick={() => refetch()} variant="outline">
-                    {t('common.retry')}
-                  </Button>
-                </div>
-              )}
-              <IonInfiniteScroll
-                threshold="50%"
-                onIonInfinite={loadMore}
-                disabled={!hasMore || isError}
-              >
-                <IonInfiniteScrollContent loadingText={t('inventory.loadingMore')} />
-              </IonInfiniteScroll>
-            </>
-          )}
+          {renderInventory()}
         </div>
 
         {selectedItem && (

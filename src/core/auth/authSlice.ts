@@ -19,7 +19,7 @@ interface AuthState {
 
 interface CredentialsPayload {
   user: User;
-  tenant?: User['tenant'];
+  tenant?: NonNullable<User['tenant']>;
   tokens?: {
     access_token?: string;
     accessToken?: string;
@@ -57,7 +57,16 @@ interface TokenRefreshPayload extends SessionBoundPayload {
   nextRefreshToken: string;
 }
 
-const storedUser: User | null = JSON.parse(localStorage.getItem(STORAGE_KEYS.USER) || 'null');
+function readStoredObject<T extends object>(key: string): T | null {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as T) : null;
+  } catch {
+    return null;
+  }
+}
+const cachedUser = readStoredObject<User>(STORAGE_KEYS.USER);
+const storedUser = cachedUser?.id && Array.isArray(cachedUser.roles) ? cachedUser : null;
 const storeWebToken = (key: string, value: string) => {
   if (!isNativeMobile()) localStorage.setItem(key, value);
 };
@@ -67,14 +76,17 @@ const isPersistedTokenCurrent = (key: string, expected: string | null) =>
 
 const initialState: AuthState = {
   user: storedUser,
-  accessToken: webToken(STORAGE_KEYS.ACCESS_TOKEN),
-  refreshToken: webToken(STORAGE_KEYS.REFRESH_TOKEN),
+  accessToken: storedUser ? webToken(STORAGE_KEYS.ACCESS_TOKEN) : null,
+  refreshToken: storedUser ? webToken(STORAGE_KEYS.REFRESH_TOKEN) : null,
   sessionVersion: storedUser ? 1 : 0,
   profileUpdateSequence: 0,
   lastAppliedProfileUpdateSequence: 0,
   profileUpdateRequests: {},
-  mustChangePassword: localStorage.getItem(STORAGE_KEYS.MUST_CHANGE_PASSWORD) === 'true',
-  sessionContext: JSON.parse(localStorage.getItem(STORAGE_KEYS.SESSION_CONTEXT) || 'null'),
+  mustChangePassword:
+    !!storedUser && localStorage.getItem(STORAGE_KEYS.MUST_CHANGE_PASSWORD) === 'true',
+  sessionContext: storedUser
+    ? readStoredObject<SessionContext>(STORAGE_KEYS.SESSION_CONTEXT)
+    : null,
 };
 
 const authSlice = createSlice({
@@ -84,17 +96,14 @@ const authSlice = createSlice({
     setCredentials: (state, action: PayloadAction<CredentialsPayload>) => {
       const payload = action.payload;
 
-      let user: User;
+      const user: User = payload.tenant
+        ? { ...payload.user, tenant: payload.tenant }
+        : payload.user;
       let access_token: string;
       let refresh_token: string;
 
       // Handle response format: {user, tenant, tokens: {accessToken, refreshToken}}
       if (payload.tokens) {
-        // Merge tenant info into user object
-        user = {
-          ...payload.user,
-          tenant: payload.tenant,
-        };
         // Try different possible property names
         access_token =
           payload.tokens.access_token || payload.tokens.accessToken || payload.tokens.access || '';
@@ -106,7 +115,6 @@ const authSlice = createSlice({
       }
       // Handle format: {user, access_token, refresh_token}
       else if (payload.access_token) {
-        user = payload.user;
         access_token = payload.access_token;
         refresh_token = payload.refresh_token;
       } else {
@@ -117,7 +125,15 @@ const authSlice = createSlice({
         return;
       }
 
-      if (!state.user || state.user.id !== user.id || !state.accessToken) {
+      if (
+        !state.user ||
+        state.user.id !== user.id ||
+        state.user.tenant?.id !== user.tenant?.id ||
+        !state.accessToken
+      ) {
+        state.mustChangePassword = false;
+        state.sessionContext = null;
+        localStorage.removeItem(STORAGE_KEYS.SESSION_CONTEXT);
         state.sessionVersion += 1;
         state.profileUpdateSequence = 0;
         state.lastAppliedProfileUpdateSequence = 0;
@@ -291,5 +307,5 @@ export const selectMustChangePassword = (state: { auth: AuthState }) =>
 export const selectUserRole = (state: { auth: AuthState }) => state.auth.user?.roles?.[0];
 export const selectCommercialAccess = (state: { auth: AuthState }) => {
   const access = state.auth.sessionContext?.commercialAccess;
-  return access && 'planCode' in access ? access : null;
+  return access && typeof access === 'object' && 'planCode' in access ? access : null;
 };

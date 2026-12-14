@@ -2,7 +2,7 @@ import React from 'react';
 import i18n from './counterTranslations';
 import { priceBill, type Snapshot, type Entry } from './counterJournal';
 const money = (paise: number) => '₹' + (paise / 100).toFixed(2);
-export function CounterReceipt({ s, e }: { s: Snapshot; e: Entry }) {
+export function CounterReceipt({ s, e }: Readonly<{ s: Snapshot; e: Entry }>) {
   const customer = s.customers.find((c) => c.id === e.customer);
   const priced = priceBill(s, e.lines, e.billDiscount).map((line, i) => ({
     ...line,
@@ -17,19 +17,22 @@ export function CounterReceipt({ s, e }: { s: Snapshot; e: Entry }) {
         priced.reduce((sum, line) => sum + line.product.mrp! * line.quantity - line.total, 0)
       )
     : 0;
+  const receiptTitle = () => {
+    if (e.collectInvoice) {
+      return i18n.t('offlineCounter.collectionReceipt');
+    }
+    if (s.mode === 'GST_TAX_INVOICE') {
+      return i18n.t('offlineCounter.taxInvoice');
+    }
+    return i18n.t('offlineCounter.salesReceipt');
+  };
   return (
     <article aria-label={i18n.t('offlineCounter.issuedReceipt')}>
       <h2>{s.seller.supplier_name}</h2>
       <p>
         {s.seller.address_line1} {s.seller.phone}
       </p>
-      <h3>
-        {e.collectInvoice
-          ? i18n.t('offlineCounter.collectionReceipt')
-          : s.mode === 'GST_TAX_INVOICE'
-            ? i18n.t('offlineCounter.taxInvoice')
-            : i18n.t('offlineCounter.salesReceipt')}
-      </h3>
+      <h3>{receiptTitle()}</h3>
       <p>
         {s.numbers[e.seq - 1]} ·{' '}
         {new Date(e.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}

@@ -27,25 +27,31 @@ export function CounterStatus() {
           setNotice(i18n.t('offlineCounter.paused'));
           return;
         }
-        setNotice(
-          !j.snapshot
-            ? j.paused
-              ? i18n.t('offlineCounter.paused')
-              : reason || i18n.t('offlineCounter.preparing')
-            : j.error
-              ? i18n.t('offlineCounter.reviewReceipts')
-              : !navigator.onLine || (j.offlineSince && !j.recoveredAt)
-                ? i18n.t('offlineCounter.outageCount', {
-                    minutes: Math.max(
-                      0,
-                      Math.floor((Date.now() - (j.offlineSince ?? Date.now())) / 60000)
-                    ),
-                    count: j.entries.length - j.acknowledged,
-                  })
-                : j.entries.length > j.acknowledged
-                  ? i18n.t('offlineCounter.syncReceipts')
-                  : i18n.t('offlineCounter.ready')
-        );
+        const offlineStatus = () => {
+          if (!j.snapshot) {
+            if (j.paused) {
+              return i18n.t('offlineCounter.paused');
+            }
+            return reason || i18n.t('offlineCounter.preparing');
+          }
+          if (j.error) {
+            return i18n.t('offlineCounter.reviewReceipts');
+          }
+          if (!navigator.onLine || (j.offlineSince && !j.recoveredAt)) {
+            return i18n.t('offlineCounter.outageCount', {
+              minutes: Math.max(
+                0,
+                Math.floor((Date.now() - (j.offlineSince ?? Date.now())) / 60000)
+              ),
+              count: j.entries.length - j.acknowledged,
+            });
+          }
+          if (j.entries.length > j.acknowledged) {
+            return i18n.t('offlineCounter.syncReceipts');
+          }
+          return i18n.t('offlineCounter.ready');
+        };
+        setNotice(offlineStatus());
       } catch {
         if (live) setNotice('');
       }

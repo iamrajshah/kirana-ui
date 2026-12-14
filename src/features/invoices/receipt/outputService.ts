@@ -151,6 +151,17 @@ export const createReceiptOutputService = (overrides: Partial<OutputDependencies
     );
   };
 
+  const completePrint = async (receipt: ReceiptViewModel, paperWidth: ReceiptPaperWidth) => {
+    const action = 'print' as const;
+    const blob = await dependencies.createPdf(receipt, paperWidth);
+    const printed = await dependencies.print(blob, paperWidth);
+    setState(
+      printed === false
+        ? { phase: 'cancelled', action, fallbackDownloaded: false }
+        : { phase: 'completed', action }
+    );
+  };
+
   const run = async (
     action: ReceiptOutputAction,
     receipt: ReceiptViewModel,
@@ -161,13 +172,7 @@ export const createReceiptOutputService = (overrides: Partial<OutputDependencies
 
     try {
       if (action === 'print') {
-        const blob = await dependencies.createPdf(receipt, paperWidth);
-        const printed = await dependencies.print(blob, paperWidth);
-        setState(
-          printed === false
-            ? { phase: 'cancelled', action, fallbackDownloaded: false }
-            : { phase: 'completed', action }
-        );
+        await completePrint(receipt, paperWidth);
         return state;
       }
 

@@ -2,7 +2,9 @@ import React from 'react';
 import { downloadLockedFiles } from './recoveryFiles';
 import i18n from './counterTranslations';
 
-export default function LockedCounterExport({ onError }: { onError: (reason: string) => void }) {
+export default function LockedCounterExport({
+  onError,
+}: Readonly<{ onError: (reason: string) => void }>) {
   return (
     <details className="ion-padding">
       <summary>{i18n.t('offlineCounter.recovery')}</summary>

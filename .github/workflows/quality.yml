@@ -11,14 +11,64 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
           cache: npm
       - run: npm ci
-      - run: npm run test:android-compat
+        id: install
       - run: npm run lint
-      - run: npm test
-      - run: npm run build
-      - run: npm run test:offline-shell
+      - name: Build POS and verify Google readiness against the local test API
+        run: npm run build:ci
+      - name: Test release tools and record executable script coverage
+        run: |
+          node --test --experimental-test-coverage \
+            '--test-coverage-include=scripts/**' \
+            '--test-coverage-exclude=scripts/*.checks.*' '--test-coverage-exclude=scripts/*.browser.*' \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination="$RUNNER_TEMP/release-tools.lcov" \
+            scripts/capacitor-cli-templates.checks.mjs \
+            scripts/patch-capacitor-share-android.checks.mjs \
+            scripts/check-google-release-readiness.checks.mjs \
+            scripts/verify-offline-shell.browser.cjs
+      - name: Verify counter layout and scanner handling in Chromium
+        id: counter-browser
+        env:
+          QA_URL: http://127.0.0.1:5183
+          VITE_API_BASE_URL: http://127.0.0.1:5183/api/v1
+        run: |
+          npm run dev -- --host 127.0.0.1 --port 5183 --strictPort > "$RUNNER_TEMP/pos-preview.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          curl --fail --silent --retry 20 --retry-connrefused "$QA_URL/tests/browser/counter-billing.html" > /dev/null
+          CHROME_PATH="$(command -v google-chrome)" NODE_V8_COVERAGE="$RUNNER_TEMP/pos-script-v8" node scripts/verify-counter-billing-browser.mjs
+      - name: Preserve the counter matrix and script coverage
+        if: ${{ !cancelled() && steps.counter-browser.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: counter-browser-evidence
+          path: |
+            output/counter-billing
+            ${{ runner.temp }}/pos-script-v8
+          if-no-files-found: error
+      - name: Test the entire POS with coverage
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:coverage
+      - name: Collect release-tool coverage alongside application coverage
+        if: ${{ !cancelled() }}
+        run: |
+          if test -f "$RUNNER_TEMP/release-tools.lcov"; then
+            mkdir -p coverage
+            cp "$RUNNER_TEMP/release-tools.lcov" coverage/release-tools.lcov
+          fi
+      - name: Preserve per-file coverage for review
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: staff-pos-coverage
+          path: |
+            coverage/coverage-summary.json
+            coverage/lcov.info
+            coverage/release-tools.lcov
+          if-no-files-found: error

@@ -41,83 +41,86 @@ describe('GST report API contract', () => {
           disclaimer: 'Preparation aid only.',
           warnings: [],
         };
-        const data = request.url.includes('/summary')
-          ? {
-              ...base,
-              outward: { taxableValue: 100, cgst: 9, sgst: 9, igst: 0, totalTax: 18 },
-              inward: { taxableValue: 40, invoiceValue: 47.2 },
-              inputTaxCredit: { cgst: 3.6, sgst: 3.6, igst: 0, total: 7.2 },
-              estimatedNetLiability: { cgst: 5.4, sgst: 5.4, igst: 0, total: 10.8 },
-            }
-          : request.url.includes('/sales-register')
-            ? {
-                ...base,
-                rows: [
-                  {
-                    invoiceDate: '2026-11-03',
-                    invoiceNumber: 'KJS-1',
-                    customerName: 'Walk-in customer',
-                    customerGstin: '',
-                    placeOfSupplyCode: '27',
-                    taxableValue: 100,
-                    cgst: 9,
-                    sgst: 9,
-                    igst: 0,
-                    invoiceValue: 118,
-                    status: 'PAID',
-                  },
-                ],
-              }
-            : request.url.includes('/purchase-register')
-              ? {
-                  ...base,
-                  rows: [
-                    {
-                      invoiceDate: '2026-11-02',
-                      invoiceNumber: 'SUP-1',
-                      supplierName: 'Gemini Oils',
-                      supplierGstin: '',
-                      taxableValue: 40,
-                      inputCgst: 3.6,
-                      inputSgst: 3.6,
-                      inputIgst: 0,
-                      invoiceValue: 47.2,
-                      status: 'PAID',
-                      taxSnapshotComplete: true,
-                    },
-                  ],
-                }
-              : {
-                  ...base,
-                  rows: [
-                    {
-                      supplyCategory: 'B2B',
-                      hsnCode: '1512',
-                      uqcCode: 'LTR',
-                      gstRate: 5,
-                      totalQuantity: 2,
-                      taxableValue: 100,
-                      cgst: 2.5,
-                      sgst: 2.5,
-                      igst: 0,
-                      totalTax: 5,
-                    },
-                  ],
-                  purchaseAnalysis: [
-                    {
-                      hsnCode: '1512',
-                      uqcCode: 'LTR',
-                      gstRate: 5,
-                      totalQuantity: 1,
-                      taxableValue: 40,
-                      inputCgst: 1,
-                      inputSgst: 1,
-                      inputIgst: 0,
-                      eligibleInputTax: 2,
-                      ineligibleInputTax: 0,
-                    },
-                  ],
-                };
+        let data;
+        if (request.url.includes('/summary')) {
+          data = {
+            ...base,
+            outward: { taxableValue: 100, cgst: 9, sgst: 9, igst: 0, totalTax: 18 },
+            inward: { taxableValue: 40, invoiceValue: 47.2 },
+            inputTaxCredit: { cgst: 3.6, sgst: 3.6, igst: 0, total: 7.2 },
+            estimatedNetLiability: { cgst: 5.4, sgst: 5.4, igst: 0, total: 10.8 },
+          };
+        } else if (request.url.includes('/sales-register')) {
+          data = {
+            ...base,
+            rows: [
+              {
+                invoiceDate: '2026-11-03',
+                invoiceNumber: 'KJS-1',
+                customerName: 'Walk-in customer',
+                customerGstin: '',
+                placeOfSupplyCode: '27',
+                taxableValue: 100,
+                cgst: 9,
+                sgst: 9,
+                igst: 0,
+                invoiceValue: 118,
+                status: 'PAID',
+              },
+            ],
+          };
+        } else if (request.url.includes('/purchase-register')) {
+          data = {
+            ...base,
+            rows: [
+              {
+                invoiceDate: '2026-11-02',
+                invoiceNumber: 'SUP-1',
+                supplierName: 'Gemini Oils',
+                supplierGstin: '',
+                taxableValue: 40,
+                inputCgst: 3.6,
+                inputSgst: 3.6,
+                inputIgst: 0,
+                invoiceValue: 47.2,
+                status: 'PAID',
+                taxSnapshotComplete: true,
+              },
+            ],
+          };
+        } else {
+          data = {
+            ...base,
+            rows: [
+              {
+                supplyCategory: 'B2B',
+                hsnCode: '1512',
+                uqcCode: 'LTR',
+                gstRate: 5,
+                totalQuantity: 2,
+                taxableValue: 100,
+                cgst: 2.5,
+                sgst: 2.5,
+                igst: 0,
+                totalTax: 5,
+              },
+            ],
+            purchaseAnalysis: [
+              {
+                hsnCode: '1512',
+                uqcCode: 'LTR',
+                gstRate: 5,
+                totalQuantity: 1,
+                taxableValue: 40,
+                inputCgst: 1,
+                inputSgst: 1,
+                inputIgst: 0,
+                eligibleInputTax: 2,
+                ineligibleInputTax: 0,
+              },
+            ],
+          };
+        }
         return Response.json({ success: true, data });
       })
     );
@@ -149,9 +152,9 @@ describe('GST report API contract', () => {
       expect(url).toContain('firmId=3');
       expect(url).not.toContain('scope=');
     });
-    expect(summary.data.estimatedNetLiability.total).toBe(10.8);
+    expect(summary.data.estimatedNetLiability.total).toBeCloseTo(10.8);
     expect(sales.data.rows[0].customerName).toBe('Walk-in customer');
-    expect(purchases.data.rows[0].inputCgst).toBe(3.6);
+    expect(purchases.data.rows[0].inputCgst).toBeCloseTo(3.6);
     expect(hsn.data.rows[0]).toMatchObject({ supplyCategory: 'B2B', totalTax: 5 });
     expect(hsn.data.purchaseAnalysis[0].eligibleInputTax).toBe(2);
     store.dispatch(apiSlice.util.resetApiState());

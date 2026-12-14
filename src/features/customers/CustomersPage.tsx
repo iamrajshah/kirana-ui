@@ -244,6 +244,111 @@ export const CustomersPage: React.FC = () => {
     setSkip((previous) => previous + PAGE_SIZE);
   };
 
+  const renderCustomers = () => {
+    if ((isLoading || isFetching) && allCustomers.length === 0) {
+      return <Loading isOpen={true} />;
+    }
+    if (isError && allCustomers.length === 0) {
+      return (
+        <div className="workspace-state">
+          <p>{t('customers.loadError')}</p>
+          <Button onClick={refetch} variant="outline">
+            {t('common.retry')}
+          </Button>
+        </div>
+      );
+    }
+    if (visibleCustomers.length === 0) {
+      return (
+        <EmptyState
+          message={search ? t('customers.noCustomersSearch') : t('customers.noCustomers')}
+          action={
+            canCreateCustomer ? (
+              <Button
+                onClick={() => {
+                  resetForm();
+                  setShowModal(true);
+                }}
+              >
+                <IonIcon icon={add} className="mr-2" />
+                {t('customers.addCustomer')}
+              </Button>
+            ) : undefined
+          }
+        />
+      );
+    }
+    return (
+      <>
+        <IonList className="workspace-grid customers-grid">
+          {visibleCustomers.map((customer) => (
+            <div key={customer.id} className="workspace-record customer-record">
+              <IonItemSliding>
+                <IonItem button onClick={() => history.push(`/customers/${customer.id}/ledger`)}>
+                  <IonLabel>
+                    <h2 className="customer-record-name">{customer.name}</h2>
+                    <p>{customer.phone}</p>
+                    {customer.credit_balance !== 0 && (
+                      <p
+                        className="font-medium"
+                        style={{
+                          color:
+                            customer.credit_balance > 0
+                              ? 'var(--ion-color-danger)'
+                              : 'var(--ion-color-success)',
+                        }}
+                      >
+                        {customer.credit_balance > 0
+                          ? `${t('customers.owesYou')}: ${formatCurrency(customer.credit_balance)}`
+                          : `${t('customers.youOwe')}: ${formatCurrency(Math.abs(customer.credit_balance))}`}
+                      </p>
+                    )}
+                  </IonLabel>
+                </IonItem>
+                {canUpdateCustomer && (
+                  <IonItemOptions side="end">
+                    <IonItemOption
+                      color="primary"
+                      onClick={() => handleEditCustomer(customer)}
+                      aria-label={t('common.edit')}
+                    >
+                      <IonIcon slot="icon-only" icon={pencil} />
+                    </IonItemOption>
+                  </IonItemOptions>
+                )}
+              </IonItemSliding>
+              <div className="customer-record-actions">
+                <IonButton
+                  fill="clear"
+                  onClick={() => history.push(`/customers/${customer.id}/ledger`)}
+                >
+                  {t('customers.viewLedger')}
+                </IonButton>
+                {canUpdateCustomer && (
+                  <IonButton fill="clear" onClick={() => handleEditCustomer(customer)}>
+                    <IonIcon icon={pencil} slot="start" />
+                    {t('common.edit')}
+                  </IonButton>
+                )}
+              </div>
+            </div>
+          ))}
+        </IonList>
+
+        {isError && allCustomers.length > 0 && (
+          <div className="workspace-state" role="alert">
+            <p>{t('common.loadMoreError')}</p>
+            <Button onClick={refetch} variant="outline">
+              {t('common.retry')}
+            </Button>
+          </div>
+        )}
+        <IonInfiniteScroll threshold="50%" onIonInfinite={loadMore} disabled={!hasMore || isError}>
+          <IonInfiniteScrollContent loadingText={t('customers.loadingMore')} />
+        </IonInfiniteScroll>
+      </>
+    );
+  };
   return (
     <IonPage>
       <Navbar title={t('customers.title')} />
@@ -294,109 +399,7 @@ export const CustomersPage: React.FC = () => {
             </SelectionControl>
           </div>
 
-          {(isLoading || isFetching) && allCustomers.length === 0 ? (
-            <Loading isOpen={true} />
-          ) : isError && allCustomers.length === 0 ? (
-            <div className="workspace-state">
-              <p>{t('customers.loadError')}</p>
-              <Button onClick={refetch} variant="outline">
-                {t('common.retry')}
-              </Button>
-            </div>
-          ) : visibleCustomers.length === 0 ? (
-            <EmptyState
-              message={search ? t('customers.noCustomersSearch') : t('customers.noCustomers')}
-              action={
-                canCreateCustomer ? (
-                  <Button
-                    onClick={() => {
-                      resetForm();
-                      setShowModal(true);
-                    }}
-                  >
-                    <IonIcon icon={add} className="mr-2" />
-                    {t('customers.addCustomer')}
-                  </Button>
-                ) : undefined
-              }
-            />
-          ) : (
-            <>
-              <IonList className="workspace-grid customers-grid">
-                {visibleCustomers.map((customer) => (
-                  <div key={customer.id} className="workspace-record customer-record">
-                    <IonItemSliding>
-                      <IonItem
-                        button
-                        onClick={() => history.push(`/customers/${customer.id}/ledger`)}
-                      >
-                        <IonLabel>
-                          <h2 className="customer-record-name">{customer.name}</h2>
-                          <p>{customer.phone}</p>
-                          {customer.credit_balance !== 0 && (
-                            <p
-                              className="font-medium"
-                              style={{
-                                color:
-                                  customer.credit_balance > 0
-                                    ? 'var(--ion-color-danger)'
-                                    : 'var(--ion-color-success)',
-                              }}
-                            >
-                              {customer.credit_balance > 0
-                                ? `${t('customers.owesYou')}: ${formatCurrency(customer.credit_balance)}`
-                                : `${t('customers.youOwe')}: ${formatCurrency(Math.abs(customer.credit_balance))}`}
-                            </p>
-                          )}
-                        </IonLabel>
-                      </IonItem>
-                      {canUpdateCustomer && (
-                        <IonItemOptions side="end">
-                          <IonItemOption
-                            color="primary"
-                            onClick={() => handleEditCustomer(customer)}
-                            aria-label={t('common.edit')}
-                          >
-                            <IonIcon slot="icon-only" icon={pencil} />
-                          </IonItemOption>
-                        </IonItemOptions>
-                      )}
-                    </IonItemSliding>
-                    <div className="customer-record-actions">
-                      <IonButton
-                        fill="clear"
-                        onClick={() => history.push(`/customers/${customer.id}/ledger`)}
-                      >
-                        {t('customers.viewLedger')}
-                      </IonButton>
-                      {canUpdateCustomer && (
-                        <IonButton fill="clear" onClick={() => handleEditCustomer(customer)}>
-                          <IonIcon icon={pencil} slot="start" />
-                          {t('common.edit')}
-                        </IonButton>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </IonList>
-
-              {isError && allCustomers.length > 0 && (
-                <div className="workspace-state" role="alert">
-                  <p>{t('common.loadMoreError')}</p>
-                  <Button onClick={refetch} variant="outline">
-                    {t('common.retry')}
-                  </Button>
-                </div>
-              )}
-              <IonInfiniteScroll
-                threshold="50%"
-                onIonInfinite={loadMore}
-                disabled={!hasMore || isError}
-              >
-                <IonInfiniteScrollContent loadingText={t('customers.loadingMore')} />
-              </IonInfiniteScroll>
-            </>
-          )}
+          {renderCustomers()}
         </div>
 
         {/* FAB Button */}

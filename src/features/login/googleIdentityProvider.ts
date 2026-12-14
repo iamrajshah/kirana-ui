@@ -101,10 +101,11 @@ export class WebGoogleIdentityProvider implements IdentityCredentialProvider {
         if (!active) return;
         accounts.id.initialize({
           client_id: this.clientId,
-          callback: ({ credential }) =>
-            credential
-              ? callbacks.onCredential({ credential, source: 'web' })
-              : callbacks.onError('Google did not return a credential'),
+          callback: ({ credential }) => {
+            if (!active) return;
+            if (credential) callbacks.onCredential({ credential, source: 'web' });
+            else callbacks.onError('Google did not return a credential');
+          },
         });
         let renderedWidth = 0;
         const renderButton = () => {

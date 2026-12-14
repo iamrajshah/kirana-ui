@@ -324,6 +324,9 @@
     "submitFailed": "We could not submit this renewal. Review the details and retry.",
     "pendingTitle": "Verification in progress",
     "pendingDescription": "Reference {{reference}} is awaiting review. You cannot submit another request yet.",
+    "sendProof": "Attach payment proof",
+    "proofProcessing": "Payment proof is being processed.",
+    "proofUploadFailed": "The proof could not be attached. Select the file and retry.",
     "proofReceived": "Payment proof received securely.",
     "history": "Renewal history",
     "loadFailed": "Renewal history could not be loaded.",
@@ -676,6 +679,7 @@
     "lastScanned": "Last: {{product}}",
     "pauseScanner": "Pause scanner",
     "resumeScanner": "Resume scanner",
+    "scrollBillKeys": "Page Up and Page Down scroll the bill. Hold Shift to scroll sideways.",
     "findInBill": "Find in this bill",
     "billRows": "{{shown}} of {{total}} rows",
     "productColumn": "Product",
@@ -1172,6 +1176,19 @@
     "businessPlanRequired": "Business plan is required to add another legal firm."
   },
   "payments": {
+    "recovery": {
+      "title": "Pending payment",
+      "pending": "A payment is awaiting confirmation. Check the original payment before collecting again.",
+      "check": "Check original payment",
+      "replay": "Retry original payment",
+      "draft": "Open original invoice",
+      "recorded": "Payment recorded.",
+      "original": "Original payment: {{amount}} ({{mode}}).",
+      "unavailable": "Payment recovery is unavailable. No new payment can be sent.",
+      "scopeChanged": "Sign in to the original shop and staff account to recover the payment.",
+      "mismatch": "The original payment could not be confirmed. Keep this record and reconcile it with the shop owner."
+    },
+    "retryOriginalPayment": "The previous payment may already be recorded. Retry its original details to confirm the result before entering a different payment.",
     "searchPayments": "Search payments by customer, mode, amount or date...",
     "searchCustomers": "Search customers by name or phone",
     "customerSearchMinimum": "Type at least 2 characters to search.",
@@ -2283,6 +2300,7 @@
     "disclaimer": "These reports help prepare records for your CA. They do not file GST returns and should be verified before submission."
   },
   "storefrontOrders": {
+    "loadError": "The latest list could not be loaded.",
     "title": "Online orders",
     "subtitle": "Review customer requests before they become bills",
     "empty": "No online orders yet",
@@ -2293,6 +2311,7 @@
     "ordersTab": "Orders",
     "offersTab": "Offers",
     "share": {
+      "failed": "The shop link could not be shared. You can copy the link directly.",
       "title": "Customer shop link",
       "help": "Copy or share this tenant-specific link so customers can browse offers and place orders.",
       "message": "Shop online from our Kirana store.",

@@ -27,19 +27,7 @@ try {
     );
     await first.fill('Valid');
     await first.press('Enter');
-    await last.evaluate(
-      (node) =>
-        new Promise((resolve, reject) => {
-          const start = Date.now();
-          const check = () =>
-            node === document.activeElement
-              ? resolve()
-              : Date.now() - start > 2000
-                ? reject(Error('Enter did not advance focus'))
-                : setTimeout(check, 20);
-          check();
-        })
-    );
+    await page.locator('ion-input input:focus').and(last).waitFor({ timeout: 2000 });
     await last.press('Enter');
     assert.equal(
       await page.evaluate(() => window.submissions),

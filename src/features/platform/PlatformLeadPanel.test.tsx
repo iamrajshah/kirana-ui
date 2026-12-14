@@ -197,3 +197,48 @@ describe('PlatformLeadPanel', () => {
     ).toBe(false);
   });
 });
+
+it('keeps the reviewed demo list when reauthentication fails and clears it after confirmed cleanup', async () => {
+  const candidates = [
+    { id: 'demo-a', tenantId: 't1', status: 'EXPIRED' },
+    { id: 'demo-b', tenantId: 't2', status: 'EXPIRED' },
+  ];
+  mocks.previewCleanup
+    .mockRejectedValueOnce(new Error('Preview unavailable'))
+    .mockResolvedValueOnce(candidates);
+  mocks.reauth
+    .mockRejectedValueOnce(new Error('Reauthentication required'))
+    .mockResolvedValueOnce({});
+  mocks.cleanup.mockResolvedValueOnce({});
+  render(<PlatformLeadPanel plans={plans} onActivated={vi.fn()} />);
+  fireEvent.click(screen.getByText('platform.commercial.demoCleanup'));
+  const preview = screen.getByRole('button', { name: 'platform.commercial.previewCleanup' });
+  fireEvent.click(preview);
+  await screen.findByText('Preview unavailable');
+  fireEvent.click(preview);
+  await screen.findByText(/demo-a/);
+  const purge = screen.getByRole('button', { name: 'platform.commercial.purge' });
+  expect((purge as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('platform.commercial.adminPassword'), {
+    target: { value: 'fixture' },
+  });
+  fireEvent.click(screen.getByLabelText('platform.commercial.confirmCleanup'));
+  fireEvent.click(purge);
+  await screen.findByText('Reauthentication required');
+  expect(mocks.cleanup).not.toHaveBeenCalled();
+  expect(screen.getByText(/demo-b/)).toBeTruthy();
+  fireEvent.click(purge);
+  await screen.findByText('platform.commercial.cleanupComplete');
+  expect(mocks.cleanup.mock.calls).toEqual([[['demo-a', 'demo-b']]]);
+  expect(screen.queryByText(/demo-a/)).toBeNull();
+});
+it.each([
+  [Error('Lead lookup unavailable'), 'Lead lookup unavailable'],
+  ['Unavailable', 'platform.commercial.actionFailed'],
+])('shows a retryable lead detail failure for a selected prospect', async (error, message) => {
+  mocks.getLead.mockRejectedValueOnce(error);
+  render(<PlatformLeadPanel plans={plans} onActivated={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Prospect Shop/ }));
+  expect(await screen.findByText(String(message))).toBeTruthy();
+  expect(mocks.activate).not.toHaveBeenCalled();
+});
