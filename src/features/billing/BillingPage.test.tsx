@@ -2145,6 +2145,54 @@ it('requires a readable journal before an online electronic payment can create a
   expect(mocks.createInvoice).not.toHaveBeenCalled();
   expect(screen.getByText('Offline lentils')).toBeTruthy();
 });
+it('keeps an electronic sale on the counter when its online intent cannot be saved', async () => {
+  openPreparedRegister(false);
+  scanRegisterCode();
+  await screen.findByText('Offline lentils');
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Storage is full', 'QuotaExceededError');
+  });
+  try {
+    fireEvent.click(
+      within(screen.getByRole('complementary')).getByRole('button', { name: 'payment.upi' })
+    );
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalled());
+    expect(write).toHaveBeenCalled();
+    expect(screen.getByText('Offline lentils')).toBeTruthy();
+    expect(counter.begin).not.toHaveBeenCalled();
+    expect(mocks.createInvoice).not.toHaveBeenCalled();
+    expect(mocks.createPayment).not.toHaveBeenCalled();
+  } finally {
+    write.mockRestore();
+  }
+});
+
+it('returns a successful stock handoff when invoice creation fails and preserves the bill for retry', async () => {
+  mocks.catalog = [
+    {
+      id: '101',
+      product_id: '501',
+      product_name: 'Offline lentils',
+      sku: 'LENTIL-1',
+      price: 25,
+      available_quantity: 0,
+    },
+  ];
+  openPreparedRegister(false);
+  scanRegisterCode();
+  await screen.findByText('Offline lentils');
+  counter.begin.mockResolvedValue({ id: 'stock-handoff', grant: 'allowance-1' });
+  mocks.createInvoice.mockResolvedValue({ data: {} });
+  fireEvent.click(
+    within(screen.getByRole('complementary')).getByRole('button', { name: 'payment.upi' })
+  );
+  await waitFor(() => expect(counter.end).toHaveBeenCalledWith('stock-handoff'));
+  expect(mocks.createInvoice).toHaveBeenCalledTimes(1);
+  expect(mocks.createPayment).not.toHaveBeenCalled();
+  expect(counter.issue).not.toHaveBeenCalled();
+  expect(screen.getByText('Offline lentils')).toBeTruthy();
+});
+
 it('hands reserved stock back to an online electronic invoice and releases the handoff after posting', async () => {
   mocks.catalog = [
     {
