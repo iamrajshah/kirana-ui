@@ -470,3 +470,54 @@ it('applies new category tax defaults, preserves corrected variant metadata thro
     log.mockRestore();
   }
 });
+
+it('opens an inactive, uncategorised product from the grouped catalogue', () => {
+  state.data = {
+    data: [
+      { id: 'a', name: 'Archived tea', is_active: false, category: null, variants: [] },
+      { id: 'b', name: 'Open tea', is_active: true, category: null, variants: [] },
+    ],
+    meta: { total: 2 },
+  };
+  render(<ProductsPage />);
+  expect(screen.getByRole('heading', { name: /products.uncategorized/ })).toBeTruthy();
+  const archived = screen.getByRole('button', { name: /Archived tea/ });
+  expect(archived.textContent).toContain('common.inactive');
+  fireEvent.click(archived);
+  expect(state.push).toHaveBeenCalledWith('/products/a');
+});
+
+it('validates a minimal manual product before submitting just its price and selected packaging', async () => {
+  render(<ProductsPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'products.addManually' }));
+  const change = (name: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  const save = screen.getByRole('button', { name: 'products.createProductButton' });
+  fireEvent.click(save);
+  expect(screen.getByText('products.productNameRequired')).toBeTruthy();
+  change('products.productNameLabel', 'Loose tea');
+  for (const price of ['', '0', '-1']) {
+    change('products.sellingPriceLabel', price);
+    fireEvent.click(save);
+    expect(screen.getByText('products.validPriceRequired')).toBeTruthy();
+    expect(state.createProduct).not.toHaveBeenCalled();
+  }
+  change('products.sellingPriceLabel', '32.50');
+  change('products.packagingLabel', 'LOOSE');
+  fireEvent.click(save);
+  await waitFor(() => expect(state.createProduct).toHaveBeenCalledTimes(1));
+  expect(state.createProduct).toHaveBeenCalledWith(
+    expect.objectContaining({
+      name: 'Loose tea',
+      category_id: null,
+      hsn_code: null,
+      initial_variant: expect.objectContaining({
+        selling_price: 32.5,
+        packaging: 'LOOSE',
+        purchase_price: undefined,
+        mrp_price: null,
+        additional_cost_per_unit: 0,
+      }),
+    })
+  );
+});

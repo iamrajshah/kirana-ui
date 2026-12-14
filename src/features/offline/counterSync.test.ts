@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Journal } from './counterJournal';
 import {
@@ -10,6 +10,7 @@ import {
   resumeCounter,
   updateCounterPreferences,
   useCounterSync,
+  useBillingVault,
 } from './counterSync';
 
 const scenario = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ const scenario = vi.hoisted(() => ({
     user: { id: '7', tenant: { id: '12' } },
     sessionContext: { currentDeviceId: 'counter' },
   },
+  unlock: vi.fn<() => Promise<void>>(),
   journal: {} as Journal,
   workspace: '' as string | null,
   read: vi.fn<() => Promise<Journal>>(),
@@ -47,7 +49,7 @@ vi.mock('@core/api/apiSlice', () => ({
 vi.mock('./counterTranslations', () => ({ default: { t: (key: string) => key } }));
 vi.mock('./counterVault', () => ({
   billingStorage: { getItem: () => scenario.workspace },
-  unlockCounterVault: async () => {},
+  unlockCounterVault: scenario.unlock,
   rememberCounterKey: vi.fn(),
   lockCounterVault() {},
   vaultReady: () => true,
@@ -67,6 +69,7 @@ afterEach(() => {
   unmount = undefined;
 });
 beforeEach(() => {
+  scenario.unlock.mockReset().mockResolvedValue(undefined);
   scenario.journal = {
     id: '12/7/counter',
     onlineIntents: ['protected', 'old'],
@@ -296,4 +299,72 @@ it('keeps a receipt unacknowledged when the server acknowledges a different sequ
   await waitFor(() => expect(journal.error).toContain('acknowledgement differs'));
   expect(journal.acknowledged).toBe(0);
   expect(journal.entries).toEqual(receipts);
+});
+
+it('unlocks the till after a retry and ignores a late unlock from the previous login', async () => {
+  scenario.unlock.mockRejectedValueOnce({ data: { message: 'Repeat sign-in' } });
+  const view = renderHook(useBillingVault);
+  try {
+    await waitFor(() => expect(view.result.current.error).toBe('Repeat sign-in'));
+    expect(view.result.current.ready).toBe(false);
+    act(() => view.result.current.retry());
+    await waitFor(() => expect(view.result.current.ready).toBe(true));
+    let finishPrevious!: () => void;
+    scenario.unlock.mockImplementationOnce(
+      () =>
+        new Promise<void>((done) => {
+          finishPrevious = done;
+        })
+    );
+    act(() => window.dispatchEvent(new Event('online')));
+    scenario.auth.accessToken = '';
+    view.rerender();
+    await act(async () => finishPrevious());
+    expect(view.result.current.scope).toBe('');
+    expect(scenario.unlock).toHaveBeenCalledTimes(3);
+  } finally {
+    view.unmount();
+    scenario.auth.accessToken = 'token';
+  }
+});
+
+it('reserves stock only after storage is durable and the installed offline shell is active', async () => {
+  const journal = scenario.journal;
+  delete journal.snapshot;
+  const persisted = vi.fn().mockResolvedValue(false);
+  const persist = vi.fn().mockResolvedValue(false);
+  const worker = {
+    register: vi.fn().mockResolvedValue({}),
+    ready: Promise.resolve({ active: null as object | null }),
+  };
+  const nav = Object.create(navigator, {
+    storage: { value: { persisted, persist } },
+    serviceWorker: { value: worker },
+  }) as Navigator;
+  vi.stubGlobal('navigator', nav);
+  try {
+    await expect(prepare(journal.id, 3, true)).rejects.toThrow('Allow persistent');
+    expect(worker.register).not.toHaveBeenCalled();
+    persist.mockResolvedValue(true);
+    await expect(prepare(journal.id, 3, true)).rejects.toThrow('still downloading');
+    expect(scenario.send).not.toHaveBeenCalled();
+    worker.ready = Promise.resolve({ active: {} });
+    scenario.send.mockImplementationOnce(async ({ body }) => ({
+      id: (body as { id: string }).id,
+      numbers: ['001'],
+      products: [],
+    }));
+    await prepare(journal.id, 3, true);
+    expect(scenario.send).toHaveBeenCalledWith({
+      path: 'prepare',
+      body: { id: journal.snapshot!.id, units: 3, collectExisting: true, automatic: false },
+    });
+    expect(journal.preparationId).toBeUndefined();
+    expect(journal.entries).toEqual([]);
+    expect(journal.acknowledged).toBe(0);
+    await expect(prepare(journal.id, 3, true)).rejects.toThrow('already prepared');
+    expect(scenario.send).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
