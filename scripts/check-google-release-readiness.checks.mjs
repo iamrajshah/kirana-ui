@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -185,5 +188,69 @@ test('PR readiness checks the configured path and the API fixture’s independen
     });
     assert.equal(result.status, 1);
     assert.ok(result.stderr.includes(expected), 'Expected local probe to reject ' + expected);
+  }
+});
+
+test('deployment CLI requires the configured API to confirm the web audience', async (context) => {
+  const script = fileURLToPath(new URL('./check-google-release-readiness.mjs', import.meta.url));
+  const requests = [];
+  let status = 503;
+  const server = createServer((request, response) => {
+    requests.push({ method: request.method, path: request.url });
+    response.writeHead(status, { 'Content-Type': 'application/json' }).end(
+      JSON.stringify({
+        data: {
+          googleKnownIdentity: {
+            enabled: true,
+            audienceFingerprints: { web: [fingerprintGoogleAudience(webClientId)] },
+          },
+        },
+      })
+    );
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  context.after(
+    () =>
+      new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+  );
+  const options = {
+    env: {
+      ...process.env,
+      VITE_GOOGLE_ENTRY_ENABLED: 'true',
+      VITE_GOOGLE_WEB_CLIENT_ID: webClientId,
+      VITE_API_BASE_URL: 'http://127.0.0.1:' + server.address().port + '/api/v1',
+    },
+    timeout: 10000,
+  };
+  const run = () => promisify(execFile)(process.execPath, [script, '--probe-api'], options);
+  await assert.rejects(run(), { code: 1, stderr: /READINESS_HTTP_503/ });
+  status = 200;
+  const result = await run();
+  assert.equal(JSON.parse(result.stdout).serverProbe, 'passed');
+  assert.deepEqual(requests, Array(2).fill({ method: 'GET', path: '/api/v1/readiness' }));
+});
+
+test('unusable responses block deployment with a diagnostic for the operator', async () => {
+  for (const [fetcher, blocker] of [
+    [() => Promise.reject(new Error('offline')), 'READINESS_REQUEST_FAILED'],
+    [() => new Response('<html>'), 'READINESS_RESPONSE_INVALID'],
+    [() => Response.json({}), 'SERVER_GOOGLE_AUTH_NOT_READY'],
+    [
+      () => Response.json({ data: { googleKnownIdentity: { enabled: true } } }),
+      'SERVER_WEB_AUDIENCE_FINGERPRINTS_MISSING',
+    ],
+  ]) {
+    assert.deepEqual(
+      await probeGoogleServerReadiness(
+        'https://api.example.invalid/api/v1',
+        fingerprintGoogleAudience(webClientId),
+        fetcher
+      ),
+      {
+        ready: false,
+        blockers: [blocker],
+      }
+    );
   }
 });
