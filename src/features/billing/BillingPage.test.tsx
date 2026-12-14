@@ -929,7 +929,10 @@ describe('BillingPage', () => {
 
       expect(await screen.findByRole('alert')).toBeTruthy();
       expect(screen.getByText('Rice')).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'billing.heldBills.reload' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'billing.heldBills.reload' }));
+      await waitFor(() => expect(mocks.refetchInvoice).toHaveBeenCalled());
+      expect(mocks.finalizeInvoice).not.toHaveBeenCalled();
+      expect(mocks.createPayment).not.toHaveBeenCalled();
     });
 
     it('keeps an updated held bill open so its active lease is not abandoned', async () => {
@@ -1450,6 +1453,28 @@ describe('BillingPage', () => {
       expect(mocks.createPayment).not.toHaveBeenCalled();
     });
 
+    it('opens the previous bill and starts a clean counter sale without issuing another invoice', async () => {
+      localStorage.setItem(
+        'kirana_billing_completion_invoice',
+        JSON.stringify({
+          version: 1,
+          invoiceId: '42',
+          userId: '7',
+          tenantId: '1',
+        })
+      );
+      mocks.search = '';
+      render(<BillingPage />);
+      fireEvent.click(screen.getByRole('button', { name: 'billing.completion.viewBill' }));
+      expect(mocks.historyPush).toHaveBeenCalledWith('/invoices/42');
+      fireEvent.click(screen.getByRole('button', { name: 'billing.completion.newSale' }));
+      await waitFor(() => expect(screen.queryByText('billing.completion.title')).toBeNull());
+      expect(localStorage.getItem('kirana_billing_completion_invoice')).toBeNull();
+      expect(mocks.historyReplace).toHaveBeenCalledWith('/billing');
+      expect(mocks.createInvoice).not.toHaveBeenCalled();
+      expect(mocks.createPayment).not.toHaveBeenCalled();
+    });
+
     it.each(['PAID', 'CANCELLED'])(
       'discards a recovered checkout confirmed %s without another financial write',
       async (status) => {
@@ -1614,6 +1639,50 @@ describe('BillingPage', () => {
         expect(saved.splitTenders).toEqual(splitTenders);
         expect(mocks.getInvoiceForSplitRecovery).not.toHaveBeenCalled();
         expect(screen.getByLabelText('payment-recovery')).toBeTruthy();
+      }
+    );
+
+    it.each([503, 404])(
+      'handles a second HTTP %s while reconciling a declined split',
+      async (refreshStatus) => {
+        mocks.search = '';
+        const splitTenders = [
+          { payment_mode: 'CASH', amount: 75 },
+          { payment_mode: 'UPI', amount: 25 },
+        ];
+        const storage = 'kirana_billing_pending_checkout';
+        localStorage.setItem(
+          storage,
+          JSON.stringify({
+            version: 1,
+            invoiceId: '42',
+            payable: 100,
+            previousBalance: 0,
+            customerId: null,
+            paymentIdempotencyKey: 'original-recovery-key',
+            splitTenders,
+            userId: '7',
+            tenantId: '1',
+          })
+        );
+        mocks.createSplitPayment.mockRejectedValueOnce({ status: 409 });
+        mocks.getInvoiceForSplitRecovery.mockRejectedValueOnce({ status: refreshStatus });
+        render(<BillingPage />);
+        fireEvent.click(screen.getByRole('button', { name: 'retry split payment' }));
+        await waitFor(() => expect(mocks.notifyError).toHaveBeenCalled());
+        const saved = JSON.parse(localStorage.getItem(storage) || '{}');
+        if (refreshStatus === 503) {
+          expect(saved).toMatchObject({
+            paymentIdempotencyKey: 'original-recovery-key',
+            splitTenders,
+          });
+        } else {
+          expect(saved.paymentIdempotencyKey).not.toBe('original-recovery-key');
+          expect(saved.splitTenders).toBeUndefined();
+        }
+        expect(mocks.createSplitPayment).toHaveBeenCalledOnce();
+        expect(mocks.createPayment).not.toHaveBeenCalled();
+        expect(mocks.createInvoice).not.toHaveBeenCalled();
       }
     );
 
