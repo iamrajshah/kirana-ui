@@ -186,3 +186,73 @@ it('keeps a visible modal choice attached during focus scrolling and closes it o
   fireEvent.scroll(window);
   expect(screen.queryByRole('listbox')).toBeNull();
 });
+
+it('opens above a low field and keeps the keyboard highlight in view in either direction', () => {
+  const choose = vi.fn();
+  render(
+    <SearchableSelect
+      label="Pack"
+      value=""
+      onChange={choose}
+      options={[
+        { value: 'old', label: 'Discontinued', disabled: true },
+        { value: 'small', label: 'Small pack' },
+        { value: 'large', label: 'Large pack' },
+      ]}
+    />
+  );
+  const field = screen.getByRole('combobox');
+  vi.spyOn(field, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(20, window.innerHeight - 50, 200, 40)
+  );
+  fireEvent.keyDown(field, { key: 'ArrowUp' });
+  const popup = document.getElementById(field.id + '-popup')!;
+  expect(popup.style.bottom).toBe('54px');
+  const choices = screen.getAllByRole('option');
+  vi.spyOn(popup, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 100, 200, 100));
+  vi.spyOn(choices[1], 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 80, 200, 30));
+  vi.spyOn(choices[2], 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 200, 200, 40));
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(choose).not.toHaveBeenCalled();
+  fireEvent.keyDown(field, { key: 'ArrowDown' });
+  popup.scrollTop = 0;
+  fireEvent.keyDown(field, { key: 'ArrowDown' });
+  expect(popup.scrollTop).toBe(40);
+  fireEvent.scroll(popup);
+  fireEvent.pointerDown(choices[1]);
+  expect(field.getAttribute('aria-expanded')).toBe('true');
+  fireEvent.keyDown(field, { key: 'ArrowUp' });
+  expect(popup.scrollTop).toBe(20);
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(choose).toHaveBeenCalledWith('small');
+});
+
+it('detaches Ionic scroll listeners on close and ignores scroll containers resolved after closing', async () => {
+  const view = render(
+    React.createElement(
+      'ion-content',
+      null,
+      <SearchableSelect label="Pack" value="" onChange={vi.fn()} options={[]} />
+    )
+  );
+  const content = view.container.querySelector('ion-content')!;
+  const scroller = document.createElement('div');
+  const subscribe = vi.spyOn(scroller, 'addEventListener');
+  const unsubscribe = vi.spyOn(scroller, 'removeEventListener');
+  let resolveScroll!: (element: HTMLElement) => void;
+  const pending = new Promise<HTMLElement>((resolve) => {
+    resolveScroll = resolve;
+  });
+  content.getScrollElement = vi.fn().mockResolvedValueOnce(scroller).mockReturnValueOnce(pending);
+  const field = screen.getByRole('combobox');
+  fireEvent.click(field);
+  await vi.waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
+  fireEvent.scroll(scroller);
+  expect(field.getAttribute('aria-expanded')).toBe('false');
+  expect(unsubscribe).toHaveBeenCalledTimes(1);
+  fireEvent.click(field);
+  fireEvent.keyDown(field, { key: 'Escape' });
+  resolveScroll(scroller);
+  await pending;
+  expect(subscribe).toHaveBeenCalledTimes(1);
+});
