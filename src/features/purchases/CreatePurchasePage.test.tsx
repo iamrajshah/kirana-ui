@@ -1,6 +1,6 @@
 import { selectTestChoice } from '@components/selectTestChoice';
 import React, { type PropsWithChildren } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CreatePurchasePage from './CreatePurchasePage';
 
@@ -471,5 +471,39 @@ it('rejects invalid batch dates and pack labels together and submits the correct
         ],
       })
     )
+  );
+});
+
+it('keeps repeated keyboard selections while cost is loading and prices the received units once', async () => {
+  const cost = Promise.withResolvers<{ data: { variant_id: string; purchase_price: number }[] }>();
+  state.loadPurchaseCosts.mockClear();
+  state.loadPurchaseCosts.mockReturnValueOnce({ unwrap: () => cost.promise });
+  render(<CreatePurchasePage />);
+  fireEvent.click(screen.getByRole('button', { name: 'purchases.selectSupplierButton' }));
+  fireEvent.click(screen.getByRole('button', { name: /Gemini Oils/ }));
+  fireEvent.change(screen.getByLabelText('purchases.invoiceNumberLabel'), {
+    target: { value: 'RECEIVED-01' },
+  });
+  const search = screen.getByRole('button', { name: 'search test product' });
+  const key = (value: string) => fireEvent.keyDown(search, { key: value });
+  key(' ');
+  fireEvent.keyDown(search, { key: 'Enter', isComposing: true });
+  expect(state.loadPurchaseCosts).not.toHaveBeenCalled();
+  key('ArrowUp');
+  key('Enter');
+  key(' ');
+  key('Enter');
+  expect(state.loadPurchaseCosts).toHaveBeenCalledTimes(1);
+  await act(async () => cost.resolve({ data: [{ variant_id: '1', purchase_price: 36.5 }] }));
+  const price = await screen.findByRole('spinbutton', { name: /Salt purchases.unitPrice/ });
+  expect((price as HTMLInputElement).value).toBe('36.5');
+  key(' ');
+  key('Enter');
+  fireEvent.click(screen.getByRole('button', { name: 'purchases.createPurchaseButton' }));
+  await waitFor(() => expect(state.createPurchase).toHaveBeenCalledOnce());
+  expect(state.createPurchase).toHaveBeenCalledWith(
+    expect.objectContaining({
+      items: [expect.objectContaining({ variant_id: 1, quantity: 3, unit_price: 36.5 })],
+    })
   );
 });
