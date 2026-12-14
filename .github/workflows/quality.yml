@@ -18,10 +18,19 @@ jobs:
           cache: npm
       - run: npm ci
         id: install
-      - run: npm run test:android-compat
       - run: npm run lint
       - run: npm run build
-      - run: npm run test:offline-shell
+      - name: Test release tools and record executable script coverage
+        run: |
+          node --test --experimental-test-coverage \
+            '--test-coverage-include=scripts/**' \
+            '--test-coverage-exclude=scripts/*.checks.*' '--test-coverage-exclude=scripts/*.browser.*' \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination="$RUNNER_TEMP/release-tools.lcov" \
+            scripts/capacitor-cli-templates.checks.mjs \
+            scripts/patch-capacitor-share-android.checks.mjs \
+            scripts/check-google-release-readiness.checks.mjs \
+            scripts/verify-offline-shell.browser.cjs
       - name: Verify counter layout and scanner handling in Chromium
         id: counter-browser
         env:
@@ -45,6 +54,13 @@ jobs:
       - name: Test the entire POS with coverage
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:coverage
+      - name: Collect release-tool coverage alongside application coverage
+        if: ${{ !cancelled() }}
+        run: |
+          if test -f "$RUNNER_TEMP/release-tools.lcov"; then
+            mkdir -p coverage
+            cp "$RUNNER_TEMP/release-tools.lcov" coverage/release-tools.lcov
+          fi
       - name: Preserve per-file coverage for review
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         uses: actions/upload-artifact@v7
@@ -53,4 +69,5 @@ jobs:
           path: |
             coverage/coverage-summary.json
             coverage/lcov.info
+            coverage/release-tools.lcov
           if-no-files-found: error
