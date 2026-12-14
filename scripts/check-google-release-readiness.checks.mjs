@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -167,4 +169,21 @@ test('an enabled production build probes automatically while password-only build
     serverProbe: 'passed',
     blockers: [],
   });
+});
+
+test('PR readiness checks the configured path and the API fixture’s independent web audience', () => {
+  const script = fileURLToPath(new URL('./check-pr-google-readiness.mjs', import.meta.url));
+  const configuration = loadGoogleReleaseEnvironment();
+  for (const [overrides, expected] of [
+    [{ VITE_GOOGLE_WEB_CLIENT_ID: otherWebClientId }, 'SERVER_WEB_CLIENT_ID_MISMATCH'],
+    [{ VITE_API_BASE_URL: 'https://api.example.invalid/other' }, 'READINESS_HTTP_404'],
+  ]) {
+    const result = spawnSync(process.execPath, [script], {
+      env: { ...configuration, ...overrides },
+      encoding: 'utf8',
+      timeout: 10000,
+    });
+    assert.equal(result.status, 1);
+    assert.ok(result.stderr.includes(expected), 'Expected local probe to reject ' + expected);
+  }
 });

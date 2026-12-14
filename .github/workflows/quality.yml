@@ -19,7 +19,8 @@ jobs:
       - run: npm ci
         id: install
       - run: npm run lint
-      - run: npm run build
+      - name: Build POS and verify Google readiness against the local test API
+        run: npm run build:ci
       - name: Test release tools and record executable script coverage
         run: |
           node --test --experimental-test-coverage \
