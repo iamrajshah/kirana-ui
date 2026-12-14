@@ -73,7 +73,7 @@ export const subscriptionApi = apiSlice.injectEndpoints({
     uploadRenewalProof: builder.mutation<unknown, { requestId: string; file: File }>({
       query: ({ requestId, file }) => {
         const body = new FormData();
-        body.append('proof', file);
+        body.append('proof', file, file.name);
         return { url: `/subscription/renewals/${requestId}/proof`, method: 'POST', body };
       },
       invalidatesTags: ['Renewal'],

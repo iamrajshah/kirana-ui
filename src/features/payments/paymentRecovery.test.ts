@@ -31,9 +31,15 @@ const marker: PendingPayment = {
 };
 const unconfirmed: PaymentRecoveryResult = { state: 'UNCONFIRMED', request: original };
 const fixture = () => ({
-  prepare: vi.fn(async (_request: RecoverablePaymentRequest) => marker.token),
-  resolve: vi.fn(async (_token: string): Promise<PaymentRecoveryResult> => unconfirmed),
-  post: vi.fn(async (_request: RecoverablePaymentRequest) => ({ paymentId: '12' })),
+  prepare: vi
+    .fn<(request: RecoverablePaymentRequest) => Promise<string>>()
+    .mockResolvedValue(marker.token),
+  resolve: vi
+    .fn<(token: string) => Promise<PaymentRecoveryResult>>()
+    .mockResolvedValue(unconfirmed),
+  post: vi
+    .fn<(request: RecoverablePaymentRequest) => Promise<{ paymentId: string }>>()
+    .mockResolvedValue({ paymentId: '12' }),
   active: vi.fn(() => true),
 });
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));

@@ -39,7 +39,9 @@ const state = vi.hoisted(() => ({
   isError: false,
   refetch: vi.fn(),
   push: vi.fn(),
-  makePayment: vi.fn((_payload: unknown) => ({ unwrap: () => Promise.resolve() })),
+  makePayment: vi.fn<(payload: unknown) => { unwrap: () => Promise<void> }>(() => ({
+    unwrap: () => Promise.resolve(),
+  })),
   createSupplier: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
   updateSupplier: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
 }));
@@ -182,15 +184,13 @@ beforeEach(() => {
     meta: { total: 1 },
   };
   const empty = { data: [], meta: { total: 0 } };
-  state.list
-    .mockReset()
-    .mockImplementation(({ search }) => ({
-      currentData: search ? empty : state.data,
-      isLoading: false,
-      isFetching: false,
-      isError: state.isError,
-      refetch: state.refetch,
-    }));
+  state.list.mockReset().mockImplementation(({ search }) => ({
+    currentData: search ? empty : state.data,
+    isLoading: false,
+    isFetching: false,
+    isError: state.isError,
+    refetch: state.refetch,
+  }));
   state.refreshPage.mockReset().mockResolvedValue({});
   state.complete.mockClear();
   state.isError = false;
