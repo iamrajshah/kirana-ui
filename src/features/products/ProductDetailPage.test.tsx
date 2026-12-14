@@ -354,6 +354,97 @@ describe('ProductDetailPage UQC quantity factor', () => {
       },
     });
   });
+  it.each([
+    ['PURCHASE', 'products.purchaseCostSourcePurchase', 5, 30],
+    ['OPENING_STOCK', 'products.purchaseCostSourceOpening', null, 25],
+    ['MANUAL_CORRECTION', 'products.purchaseCostSourceCorrection', 0, 25],
+  ] as const)(
+    'displays the recorded source and computes landed cost for legacy %s records',
+    (source, label, extra, total) => {
+      state.extended = true;
+      state.costQuery.mockReturnValue({
+        data: {
+          data: [
+            {
+              variant_id: 'variant-1',
+              purchase_price: 25,
+              source,
+              additional_cost_per_unit: extra,
+            },
+          ],
+        },
+      });
+      render(<ProductDetailPage />);
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.getByText('products.totalCostLabel').nextElementSibling?.textContent).toMatch(
+        new RegExp('₹\\s*' + String(total) + '(?:\\.00)?$')
+      );
+    }
+  );
+  it('shows older stock and pack metadata when the reorder threshold and batch number are absent', () => {
+    state.extended = true;
+    state.productOverride.mockReturnValue({
+      data: {
+        data: {
+          id: 'product-1',
+          name: 'Rice',
+          is_active: true,
+          category_id: null,
+          variants: [
+            {
+              id: 'variant-1',
+              sku: 'RICE',
+              price: 15,
+              packaging: 'PACKET',
+              inventory: { quantity: 0, low_stock_threshold: null },
+            },
+          ],
+        },
+      },
+    });
+    state.expiry.mockReturnValue({
+      data: {
+        data: {
+          batches: [
+            {
+              id: 'b1',
+              productId: 'product-1',
+              batchNumber: null,
+              state: 'NEAR_EXPIRY',
+              expiryDate: '2026-12-28',
+              daysToExpiry: 14,
+              quantity: 5,
+            },
+          ],
+        },
+      },
+    });
+    const view = render(<ProductDetailPage />);
+    expect(screen.getByText('0 foundation.product.units').getAttribute('data-color')).toBe(
+      'danger'
+    );
+    expect(screen.getByText('expiry.notRecorded')).toBeTruthy();
+    state.productOverride.mockReturnValue({
+      data: { data: { id: 'product-1', name: 'Rice', is_active: true } },
+    });
+    view.rerender(<ProductDetailPage />);
+    expect(screen.getByText('products.noVariants')).toBeTruthy();
+  });
+  it('keeps invalid selling prices local and falls back to a readable error for a failed update', async () => {
+    render(<ProductDetailPage />);
+    fireEvent.click(button('products.editVariant'));
+    change('products.sellingPriceLabel', '0');
+    fireEvent.click(button('products.updatePrice'));
+    expect(button('products.updatePrice').hasAttribute('disabled')).toBe(true);
+    expect(state.updateVariant).not.toHaveBeenCalled();
+    change('products.sellingPriceLabel', '200');
+    state.updateVariant.mockReturnValueOnce({ unwrap: () => Promise.reject(Error('offline')) });
+    fireEvent.click(button('products.updatePrice'));
+    expect(await screen.findByText('products.updateFailed')).toBeTruthy();
+    expect((screen.getByLabelText('products.sellingPriceLabel') as HTMLInputElement).value).toBe(
+      '200'
+    );
+  });
   it('handles an unavailable product and older product payloads that use product_variants', () => {
     state.productOverride.mockReturnValue({ isLoading: true });
     const view = render(<ProductDetailPage />);

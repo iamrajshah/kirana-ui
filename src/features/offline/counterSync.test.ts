@@ -52,7 +52,8 @@ vi.mock('./counterVault', () => ({
   lockCounterVault() {},
   vaultReady: () => true,
 }));
-vi.mock('./counterJournal', () => ({
+vi.mock('./counterJournal', async (original) => ({
+  ...(await original<typeof import('./counterJournal')>()),
   readJournal: () => scenario.read(),
   changeJournal: async (_scope: string, change: (j: Journal) => void) => {
     change(scenario.journal);
@@ -221,4 +222,78 @@ it('rejects requests for another signed-in counter before contacting the API', a
 it('requires durable local storage before reserving offline stock', async () => {
   await expect(prepare(scenario.journal.id, 2, false)).rejects.toThrow('durable offline billing');
   expect(scenario.send).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['cash', { cash: 1500, stock: { tea: 1 }, ledger: { buyer: 1000 } }],
+  ['stock', { cash: 1000, stock: { tea: 2 }, ledger: { buyer: 1000 } }],
+  ['customer balance', { cash: 1000, stock: { tea: 1 }, ledger: { buyer: 0 } }],
+  ['matching books', { cash: 1000, stock: { tea: 1 }, ledger: { buyer: 1000 } }],
+] as const)(
+  'reconciles paid cash, sold stock and outstanding credit independently (%s)',
+  async (label, totals) => {
+    const journal = scenario.journal;
+    const snapshot = journal.snapshot!;
+    snapshot.products = [
+      {
+        id: 'tea',
+        name: 'Tea',
+        sku: null,
+        barcodes: [],
+        price: 2000,
+        mrp: null,
+        gst: 0,
+        hsn: null,
+        unit: null,
+        quantity: 2,
+      },
+    ];
+    snapshot.customers = [{ id: 'buyer', name: 'Asha', balance: 0, state_code: null, gstin: null }];
+    snapshot.debts = [];
+    journal.entries = [
+      {
+        seq: 1,
+        at: Date.now(),
+        customer: 'buyer',
+        cash: 1000,
+        total: 2000,
+        lines: [{ id: 'tea', quantity: 1 }],
+        collectInvoice: null,
+      },
+    ];
+    const receipt = structuredClone(journal.entries);
+    journal.acknowledged = 1;
+    journal.onlineIntents = [];
+    delete journal.reconciled;
+    scenario.send.mockImplementation(async ({ path }) => {
+      if (path === 'status') return { id: 'grant', last_seq: 1 };
+      if (path === 'grant/reconcile')
+        return { id: 'grant', seq: 1, balances: { buyer: 1000 }, ...totals };
+      throw Error('Unexpected reconciliation request');
+    });
+    ({ unmount } = renderHook(useCounterSync));
+    if (label === 'matching books') {
+      await waitFor(() =>
+        expect(journal.reconciled).toMatchObject({ seq: 1, balances: { buyer: 1000 } })
+      );
+      expect(journal.error).toBeUndefined();
+    } else {
+      await waitFor(() => expect(journal.error).toContain('totals differ'));
+      expect(journal.reconciled).toBeUndefined();
+    }
+    expect(journal.entries).toEqual(receipt);
+    expect(scenario.send.mock.calls.map(([r]) => r.path)).not.toContain('grant/receipts');
+  }
+);
+it('keeps a receipt unacknowledged when the server acknowledges a different sequence', async () => {
+  scenario.workspace = null;
+  const journal = scenario.journal;
+  const receipts = structuredClone(journal.entries);
+  scenario.send.mockImplementation(async ({ path }) =>
+    path === 'status' ? { id: 'grant', last_seq: 0 } : { seq: 3 }
+  );
+  ({ unmount } = renderHook(useCounterSync));
+  await waitFor(() => expect(journal.error).toContain('acknowledgement differs'));
+  expect(journal.acknowledged).toBe(0);
+  expect(journal.entries).toEqual(receipts);
 });
